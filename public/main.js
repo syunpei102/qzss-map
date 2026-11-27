@@ -4566,6 +4566,7 @@ function renderLAlertDisplay() {
     document.getElementById('lalert_counter').textContent = `${lalertManager.bannerIndex % records.length + 1} / ${records.length}`;
     document.getElementById('lalert_time').textContent = `${lalertTime(record.receivedAt)} 受信`;
     document.getElementById('lalert_message').textContent = record.message;
+    document.getElementById('lalert_message_row').hidden = !record.message;
     banner.classList.remove('is-switching');
     void banner.offsetWidth;
     banner.classList.add('is-switching');
@@ -4601,8 +4602,13 @@ function renderLAlertDisplay() {
     const time = document.createElement('span'); time.textContent = `${lalertTime(item.receivedAt)} 受信`;
     meta.append(level, time);
     const title = document.createElement('h2'); title.textContent = `${item.areaName}　${item.hazardNameJa}`;
-    const message = document.createElement('p'); message.textContent = item.message;
-    card.append(meta, title, message); return card;
+    card.append(meta, title);
+    if (item.message) {
+      const message = document.createElement('p');
+      message.textContent = item.message;
+      card.append(message);
+    }
+    return card;
   }));
 }
 setInterval(() => {

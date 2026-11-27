@@ -74,7 +74,7 @@
         const municipalityCode = report.ex1_target_area_code_raw == null ? null
           : String(report.ex1_target_area_code_raw).padStart(5, '0');
         const areaName = String(report.ex1_target_area_ja || (municipalityCode ? `自治体コード ${municipalityCode}` : '対象地域')).trim();
-        const message = String(report.a11_japanese_library_ja || '詳細を確認してください．').trim();
+        const message = String(report.a11_japanese_library_ja ?? '').trim();
         const previous = this.records.get(id);
         if (previous && !previous.isCanceling && previous.severity === level && previous.areaName === areaName
             && previous.message === message && previous.durationCode === report.a8_hazard_duration) return false;
