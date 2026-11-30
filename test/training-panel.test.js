@@ -188,6 +188,7 @@ test('offshore hypocenter view contains the nearest coast without intensity data
     prefectureFeaturesById,
     tsunamiFeaturesByCode: new Map(),
     nearestCoastPoint,
+    isDistantHypocenter: () => false,
     isMobileLayout: () => mobile,
     unionBounds: (items) => [Math.min(...items.map((v) => v[0])), Math.min(...items.map((v) => v[1])),
       Math.max(...items.map((v) => v[2])), Math.max(...items.map((v) => v[3]))],

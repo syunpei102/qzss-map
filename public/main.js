@@ -508,17 +508,20 @@ function schedulePanelCameraRefit() {
     const container = map.getContainer();
     if (container.clientWidth !== fit.width || container.clientHeight !== fit.height
         || JSON.stringify(getMapCameraPadding(fit.pad)) !== JSON.stringify(fit.padding)) {
-      flyToBounds(fit.bounds, fit.pad, fit.maxZoom, true);
+      flyToBounds(fit.bounds, fit.pad, fit.maxZoom, true, fit.includeDistantEpicenter);
     }
   });
 }
 
-// 地図で実際に表示している範囲(mapのmaxBoundsと合わせる)。
-// 海外で地震が起きた場合など、震源の座標が日本からかけ離れていると
-// そのままfitBoundsしてしまい、日本地図がほとんど映らない
-// 「変な場所」にズームしてしまう。表示範囲と交差する部分だけに
-// 切り詰め、完全に範囲外(交差なし)ならズームしない(今の表示を維持する)
+// 国内の警報範囲は日本周辺に制限する．遠地地震の震源を含む画角は別扱いにする．
 const JAPAN_VICINITY_BOUNDS = [100.0, 15.0, 170.0, 55.0];
+
+function isDistantHypocenter(hypocenter) {
+  if (!hypocenter || !Number.isFinite(hypocenter.lon) || !Number.isFinite(hypocenter.lat)) return false;
+  const [west, south, east, north] = JAPAN_VICINITY_BOUNDS;
+  return hypocenter.lon < west || hypocenter.lon > east
+    || hypocenter.lat < south || hypocenter.lat > north;
+}
 
 function clampBoundsToJapanVicinity(bounds) {
   const [minX, minY, maxX, maxY] = bounds;
@@ -540,26 +543,30 @@ function maxZoomForBounds(bounds) {
   return diagonal > 0 && diagonal < 0.6 ? 11 : 9;
 }
 
-function flyToBounds(bounds, pad = 24, maxZoomOverride = null, instant = false) {
+function flyToBounds(bounds, pad = 24, maxZoomOverride = null, instant = false, includeDistantEpicenter = false) {
   if (!isFinite(bounds[0])) return;
-  const clamped = clampBoundsToJapanVicinity(bounds);
+  const clamped = includeDistantEpicenter ? bounds : clampBoundsToJapanVicinity(bounds);
   if (!clamped) return;
   bounds = clamped;
   const padding = getMapCameraPadding(pad);
-  lastCameraFit = { bounds: [...bounds], pad, maxZoom: maxZoomOverride, padding,
+  lastCameraFit = { bounds: [...bounds], pad, maxZoom: maxZoomOverride, padding, includeDistantEpicenter,
     width: map.getContainer().clientWidth, height: map.getContainer().clientHeight };
-  map.fitBounds(
-    [[bounds[0], bounds[1]], [bounds[2], bounds[3]]],
-    {
-      padding,
-      maxZoom: maxZoomOverride ?? maxZoomForBounds(bounds),
-      // 気象警報の巡回や、全て収束して日本全体表示に戻すだけの場合は
-      // 急いで見せる必要が無いので、アニメーションさせず(=毎フレームの
-      // 計算が発生しない)瞬時に切り替える方が非力な端末には軽い。
-      // 新規の地震・津波等、注目を引きたい場面だけアニメーションさせる
-      duration: instant ? 0 : 800,
-    }
-  );
+  const corners = [[bounds[0], bounds[1]], [bounds[2], bounds[3]]];
+  const options = {
+    padding,
+    maxZoom: maxZoomOverride ?? maxZoomForBounds(bounds),
+    duration: instant || includeDistantEpicenter ? 0 : 800,
+  };
+  // 同梱のMapLibreは縦方向に世界全体が収まるズームを下限にする．
+  // 遠地地震のフィット中だけその制約を外し，スマホでも横幅を優先する．
+  const transform = includeDistantEpicenter ? map.transform : null;
+  const latitudeRange = transform?.latRange;
+  if (latitudeRange) transform.latRange = null;
+  try {
+    map.fitBounds(corners, options);
+  } finally {
+    if (latitudeRange) transform.latRange = latitudeRange;
+  }
 }
 
 // 震源(✕)アイコンをCanvasで生成する。以前はDOMマーカー(maplibregl.Marker)で
@@ -1916,27 +1923,23 @@ function earthquakeDisplayBounds(record) {
     const feature = tsunamiFeaturesByCode.get(t.code);
     if (feature) bounds.push(geometryBounds(feature.geometry));
   }
-  // 日本周辺のEEWは，深発地震などで対象地域から離れた震源も画角に含める．
-  // 受信直後と自動巡回はこの同じ範囲を使う．遠方地震の既存の沿岸優先は維持する．
   const h = record.geo.hypocenter;
-  if (bounds.length && h
-    && Number.isFinite(h.lon) && Number.isFinite(h.lat)
-    && h.lon >= JAPAN_VICINITY_BOUNDS[0] && h.lon <= JAPAN_VICINITY_BOUNDS[2]
-    && h.lat >= JAPAN_VICINITY_BOUNDS[1] && h.lat <= JAPAN_VICINITY_BOUNDS[3]) {
-    bounds.push([h.lon, h.lat, h.lon, h.lat]);
-  }
-  if (!bounds.length && record.geo.hypocenter) {
-    const { lon, lat } = record.geo.hypocenter;
+  if (h && Number.isFinite(h.lon) && Number.isFinite(h.lat)) {
+    const hasAffectedArea = bounds.length > 0;
+    const { lon, lat: latitude } = h;
+    const lat = Math.max(-85.051129, Math.min(85.051129, latitude));
     bounds.push([lon, lat, lon, lat]);
-    const coast = nearestCoastPoint(lon, lat);
-    if (coast) {
-      bounds.push([coast.point[0], coast.point[1], coast.point[0], coast.point[1]]);
-      // スマホでは海岸の一点だけだと地形が画面端に追いやられる．
-      // 最寄りの陸地も含め，震源との位置関係が分かる画角にする．
-      if (isMobileLayout()) bounds.push(coast.landBounds);
+    if (!hasAffectedArea) {
+      if (isDistantHypocenter(h)) bounds.push(JAPAN_MAINLAND_OVERVIEW_BOUNDS);
+      else {
+        const coast = nearestCoastPoint(lon, lat);
+        if (coast) {
+          bounds.push([coast.point[0], coast.point[1], coast.point[0], coast.point[1]]);
+          if (isMobileLayout()) bounds.push(coast.landBounds);
+        } else if (record.bounds && (record.bounds[2] - record.bounds[0] > 5
+          || record.bounds[3] - record.bounds[1] > 5)) bounds.push(record.bounds);
+      }
     }
-    else if (record.bounds && (record.bounds[2] - record.bounds[0] > 5
-      || record.bounds[3] - record.bounds[1] > 5)) bounds.push(record.bounds);
   }
   return bounds.length ? unionBounds(bounds) : record.bounds;
 }
@@ -1953,7 +1956,8 @@ function showQuakeLockView() {
   const boxes = records.map(earthquakeDisplayBounds).filter(Boolean);
   if (boxes.length) {
     const limits = records.map(r => r.boundsMaxZoom).filter(Number.isFinite);
-    flyToBounds(unionBounds(boxes), 24, limits.length ? Math.min(...limits) : null);
+    flyToBounds(unionBounds(boxes), 24, limits.length ? Math.min(...limits) : null, false,
+      records.some(record => isDistantHypocenter(record.geo.hypocenter)));
   }
   syncActiveEventLayers();
   updateWeatherDisplay();
@@ -1985,7 +1989,7 @@ function zoomToTrainingEvent(id) {
   const record = activeEvents.get(id);
   if (!record || !record.bounds) return;
   flyToBounds(isEarthquakeOrTsunamiRecord(record) ? earthquakeDisplayBounds(record) : record.bounds,
-    40, record.boundsMaxZoom ?? null, true);
+    40, record.boundsMaxZoom ?? null, true, isDistantHypocenter(record.geo.hypocenter));
 }
 
 function trainingPatrolTargetIds() {
@@ -2467,7 +2471,8 @@ function buildEventFromReport(report) {
 // fallback-landmassレイヤー(prefectures.geojsonによる境界線だけの簡易
 // 表示)が肩代わりするため、この程度まで下げても真っ白にはならない。
 // 広域プレビューでは地図の外側も見せ，元データの不足を確認する．
-const MAP_MIN_ZOOM = 2.5;
+// スマホの横幅でも遠地の震源と日本が収まるまで引けるようにする．
+const MAP_MIN_ZOOM = -2;
 
 const DEFAULT_VIEW = { center: [135.7671, 35.6812], zoom: 4.15 };
 const DEFAULT_VIEW_MOBILE = { center: [136.5, 35.5], zoom: 3.8 };
@@ -2682,6 +2687,41 @@ function findMatchingGroup(report, eventData) {
   return best;
 }
 
+// 同梱のMapLibreではズーム0未満で震源シンボルが表示されないため，
+// その画角に限り同じアイコンをDOMマーカーで表示する．
+let visibleEpicenters = [];
+const wideViewEpicenterMarkers = new Map();
+function syncWideViewEpicenterMarkers() {
+  const features = map.getZoom() < 0 ? visibleEpicenters : [];
+  const ids = new Set();
+  for (const { geometry, properties } of features) {
+    const id = properties.recordId;
+    ids.add(id);
+    let marker = wideViewEpicenterMarkers.get(id);
+    if (!marker) {
+      const image = makeEpicenterCrossImage();
+      const icon = document.createElement('canvas');
+      icon.className = 'wide-view-epicenter';
+      icon.width = image.width;
+      icon.height = image.height;
+      icon.style.width = `${image.width / 2}px`;
+      icon.style.height = `${image.height / 2}px`;
+      icon.style.pointerEvents = 'none';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.getContext('2d').putImageData(image, 0, 0);
+      marker = new maplibregl.Marker({ element: icon }).setLngLat(geometry.coordinates).addTo(map);
+      wideViewEpicenterMarkers.set(id, marker);
+    } else {
+      marker.setLngLat(geometry.coordinates);
+    }
+  }
+  for (const [id, marker] of wideViewEpicenterMarkers) {
+    if (ids.has(id)) continue;
+    marker.remove();
+    wideViewEpicenterMarkers.delete(id);
+  }
+}
+
 // アクティブな全イベントの震源(✕)を、GLシンボルレイヤー(epicenters)へ反映する。
 // icon-allow-overlap / icon-ignore-placement を付けているため、複数の震源が
 // 重なっても間引かず全部描画され、かつGL描画なのでズームでズレない。
@@ -2700,6 +2740,10 @@ function updateEpicenterLayer() {
         geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
       });
     }
+  }
+  if (!IS_NATIVE_RENDERER) {
+    visibleEpicenters = features;
+    syncWideViewEpicenterMarkers();
   }
   const source = map.getSource('epicenters');
   MapSourceCache.setDataIfChanged(source, JSON.stringify(features), { type: 'FeatureCollection', features });
@@ -3514,7 +3558,8 @@ function updateCameraForActiveEvents(preferredRecord) {
   if (preferredRecord && preferredRecord.bounds) {
     const bounds = isEarthquakeOrTsunamiRecord(preferredRecord)
       ? earthquakeDisplayBounds(preferredRecord) : preferredRecord.bounds;
-    flyToBounds(bounds, 24, preferredRecord.boundsMaxZoom ?? null);
+    flyToBounds(bounds, 24, preferredRecord.boundsMaxZoom ?? null, false,
+      isDistantHypocenter(preferredRecord.geo.hypocenter));
     focusedEventIds = new Set([preferredRecord.id]);
     return;
   }
@@ -3530,7 +3575,8 @@ function updateCameraForActiveEvents(preferredRecord) {
       if (record.bounds && (!latest || record.updatedAt > latest.updatedAt)) latest = record;
     }
     if (latest) {
-      flyToBounds(latest.bounds, 24, latest.boundsMaxZoom ?? null);
+      const bounds = isEarthquakeOrTsunamiRecord(latest) ? earthquakeDisplayBounds(latest) : latest.bounds;
+      flyToBounds(bounds, 24, latest.boundsMaxZoom ?? null, false, isDistantHypocenter(latest.geo.hypocenter));
       focusedEventIds = new Set([preferredRecord.id, latest.id]);
     } else {
       focusedEventIds = new Set([preferredRecord.id]);
@@ -4967,6 +5013,7 @@ async function initMap() {
 
   // ズーム後も対象イベントの表示状態だけを同期し，基準座標は動かさない．
   map.on('zoomend', syncIntensityBadgeAnchors);
+  if (!IS_NATIVE_RENDERER) map.on('zoom', syncWideViewEpicenterMarkers);
 
   // 段階1: 警報エリアの表示に直結するデータを並行取得(3つ合計でも
   // 市区町村データ1つより軽い)。届き次第すぐにレイヤーを追加する
