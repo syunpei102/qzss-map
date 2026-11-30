@@ -66,6 +66,40 @@ status.shum10.com {
         handle @outside_jp {
             respond "Access is limited to Japan" 403
         }
+        @stocks_status {
+            method GET HEAD
+            path /stocks-status.json
+        }
+        handle @stocks_status {
+            reverse_proxy 127.0.0.1:8765
+        }
+        @stocks_redirect {
+            method GET HEAD
+            path /stocks
+        }
+        redir @stocks_redirect /stocks/ 308
+        @stocks_private {
+            method GET HEAD
+            path /stocks/ /stocks/dashboard.html /stocks/timing_report.html /stocks/daily-status.html /stocks/passkey.js
+        }
+        @stocks_auth {
+            method POST
+            path /stocks/auth/login-options /stocks/auth/login-verify /stocks/auth/register-options /stocks/auth/register-verify
+        }
+        handle @stocks_private {
+            uri strip_prefix /stocks
+            reverse_proxy 127.0.0.1:8765 {
+                header_up X-Stuck-Web 1
+                header_up -Authorization
+            }
+        }
+        handle @stocks_auth {
+            uri strip_prefix /stocks
+            reverse_proxy 127.0.0.1:8765 {
+                header_up X-Stuck-Web 1
+                header_up -Authorization
+            }
+        }
         @root path /
         rewrite @root /dashboard
         import ops_proxy
