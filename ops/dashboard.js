@@ -68,7 +68,7 @@ let stockRequest;
 function refreshStockJob(){
  if(stockRequest||!$('stock-job'))return;
  const state=$('stock-job-state'),metrics=$('stock-job-metrics');
- stockRequest=fetch('/stocks-status.json',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+ stockRequest=fetch('/stocks-status.json',{cache:'no-store',signal:AbortSignal.timeout?.(5000)})
   .then(response=>{if(!response.ok)throw Error();return response.json();})
   .then(job=>{
    const [label,kind]=({running:['実行中','neutral'],success:['更新完了','ok'],failed:['失敗','bad'],skipped:['更新見送り','neutral']})[job.state]||['未取得','unknown'];
