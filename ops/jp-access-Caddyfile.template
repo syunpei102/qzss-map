@@ -80,11 +80,11 @@ status.shum10.com {
         redir @stocks_redirect /stocks/ 308
         @stocks_private {
             method GET HEAD
-            path /stocks/ /stocks/dashboard.html /stocks/timing_report.html /stocks/daily-status.html /stocks/passkey.js
+            path /stocks/ /stocks/dashboard.html /stocks/timing_report.html /stocks/daily-status.html /stocks/passkey.js /stocks/manifest.webmanifest /stocks/push-ui.js /stocks/push-sw.js /stocks/icon-192.png /stocks/icon-512.png
         }
         @stocks_auth {
             method POST
-            path /stocks/auth/login-options /stocks/auth/login-verify /stocks/auth/register-options /stocks/auth/register-verify
+            path /stocks/auth/login-options /stocks/auth/login-verify /stocks/auth/register-options /stocks/auth/register-verify /stocks/push/key /stocks/push/check /stocks/push/subscribe /stocks/push/unsubscribe
         }
         handle @stocks_private {
             uri strip_prefix /stocks
