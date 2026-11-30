@@ -65,24 +65,51 @@ $('detail-back').onclick=()=>{if(location.pathname==='/manage/youtube')location.
 window.addEventListener('popstate',event=>showView(event.state?.qzssDashboard||'overview'));
 $('detail-refresh').onclick=async()=>{$('detail-refresh').disabled=true;try{const data=await load();if(data){snapshotDetail(currentView);$('detail-error').hidden=true;}else{$('detail-error').hidden=false;$('detail-error').textContent='最新の記録を取得できませんでした．表示中の記録は更新されていません．';}}finally{$('detail-refresh').disabled=false;}};
 let stockRequest;
-function refreshStockJob(){
- if(stockRequest||!$('stock-job'))return;
+function renderStockJob(job) {
  const state=$('stock-job-state'),metrics=$('stock-job-metrics');
+ const note=$('stock-job-progress-note'),bar=$('stock-job-progress');
+ const running=job.state==='running';
+ const freshRun=running&&Number.isFinite(job.startedAt)&&Date.now()-job.startedAt<=13*60*1000;
+ const known=['running','success','failed','skipped'].includes(job.state);
+ const result=({success:'更新完了',failed:'失敗',skipped:'更新見送り'})[job.state];
+ const [label,kind]=freshRun?['実行中','neutral']:running?['要確認','unknown']:
+  known?['待機中',job.state==='failed'?'bad':'neutral']:['未取得','unknown'];
+ state.textContent=label;
+ state.className='state '+kind;
+ metrics.replaceChildren();
+ note.hidden=!running;
+ bar.hidden=true;
+ if(running) {
+  const phase=({preparing:'起動準備中',universe:'対象銘柄一覧を取得中',prices:'株価を取得中',
+   ranking:'銘柄を集計中',dashboardPrices:'履歴の株価を取得中',dashboard:'ダッシュボードを生成中',
+   publishing:'結果を保存中'})[job.phase]||'処理中';
+  note.textContent=freshRun?phase:'実行状態を確認できません．';
+  if(freshRun&&Number.isInteger(job.batchesDone)&&Number.isInteger(job.batchesTotal)&&
+     job.batchesDone>=0&&job.batchesTotal>0&&job.batchesDone<=job.batchesTotal){
+   note.textContent+=`　${job.batchesDone} / ${job.batchesTotal} バッチ完了`;
+   bar.max=job.batchesTotal;
+   bar.value=job.batchesDone;
+   bar.hidden=false;
+  }
+ } else if(result) metric(metrics,'前回の結果',result);
+ if(!known)return;
+ metric(metrics,running?'今回の開始':'最終実行開始',fmt(job.startedAt));
+ if(!running) metric(metrics,'終了時刻',fmt(job.finishedAt));
+ metric(metrics,'最終成功',fmt(job.lastSuccessAt));
+ if(!running) {
+  metric(metrics,'所要時間',Number.isFinite(job.durationSeconds)?duration(job.durationSeconds*1000):'—');
+  metric(metrics,'CPU時間',Number.isFinite(job.cpuSeconds)?duration(job.cpuSeconds*1000):'—');
+  metric(metrics,'ピークメモリ',bytes(job.peakMemoryBytes));
+ }
+ if(Number.isFinite(job.resetAt))metric(metrics,'履歴リセット',fmt(job.resetAt));
+}
+
+function refreshStockJob() {
+ if(stockRequest||!$('stock-job'))return;
  stockRequest=fetch('/stocks-status.json',{cache:'no-store',signal:AbortSignal.timeout?.(5000)})
   .then(response=>{if(!response.ok)throw Error();return response.json();})
-  .then(job=>{
-   const [label,kind]=({running:['実行中','neutral'],success:['更新完了','ok'],failed:['失敗','bad'],skipped:['更新見送り','neutral']})[job.state]||['未取得','unknown'];
-   state.textContent=label;state.className='state '+kind;
-   metrics.replaceChildren();
-   metric(metrics,'最終実行開始',fmt(job.startedAt));
-   metric(metrics,'終了時刻',fmt(job.finishedAt));
-   metric(metrics,'最終成功',fmt(job.lastSuccessAt));
-   metric(metrics,'所要時間',Number.isFinite(job.durationSeconds)?duration(job.durationSeconds*1000):'—');
-   metric(metrics,'CPU時間',Number.isFinite(job.cpuSeconds)?duration(job.cpuSeconds*1000):'—');
-   metric(metrics,'ピークメモリ',bytes(job.peakMemoryBytes));
-   if(Number.isFinite(job.resetAt))metric(metrics,'履歴リセット',fmt(job.resetAt));
-  })
-  .catch(()=>{state.textContent='未取得';state.className='state unknown';metrics.replaceChildren();})
+  .then(renderStockJob)
+  .catch(()=>renderStockJob({}))
   .finally(()=>{stockRequest=null;});
 }
 let pendingLoad=null;function load(){refreshStockJob();if(!pendingLoad)pendingLoad=fetchDashboard().finally(()=>pendingLoad=null);return pendingLoad;}async function fetchDashboard(){const controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),10000);$('refresh').disabled=true;try{const response=await fetch('/api/dashboard?day='+encodeURIComponent($('day').value),{cache:'no-store',signal:controller.signal});if(!response.ok)throw Error('監視データを取得できませんでした．ログイン状態や接続を確認してください．');const data=await response.json();render(data);$('error').hidden=true;return data;}catch(e){globalThis.QzssDisplayView?.unavailable();$('error').hidden=false;$('error').textContent=e.message;$('updated').textContent='取得失敗．表示中の値は過去の記録です．';$('overall-state').textContent='要確認';$('overall-state').className='state unknown';$('overall-note').textContent='最新の監視情報を取得できません．表示中の値は過去の記録です．';$('overall-reasons').replaceChildren();$('overall-reasons').hidden=true;$('receiver-overview').textContent='受信通信：取得失敗のため最新状態は未確認です．';for(const n of $('dashboard-view').querySelectorAll('.state')){n.className='state unknown';n.textContent='要確認';}return null;}finally{clearTimeout(deadline);$('refresh').disabled=false;}}
