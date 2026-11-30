@@ -20,6 +20,19 @@ eq.shum10.com, oracle-review.eq.shum10.com, info.shum10.com {
         handle @machine {
             reverse_proxy 127.0.0.1:8080
         }
+        @public_map {
+            host eq.shum10.com
+            not path /admin /admin/* /device-admin /device-admin/* /local-sync /local-sync/* /monitoring /monitoring/*
+        }
+        handle @public_map {
+            @public_latency path /api/youtube-latency-history /api/server-latency-history /latency.html
+            handle @public_latency {
+                import ops_proxy
+            }
+            handle {
+                reverse_proxy 127.0.0.1:8080
+            }
+        }
         @outside_jp not remote_ip JP_IPS
         handle @outside_jp {
             respond "Access is limited to Japan" 403
