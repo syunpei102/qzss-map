@@ -16,6 +16,38 @@ test('each phase first reception starts ten minutes and cannot return to earlier
  let e=[...h.store.events.values()][0];assert.equal(e.firstReceivedAt,1000000);assert.equal(e.phaseFirstReceivedAt,1240000);assert.equal(e.expiresAt,1840000);
  h.store.receive(F.quake('a',1));assert.equal([...h.store.events.values()][0].phase,'intensity');h.advance(600000);assert.equal(h.store.events.size,0);
 });
+test('late hypocenter enriches the intensity card without replacing regions or extending its deadline', () => {
+  const h = harness();
+  const intensity = {...F.quake('a',3), prefectures_raw:[43], seismic_intensities:['4']};
+  delete intensity.seismic_epicenter_raw;
+  const coordinates = {lat_d:32, lat_m:30, lon_d:130, lon_m:36};
+  const hypocenter = {...F.quake('a',2), report_time:'2026-12-03T04:04:00',
+    coordinates_of_hypocenter:coordinates, magnitude:'4.5'};
+  const presentation = report => ({magnitude:report.magnitude, coordinates:report.coordinates_of_hypocenter});
+  h.store.receive(intensity, presentation);
+  const original = [...h.store.events.values()][0];
+  h.advance(85000);
+  h.store.receive(hypocenter, presentation);
+  h.store.receive({...hypocenter, report_time:'2026-12-03T04:02:00', magnitude:'3.0'}, presentation);
+  h.store.receive(intensity, presentation);
+  h.store.receive({...hypocenter, occurrence_time_of_earthquake:'aftershock', magnitude:'2.5'}, presentation);
+  const event = h.store.events.get(original.id);
+  assert.equal(h.store.events.size, 2);
+  assert.equal(event.phase, 'intensity');
+  assert.equal(event.expiresAt, original.expiresAt);
+  assert.deepEqual(event.report.prefectures_raw, [43]);
+  assert.deepEqual(event.presentation, {magnitude:'4.5', coordinates});
+  h.advance(515000);
+  assert.deepEqual(h.store.receive(hypocenter, presentation), []);
+
+  for (const first of [null, hypocenter]) {
+    const reconnected = harness();
+    if (first) reconnected.store.receive(first, presentation);
+    reconnected.store.receive(first ? intensity
+      : {...intensity, display_hypocenter:hypocenter, replay_age_ms:85000}, presentation);
+    assert.deepEqual([...reconnected.store.events.values()][0].presentation, {magnitude:'4.5', coordinates});
+  }
+});
 test('multiple EEWs remain visible, and waiting intensity rotates only after all EEWs finish',()=>{
  const h=harness(),c=new D.ViewCycle();h.store.receive(F.quake('a',1));h.store.receive(F.quake('b',1));assert.equal(c.select(h.records(),h.now).length,2);
  h.store.receive(F.quake('a',3));let view=c.select(h.records(),h.now);assert.equal(view.length,1);assert.equal(view[0].disasterCategoryNo,1);

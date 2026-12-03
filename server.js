@@ -950,6 +950,7 @@ function handleIncomingLine(line, receivedMono = performance.now()) {
   const suppressOlderNotification = report && !isEndSignal(report) && isSupersededEarthquakeReport(activeReports, report);
 
   let displayReceivedAt = Date.now();
+  let supplementsIntensity = false;
   if (DisplayEvents.kind(report) === 'earthquake' && !report.is_test_data && isEndSignal(report)
       && earthquakeReceptions.cancel(report, displayReceivedAt)) {
     persistJson(EARTHQUAKE_RECEIPTS_FILE, earthquakeReceptions.entries, { nonBlockingLocal: true });
@@ -958,10 +959,11 @@ function handleIncomingLine(line, receivedMono = performance.now()) {
     const receipt = earthquakeReceptions.observe(report, displayReceivedAt);
     if (receipt.changed) persistJson(EARTHQUAKE_RECEIPTS_FILE, earthquakeReceptions.entries, { nonBlockingLocal: true });
     if (receipt.rejected) return;
-    if (displayReceivedAt - receipt.at >= ReportTtl.ttlMsForReport(report)) return;
+    supplementsIntensity = receipt.supplementsIntensity;
+    if (!supplementsIntensity && displayReceivedAt - receipt.at >= ReportTtl.ttlMsForReport(report)) return;
     report = { ...report, display_event_id: receipt.eventId,
       display_first_received_age_ms: Math.max(0, displayReceivedAt - receipt.firstAt),
-      display_last_received_age_ms: 0, display_phase_age_ms: Math.max(0, displayReceivedAt - receipt.at), replay_age_ms: 0 };
+      display_last_received_age_ms: 0, display_phase_age_ms: supplementsIntensity ? 0 : Math.max(0, displayReceivedAt - receipt.at), replay_age_ms: 0 };
     displayReceivedAt = receipt.at;
     line = JSON.stringify(report);
   }
@@ -991,7 +993,7 @@ function handleIncomingLine(line, receivedMono = performance.now()) {
       line = JSON.stringify(report);
     }
     broadcast(line);
-    return suppressOlderNotification ? undefined : sendPushNotifications(report);
+    return suppressOlderNotification || supplementsIntensity ? undefined : sendPushNotifications(report);
   } finally {
     if (shouldPersist && !LOCAL_STATE_ONLY) persistActiveReports();
   }
