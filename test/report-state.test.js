@@ -272,7 +272,8 @@ test('first reception survives expiry, repeats and server restart; later phase g
   const intensity={...eew,raw:'intensity',disaster_category_no:3};
   assert.equal(restored.observe(hypo,121000).at,121000);
   assert.equal(restored.observe(intensity,241000).at,241000);
-  assert.equal(restored.observe(hypo,541000).rejected,true);
+  assert.equal(restored.observe(hypo,541000).supplementsIntensity,true);
+  assert.equal(restored.observe(hypo,841000).rejected,true);
   let state=updateActiveReports([],eew,1000,false);
   state=updateActiveReports(state,hypo,121000,false);
   state=updateActiveReports(state,intensity,241000,false);
@@ -281,4 +282,30 @@ test('first reception survives expiry, repeats and server restart; later phase g
   assert.equal(pruneExpiredReports(state,841000).length,0);
   const next={...eew,raw:'aftershock',occurrence_time_of_earthquake:'T2'};
   assert.equal(restored.observe(next,541000).at,541000,'new earthquake can interrupt intensity');
+});
+
+test('Kumamoto intensity and hypocenter telegrams survive replay as one earthquake in either order', () => {
+  const { EarthquakeReceptions } = require('../report-state');
+  const intensity = { disaster_category_no: 3, occurrence_time_of_earthquake: '2026-12-03T04:01:00',
+    report_time: '2026-12-03T04:03:00', prefectures_raw: [43], seismic_intensities: ['4'] };
+  const coordinates_of_hypocenter = { lat_d: 32, lat_m: 30, lon_d: 130, lon_m: 36 };
+  const hypocenter = { disaster_category_no: 2, occurrence_time_of_earthquake: intensity.occurrence_time_of_earthquake,
+    report_time: '2026-12-03T04:04:00', seismic_epicenter_raw: 741, magnitude: '4.5', coordinates_of_hypocenter };
+  for (const [first, second] of [[intensity, hypocenter], [hypocenter, intensity]]) {
+    const history = new EarthquakeReceptions();
+    const original = history.observe(first, 1000);
+    const next = history.observe(second, 86000);
+    assert.equal(next.eventId, original.eventId);
+    assert.equal(next.rejected, undefined);
+    let state = updateActiveReports([], first, 1000, false);
+    state = updateActiveReports(state, second, 86000, false);
+    state = updateActiveReports(state, { ...intensity, report_time: '2026-12-03T04:05:00' },
+      first === intensity ? 1000 : 86000, false, 122000);
+    assert.equal(state.length, 1);
+    assert.equal(state[0].receivedAt, first === intensity ? 1000 : 86000);
+    assert.equal(state[0].report.disaster_category_no, 3);
+    assert.deepEqual(state[0].report.prefectures_raw, [43]);
+    assert.equal(state[0].report.display_hypocenter.magnitude, '4.5');
+    assert.deepEqual(state[0].report.display_hypocenter.coordinates_of_hypocenter, coordinates_of_hypocenter);
+  }
 });

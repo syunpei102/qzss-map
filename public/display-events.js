@@ -7,6 +7,19 @@
   const EARTHQUAKE_TTL_MS = 600000, WARNING_TTL_MS = 1200000, ROTATION_MS = 10000;
   const PHASE = {1:'eew', 2:'hypocenter', 3:'intensity'};
   const ORDER = {eew:1, hypocenter:2, intensity:3};
+  const HYPOCENTER_FIELDS = ['seismic_epicenter', 'seismic_epicenter_raw',
+    'coordinates_of_hypocenter', 'magnitude', 'magnitude_raw',
+    'depth_of_hypocenter', 'depth_of_hypocenter_raw'];
+  function latestHypocenter(current, report) {
+    if (!report) return current;
+    const incoming = report.disaster_category_no === 2
+      ? Object.fromEntries(['report_time', ...HYPOCENTER_FIELDS]
+        .filter(key => report[key] != null && report[key] !== '').map(key => [key, report[key]]))
+      : report.display_hypocenter;
+    if (!incoming || (current?.report_time && incoming.report_time
+      && incoming.report_time < current.report_time)) return current;
+    return incoming;
+  }
   const scope = r => r.is_test_data ? 'test' : r.report_classification_no === 7
     || r.a1_message_type === 'Test' || r.a4_hazard_type === 'Test alert' ? 'training' : 'live';
   const kind = r => PHASE[r?.disaster_category_no] ? 'earthquake'
@@ -117,7 +130,19 @@
         const previous=this.events.get(id), phase=PHASE[part.disaster_category_no] || k;
         const memo=this.history.get(id) || {phaseFirst:{},highest:0,lastSeen:now};
         memo.lastSeen=now;
-        if(k==='earthquake' && (ORDER[phase]<memo.highest || ORDER[phase]<=memo.cancelledThrough))continue;
+        if(k==='earthquake' && ORDER[phase]<=memo.cancelledThrough)continue;
+        if(k==='earthquake' && ORDER[phase]<memo.highest) {
+          // 震源電文は観測震度を置き換えず，表示中の地震に震源要素を補う．
+          if(phase!=='hypocenter' || previous?.phase!=='intensity')continue;
+          const hypocenter=latestHypocenter(previous.hypocenter,part);
+          if(hypocenter===previous.hypocenter)continue;
+          const effective=withHypocenter(previous.baseReport,hypocenter);
+          this.events.set(id,{...previous,hypocenter,report:effective,
+            lastReceivedAt:Math.max(previous.lastReceivedAt,now-(part.display_transport_delay_ms || 0)),
+            presentation:typeof presentation==='function' ? presentation(effective) : previous.presentation});
+          changed.push(id);
+          continue;
+        }
         if(k==='tsunami' && memo.tsunamiReport && isOlderTsunamiReport(part,memo.tsunamiReport)) continue;
         if(k==='tsunami') memo.tsunamiReport=part;
         const age=Math.max(0,Number(part.replay_age_ms)||0)+Math.max(0,Number(part.display_phase_age_ms)||0);
@@ -129,10 +154,13 @@
           : k==='earthquake' ? EARTHQUAKE_TTL_MS : WARNING_TTL_MS;
         const expiresAt=(k==='earthquake' ? memo.phaseFirst[phase] : receivedAt)+ttl;
         if(expiresAt<=now)continue;
-        const effective = k==='earthquake' ? {...part, occurrence_time_of_earthquake:part.occurrence_time_of_earthquake || previous?.report.occurrence_time_of_earthquake, seismic_epicenter_raw:part.seismic_epicenter_raw ?? previous?.report.seismic_epicenter_raw} : part;
+        const baseReport = k==='earthquake' ? {...part, occurrence_time_of_earthquake:part.occurrence_time_of_earthquake || previous?.report.occurrence_time_of_earthquake, seismic_epicenter_raw:part.seismic_epicenter_raw ?? previous?.baseReport.seismic_epicenter_raw} : part;
+        const hypocenter=phase==='intensity' || phase==='hypocenter'
+          ? latestHypocenter(previous?.hypocenter,part) : undefined;
+        const effective=phase==='intensity' ? withHypocenter(baseReport,hypocenter) : baseReport;
         const event={id,kind:k,phase,scope:scope(part),region:part.tsunami_forecast_regions || part.ex9_target_area_list_ja || part.seismic_epicenter || null,
           receivedAt,firstReceivedAt:previous?.firstReceivedAt ?? (Number.isFinite(part.display_first_received_age_ms) ? now-part.display_first_received_age_ms-(part.display_transport_delay_ms || 0) : now-age),
-          phaseFirstReceivedAt:memo.phaseFirst[phase],lastReceivedAt:Number.isFinite(part.display_last_received_age_ms) ? now-part.display_last_received_age_ms-(part.display_transport_delay_ms || 0) : receivedAt,expiresAt,status:'active',report:effective,
+          phaseFirstReceivedAt:memo.phaseFirst[phase],lastReceivedAt:Number.isFinite(part.display_last_received_age_ms) ? now-part.display_last_received_age_ms-(part.display_transport_delay_ms || 0) : receivedAt,expiresAt,status:'active',report:effective,baseReport,hypocenter,
           presentation:typeof presentation==='function' ? presentation(effective) : presentation};
         this.events.set(id,event);this.arm(event);changed.push(id);
       }
@@ -184,5 +212,13 @@
       return [...selected,...warnings];
     }
   }
-  return {EventStore,ViewCycle,ROTATION_MS,EARTHQUAKE_TTL_MS,WARNING_TTL_MS,kind,scope,identity,sameIdentity,resolveEarthquakeId,warningId,resolveWarningId,parts,cancelled,cancellationMatches,isOlderTsunamiReport};
+  function withHypocenter(report, hypocenter) {
+    if (!hypocenter) return report;
+    const merged = {...report};
+    for (const key of HYPOCENTER_FIELDS) {
+      if (hypocenter[key] != null) merged[key] = hypocenter[key];
+    }
+    return merged;
+  }
+  return {EventStore,ViewCycle,ROTATION_MS,EARTHQUAKE_TTL_MS,WARNING_TTL_MS,kind,scope,identity,sameIdentity,resolveEarthquakeId,warningId,resolveWarningId,parts,cancelled,cancellationMatches,isOlderTsunamiReport,latestHypocenter};
 });

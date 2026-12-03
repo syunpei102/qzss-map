@@ -166,10 +166,26 @@ function updateActiveReports(entries, report, receivedAt, isEnd, lastReceivedAt 
       });
     } else {
       if (isEarthquake(part)) {
-        if (result.some(entry => reportScope(entry.report) === reportScope(part) && (entry.report.display_event_id || DisplayEvents.resolveEarthquakeId(entry.report)) === part.display_event_id
-          && entry.report.disaster_category_no > part.disaster_category_no)) continue;
-        result = result.filter(entry => !(isEarthquake(entry.report) && reportScope(entry.report) === reportScope(part)
-          && (entry.report.display_event_id || DisplayEvents.resolveEarthquakeId(entry.report)) === part.display_event_id && entry.report.disaster_category_no < part.disaster_category_no));
+        const matches = entry => isEarthquake(entry.report) && reportScope(entry.report) === reportScope(part)
+          && (entry.report.display_event_id || DisplayEvents.resolveEarthquakeId(entry.report)) === part.display_event_id;
+        const related = result.filter(matches);
+        if (related.some(entry => entry.report.disaster_category_no > part.disaster_category_no)) {
+          if (part.disaster_category_no === 2) {
+            result = result.map(entry => {
+              if (entry.report.disaster_category_no !== 3 || !matches(entry)) return entry;
+              const display_hypocenter = DisplayEvents.latestHypocenter(entry.report.display_hypocenter, part);
+              if (display_hypocenter === entry.report.display_hypocenter) return entry;
+              return { ...entry, lastReceivedAt, report: { ...entry.report, display_hypocenter } };
+            });
+          }
+          continue;
+        }
+        if (part.disaster_category_no === 3) {
+          const display_hypocenter = related.reduce((current, entry) =>
+            DisplayEvents.latestHypocenter(current, entry.report), part.display_hypocenter);
+          if (display_hypocenter) part = { ...part, display_hypocenter };
+        }
+        result = result.filter(entry => !(matches(entry) && entry.report.disaster_category_no < part.disaster_category_no));
       }
       if (storageKey(part) !== null) result = result.filter(entry => !sameStorage(entry.report, part));
       result.push({ report: part, receivedAt, lastReceivedAt, firstReceivedAt: lastReceivedAt - (Number(part.display_first_received_age_ms) || (lastReceivedAt - receivedAt)) });
@@ -228,16 +244,18 @@ class EarthquakeReceptions {
       this.entries.push(existing);
     }
     const phase=report.disaster_category_no;
-    if (phase < existing.highest || phase <= existing.cancelledThrough) return {rejected:true};
+    const supplementsIntensity = phase === 2 && existing.highest === 3
+      && now - existing.phaseFirst[3] < ttlMsForReport({disaster_category_no:3});
+    if ((phase < existing.highest && !supplementsIntensity) || phase <= existing.cancelledThrough) return {rejected:true};
     existing.lastSeen=now;
     existing.phaseFirst[phase] ??= now;
     existing.at = Math.min(...Object.values(existing.phaseFirst));
     existing.highest = Math.max(existing.highest,phase);
-    existing.report = {disaster_category_no:phase,occurrence_time_of_earthquake:report.occurrence_time_of_earthquake || existing.report.occurrence_time_of_earthquake,
+    existing.report = {disaster_category_no:existing.highest,occurrence_time_of_earthquake:report.occurrence_time_of_earthquake || existing.report.occurrence_time_of_earthquake,
       seismic_epicenter_raw:report.seismic_epicenter_raw ?? existing.report.seismic_epicenter_raw,
       is_test_data:report.is_test_data,report_classification_no:report.report_classification_no};
     this.entries=this.entries.slice(-5000);
-    return {at:existing.phaseFirst[phase], firstAt:existing.at, eventId:id, changed:true};
+    return {at:existing.phaseFirst[phase], firstAt:existing.at, eventId:id, changed:true, supplementsIntensity};
   }
 }
 module.exports.EarthquakeReceptions = EarthquakeReceptions;
