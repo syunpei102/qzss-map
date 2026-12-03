@@ -13,7 +13,8 @@ const path = require("path");
 const crypto = require("crypto");
 const { performance } = require("node:perf_hooks");
 const WebSocket = require("ws");
-const webpush = require("web-push");
+const webPushLibrary = require("web-push");
+const { createPushTransport } = require("./push-transport");
 const compression = require("compression");
 const { Storage } = require("@google-cloud/storage");
 const { createSerialQueue, createDebouncedTask } = require("./persist-queue");
@@ -102,9 +103,12 @@ app.use(require('./notification-backend').createNotificationBackend(NOTIFICATION
 const VAPID_PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || "").trim();
 const PUSH_ENABLED = process.env.QZSS_PUSH_PAUSED !== "true" && !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
-if (PUSH_ENABLED) {
-  webpush.setVapidDetails("mailto:qzss-map@example.com", VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
-} else {
+const webpush = PUSH_ENABLED ? createPushTransport(webPushLibrary, {
+  subject: "mailto:qzss-map@example.com",
+  publicKey: VAPID_PUBLIC_KEY,
+  privateKey: VAPID_PRIVATE_KEY,
+}) : webPushLibrary;
+if (!PUSH_ENABLED) {
   console.warn("⚠️ VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY が未設定です。プッシュ通知は無効化されます。");
 }
 
@@ -647,11 +651,18 @@ function dispatchPush(report, body, onAllTransientFailure) {
   const subscriptions = [];
   const sends = [];
   const startedAt = Date.now();
+  let firstAccepted = false;
   for (const [endpoint, sub] of pushSubscriptions) {
     endpoints.push(endpoint);
     subscriptions.push(sub);
     // 1つの壊れた購読先が他の購読先への送信開始を止めない．
-    sends.push(sendPushWithRetry(sub, payload, options));
+    sends.push(sendPushWithRetry(sub, payload, options).then(result => {
+      if (!firstAccepted) {
+        firstAccepted = true;
+        console.log(`🔔 プッシュ送信先の初回受理，所要${Date.now() - startedAt}ms`);
+      }
+      return result;
+    }));
   }
   const completion = Promise.allSettled(sends).then((results) => {
     let accepted = 0;
