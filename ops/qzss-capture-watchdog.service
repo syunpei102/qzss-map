@@ -1,0 +1,11 @@
+[Unit]
+Description=Restart QZSS capture when its Oracle WebSocket stops receiving
+After=docker.service
+Requisite=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/qzss-ops/capture-watchdog.py
+StateDirectory=qzss-ops-watchdog
+StateDirectoryMode=0700
+TimeoutStartSec=50
