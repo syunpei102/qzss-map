@@ -266,6 +266,9 @@ const EEW_REGION_TO_PREFECTURE_IDS = {
   // 80: その他の府県予報区および地方予報区 -> 対応なし
 };
 
+// 下地の湖の色．警報の色と紛れないくすんだ青にする
+const BASE_WATER_COLOR = '#5683ad';
+
 // azarashiのqzss_dcr_jma_flood_warning_level。1(解除)は塗りつぶし不要
 // (警報が続いている河川だけ地図に出す)なので含めない。
 // 一時期、気象警報の赤・黄と見分けにくいという指摘を受けて青緑にしたが、
@@ -5059,6 +5062,18 @@ async function initMap() {
     '行政区画'
   );
 
+  // 下地の湖(water.geojson)．区域境界より下に置き，警報の塗りはこの上に
+  // 重ねる．データは表示後に取得する．河川は平常時は描かない(洪水情報の
+  // 対象だけをflood-river-lineで色付けする)
+  map.addSource('water', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({
+    id: 'water-lake-fill',
+    type: 'fill',
+    source: 'water',
+    filter: ['==', ['get', 'kind'], 'lake'],
+    paint: { 'fill-color': BASE_WATER_COLOR },
+  }, '行政区画界線');
+
   map.addSource('tsunami-regions', { type: 'geojson', data: tsunamiGeoJSON });
   map.addLayer({
     id: 'tsunami-line',
@@ -5289,6 +5304,7 @@ async function initMap() {
   // 初回表示・操作可能になるタイミングを優先する。
   markInitialLoad('map-ready');
   loadRegionGroups();
+  loadWater();
   loadFloodRivers();
   loadVolcanoes();
 
@@ -5337,6 +5353,18 @@ async function loadRegionGroups() {
     if (typeof renderEventsPanel === 'function') renderEventsPanel();
   } catch (err) {
     console.error('地方グループの読み込みに失敗しました(都道府県単位で表示を継続):', err);
+  }
+}
+
+// 下地の湖．失敗しても地図と警報の表示は続ける
+async function loadWater() {
+  try {
+    const geojson = await fetchLowPriorityJson('./data/water.geojson');
+    const source = map.getSource('water');
+    if (source) source.setData(geojson);
+    markInitialLoad('water-data');
+  } catch (err) {
+    console.error('湖の下地データの読み込みに失敗しました:', err);
   }
 }
 

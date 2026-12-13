@@ -231,11 +231,11 @@
     getLayer(id) { return this.layers.find(layer => layer.id === id); }
     getSource(id) { return this.sources.get(id); }
     addSource(id, config) {
-      const base = id === 'fallback-landmass';
+      const base = id === 'fallback-landmass' || id === 'water';
       const source = { ...config, setData: data => { source.data = data; this.requestRender(base); } };
       this.sources.set(id, source); this.requestRender(base); return this;
     }
-    isBaseLayer(layer) { return layer?.type === 'background' || !!layer?.['source-layer'] || layer?.id === 'fallback-landmass-fill'; }
+    isBaseLayer(layer) { return layer?.type === 'background' || !!layer?.['source-layer'] || layer?.id === 'fallback-landmass-fill' || layer?.source === 'water'; }
     addLayer(layer, before) {
       const target = before ? this.layers.findIndex(l => l.id === before) : -1;
       if (target < 0) this.layers.push(layer); else this.layers.splice(target, 0, layer);

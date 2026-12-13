@@ -9,8 +9,8 @@ test('initial map stage waits only for the three essential datasets (Issue #20)'
   const main = read('public/main.js');
   const stage1 = main.slice(main.indexOf('const [tsunamiGeoJSON, prefectureGeoJSON, weatherRegionsGeoJSON]'), main.indexOf("markInitialLoad('stage1-data')"));
   assert.ok(stage1.includes('prefectures.geojson') && stage1.includes('tsunami_regions.geojson') && stage1.includes('weather_regions.geojson'));
-  for (const late of ['flood_rivers', 'volcanoes', 'region-groups']) assert.ok(!stage1.includes(late), `${late} must not block stage 1`);
-  for (const fn of ['loadFloodRivers', 'loadVolcanoes', 'loadRegionGroups']) {
+  for (const late of ['water.geojson', 'flood_rivers', 'volcanoes', 'region-groups']) assert.ok(!stage1.includes(late), `${late} must not block stage 1`);
+  for (const fn of ['loadWater', 'loadFloodRivers', 'loadVolcanoes', 'loadRegionGroups']) {
     const body = main.slice(main.indexOf(`async function ${fn}`));
     assert.match(body.slice(0, 900), /try \{[\s\S]*catch \(err\)/, `${fn} isolates its own failure`);
   }

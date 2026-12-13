@@ -4,7 +4,7 @@
 // WebSocketや /ingest への送信には一切関与しない(GET以外は素通し)。
 importScripts('./push-display.js');
 
-const CACHE_VERSION = 'qzss-map-v16';
+const CACHE_VERSION = 'qzss-map-v17';
 
 // インストール時に必ず事前キャッシュしておくファイル。以前はmaplibre-gl・
 // pmtilesのライブラリ本体やほとんどのgeojsonデータが含まれておらず、
@@ -42,6 +42,7 @@ const APP_SHELL = [
   './data/prefectures.geojson',
   './data/weather_regions.geojson',
   './data/flood_rivers.geojson',
+  './data/water.geojson',
   './data/volcanoes.json',
   './favicon.ico?v=1.25.1',
   './icons/qzss.svg?v=1.25.1',
@@ -66,6 +67,7 @@ const CACHE_FIRST_PATHS = new Set([
   '/data/prefectures.geojson',
   '/data/weather_regions.geojson',
   '/data/flood_rivers.geojson',
+  '/data/water.geojson',
   '/data/volcanoes.json',
   '/data/municipalities.geojson',
   '/manifest.json',
