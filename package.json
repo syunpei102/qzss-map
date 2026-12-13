@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "tiles:native": "node scripts/build-native-tiles.js",
+    "lab": "node tools/local-lab/server.js",
     "release:sync": "node scripts/sync-release.js",
     "release:check": "node scripts/sync-release.js --check",
     "start": "node server.js",

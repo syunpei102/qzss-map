@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QZSS テスト操作画面(ローカル)</title>
+<style>
+  :root { --bg:#10141a; --panel:#1a212b; --line:#2c3644; --text:#e6ebf1; --sub:#9aa7b6; --accent:#4c8dff; --danger:#e0524d; }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:flex; background:var(--bg); color:var(--text); font:14px/1.5 system-ui, "Hiragino Sans", sans-serif; }
+  aside { width:420px; flex:none; display:flex; flex-direction:column; border-right:1px solid var(--line); min-height:0; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  section { padding:10px 12px; border-bottom:1px solid var(--line); }
+  h1 { font-size:16px; margin:0; }
+  .sub { color:var(--sub); font-size:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  button, input, select { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:5px 10px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { background:var(--danger); border-color:var(--danger); color:#fff; }
+  input[type=search] { flex:1; min-width:120px; }
+  input[type=number] { width:64px; }
+  #list { flex:1; overflow:auto; min-height:120px; }
+  details summary { padding:7px 12px; background:var(--panel); cursor:pointer; position:sticky; top:0; }
+  .case { display:flex; gap:8px; padding:6px 12px; border-bottom:1px solid var(--line); align-items:flex-start; }
+  .case label { flex:1; cursor:pointer; }
+  .case button { padding:2px 10px; }
+  .tag { font-size:11px; color:#ffcf66; margin-left:4px; }
+  #status { max-height:30vh; overflow:auto; font-size:12px; }
+  #status table { width:100%; border-collapse:collapse; }
+  #status td { padding:1px 4px; border-bottom:1px solid var(--line); }
+  .toolbar { display:flex; gap:8px; padding:8px 12px; align-items:center; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  #stage { flex:1; overflow:auto; display:flex; justify-content:center; align-items:flex-start; }
+  iframe { border:0; width:100%; height:100%; background:#646464; }
+  #error { color:#ff8d89; }
+  @media (max-width: 900px) { body { flex-direction:column; height:auto; } aside { width:100%; } #list { max-height:50vh; } main { height:80vh; } }
+</style>
+</head>
+<body>
+<aside>
+  <section>
+    <h1>QZSS テスト操作画面</h1>
+    <div class="sub">ローカル専用．本番には何も送りません．</div>
+    <div class="sub" id="production">本番との一致を確認中…</div>
+    <div class="row">
+      <button class="danger" id="reset">リセット(通報・TTLをすべて消去)</button>
+    </div>
+    <div class="row">
+      <span class="sub">時間を進める</span>
+      <button data-advance="11">+11分</button><button data-advance="21">+21分</button>
+      <button data-advance="181">+3時間</button><button data-advance="721">+12時間</button>
+    </div>
+    <div class="row" id="settings">
+      <label><input type="checkbox" data-setting="lalertEnabled"> Lアラート</label>
+      <label><input type="checkbox" data-setting="weatherEnabled"> 気象</label>
+      <label><input type="checkbox" data-setting="volcanoEnabled"> 火山</label>
+      <label><input type="checkbox" data-setting="training"> 訓練表示</label>
+    </div>
+    <div class="sub">一緒に流した同じ震源地の地震は，本番と同じく「同じ地震」として扱われます(後の段階が優先)．</div>
+    <div id="error" class="sub"></div>
+  </section>
+  <section>
+    <div class="row" style="margin-top:0">
+      <input type="search" id="search" placeholder="検索(例: 津波，沖縄，同時)">
+      <span class="sub" id="count"></span>
+    </div>
+    <div class="row">
+      <button class="primary" id="sendSelected">選んだ<span id="selected">0</span>件を流す</button>
+      <span class="sub">間隔</span><input type="number" id="gap" value="0" min="0" max="60"><span class="sub">秒(0は同時)</span>
+      <button id="random">ランダム5件</button>
+      <button id="clear">選択解除</button>
+    </div>
+  </section>
+  <div id="list"></div>
+  <section id="status"></section>
+</aside>
+<main>
+  <div class="toolbar">
+    <span class="sub">表示</span>
+    <select id="view">
+      <option value="pc">公開Web(パソコン)</option>
+      <option value="phone">公開Web(スマホ幅)</option>
+      <option value="pi">ラズパイ画面(800×480)</option>
+    </select>
+    <button id="reload">地図を再読み込み</button>
+    <a class="sub" id="open" target="_blank" style="color:var(--accent)">別のタブで開く</a>
+  </div>
+  <div id="stage"><iframe id="map" title="地図"></iframe></div>
+</main>
+<script>
+const APP = '__APP_URL__';
+const $ = id => document.getElementById(id);
+const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
+const VIEWS = {
+  pc: { url: `${APP}/?web-preview=1&renderer=native`, width: '100%', height: '100%' },
+  phone: { url: `${APP}/?web-preview=1&renderer=native`, width: '390px', height: '844px' },
+  pi: { url: `${APP}/`, width: '800px', height: '480px' },
+};
+function loadMap() {
+  const view = VIEWS[$('view').value];
+  Object.assign($('map').style, { width: view.width, height: view.height, flex: 'none' });
+  $('map').src = view.url;
+  $('open').href = view.url;
+}
+async function call(route, body) {
+  $('error').textContent = '';
+  const res = await fetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  if (!res.ok) { $('error').textContent = (await res.json()).error; throw Error('request failed'); }
+  await refresh();
+}
+let cases = [];
+const chosen = new Set();
+function render() {
+  const words = $('search').value.trim().toLowerCase();
+  const shown = cases.filter(c => `${c.group} ${c.name} ${c.note}`.toLowerCase().includes(words));
+  const groups = [...new Set(shown.map(c => c.group))];
+  $('count').textContent = `${shown.length} / ${cases.length}件`;
+  $('list').innerHTML = groups.map(group => `<details open><summary>${escape(group)} (${shown.filter(c => c.group === group).length})</summary>${
+    shown.filter(c => c.group === group).map(c => `<div class="case">
+      <input type="checkbox" id="${c.id}" data-id="${c.id}" ${chosen.has(c.id) ? 'checked' : ''}>
+      <label for="${c.id}">${escape(c.name)}${c.steps > 1 ? `<span class="tag">${c.steps}電文/${c.seconds}秒</span>` : ''}
+        <div class="sub">${escape(c.note)}</div></label>
+      <button data-send="${c.id}">流す</button></div>`).join('')}</details>`).join('');
+  $('selected').textContent = chosen.size;
+}
+const duration = s => s >= 3600 ? `${Math.floor(s / 3600)}時間${Math.floor(s % 3600 / 60)}分` : `${Math.floor(s / 60)}分${s % 60}秒`;
+async function refresh() {
+  const state = await (await fetch('/api/state')).json();
+  for (const box of document.querySelectorAll('[data-setting]')) box.checked = state.settings[box.dataset.setting];
+  const run = state.run;
+  $('status').innerHTML = `${run ? `<div>投入 ${run.done}/${run.total}${run.finished ? ' 完了' : ' 実行中'}${run.error ? ` <span id="error">${escape(run.error)}</span>` : ''}</div>` : ''}
+    <div><b>サーバーが保持中の通報 ${state.active.length}件</b>(残りTTL)</div>
+    <table>${state.active.map(a => `<tr><td>${escape(a.type)}</td><td>${escape(String(a.area).slice(0, 24))}</td><td>${duration(a.remainingSec)}</td></tr>`).join('')}</table>
+    <div><b>送信履歴</b></div>
+    <table>${state.history.map(h => `<tr><td>${h.time}</td><td>${escape(h.name)}</td><td>${h.step}/${h.steps}</td></tr>`).join('')}</table>`;
+}
+$('list').addEventListener('change', e => {
+  const id = e.target.dataset.id;
+  if (!id) return;
+  e.target.checked ? chosen.add(id) : chosen.delete(id);
+  $('selected').textContent = chosen.size;
+});
+$('list').addEventListener('click', e => { const id = e.target.dataset.send; if (id) call('/api/send', { ids: [id] }); });
+$('search').addEventListener('input', render);
+$('sendSelected').onclick = () => call('/api/send', { ids: [...chosen], gapSec: Number($('gap').value) });
+$('random').onclick = () => {
+  chosen.clear();
+  for (const c of [...cases].sort(() => Math.random() - 0.5).slice(0, 5)) chosen.add(c.id);
+  render();
+};
+$('clear').onclick = () => { chosen.clear(); render(); };
+$('reset').onclick = async () => { $('reset').disabled = true; try { await call('/api/reset'); loadMap(); } finally { $('reset').disabled = false; } };
+for (const button of document.querySelectorAll('[data-advance]')) {
+  button.onclick = async () => { await call('/api/advance', { minutes: Number(button.dataset.advance) }); loadMap(); };
+}
+$('settings').addEventListener('change', e => call('/api/settings', { [e.target.dataset.setting]: e.target.checked }));
+$('view').onchange = loadMap;
+$('reload').onclick = loadMap;
+(async () => {
+  cases = await (await fetch('/api/cases')).json();
+  render();
+  loadMap();
+  await refresh();
+  setInterval(() => refresh().catch(() => {}), 1500);
+  const p = await (await fetch('/api/production')).json();
+  $('production').textContent = !p.production ? `ローカル v${p.local}(本番に接続できず未確認)`
+    : p.different.length ? `ローカル v${p.local} / 本番 v${p.production}：違いあり(${p.different.join(', ')})`
+    : `本番 v${p.production} と同じコードで動作中`;
+})();
+</script>
+</body>
+</html>

@@ -547,6 +547,23 @@ body.is-kiosk #events_container {
   word-break: break-all;
 }
 
+/* 津波のまとめカード: 区分と高さの下に沿岸名を並べ，名前の途中では折り返さない */
+.tsunami-summary-line { margin: 0 0 8px; }
+.tsunami-summary-line strong { font-size: 14px; color: #fff; }
+.tsunami-summary-names { flex-basis: 100%; color: azure; line-height: 1.6; }
+.tsunami-summary-names span { white-space: nowrap; }
+/* ラズパイ画面はスクロールできないため，3区分が収まる高さに詰める */
+body.is-kiosk .report-card:has(.tsunami-summary-level) .report-badge-row,
+body.is-kiosk .report-card:has(.tsunami-summary-level) .report-meta { display: none; }
+body.is-kiosk .report-card:has(.tsunami-summary-level) .report-message { font-size: 12px; line-height: 1.35; margin: 3px 0 5px; }
+body.is-kiosk .tsunami-summary-line { margin: 0 0 3px; row-gap: 1px; }
+body.is-kiosk .tsunami-summary-names { font-size: 12.5px; line-height: 1.35; }
+@media (max-width: 700px) {
+  .tsunami-summary-line { margin: 0 0 3px; row-gap: 1px; }
+  .tsunami-summary-line strong { font-size: 12.5px; }
+  .tsunami-summary-names { font-size: 12px; line-height: 1.35; }
+}
+
 .cross-marker {
   width: 28px;
   height: 28px;

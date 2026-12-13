@@ -348,7 +348,7 @@ function notificationTitleFor(report) {
     };
     // 津波は警報レベル(大津波警報/津波警報/津波注意報)自体が既に具体的な
     // ので、総称の「津波情報」より優先してそのまま使う
-    const base = report.tsunami_warning_code || titles[report.disaster_category_no] || report.disaster_category || "防災情報";
+    const base = report.tsunami_warning_code?.replace(/：発表$/, '') || titles[report.disaster_category_no] || report.disaster_category || "防災情報";
     title = `${base}${isCancel && report.disaster_category_no === 1 ? "(取消)" : statusSuffix}`;
   }
   if (report.is_test_data) return `[テスト]${title}`;
@@ -394,7 +394,7 @@ function notificationBodyDetail(report) {
     const mag = report.magnitude ? ` M${report.magnitude}` : "";
     return `${report.seismic_epicenter}${mag}`;
   }
-  if (report.tsunami_warning_code) return report.tsunami_warning_code;
+  if (report.tsunami_warning_code) return report.tsunami_warning_code.replace(/：発表$/, '');
   if (report.disaster_category_no === 10) {
     const regions = (report.weather_forecast_regions || []).join("・");
     const subs = [...new Set(report.weather_related_disaster_sub_categories || [])].join("・");

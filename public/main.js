@@ -742,7 +742,7 @@ const SEVERITY_CLASS_COLOR = {
 };
 
 function buildTitle(report) {
-  if (report.tsunami_warning_code) return report.tsunami_warning_code;
+  if (report.tsunami_warning_code) return report.tsunami_warning_code.replace(/：発表$/, '');
   const base = report.information_type && report.information_type !== '発表'
     ? `${report.disaster_category}(${report.information_type})`
     : (report.disaster_category || report.type);
@@ -1915,6 +1915,9 @@ function nearestCoastPoint(lon, lat) {
 }
 
 function earthquakeDisplayBounds(record) {
+  // 経度・緯度のどちらかが5度を超えて離れた点は，寄った表示を崩す「遠い震源」とする．
+  const isFarFromBounds = (point, [west, south, east, north]) =>
+    Math.max(west - point.lon, point.lon - east, south - point.lat, point.lat - north) > 5;
   const bounds = [];
   if (record.earthquakeFill?.phase === 'eew' && record.earthquakeFill.cameraBounds) {
     bounds.push(record.earthquakeFill.cameraBounds);
@@ -1927,7 +1930,10 @@ function earthquakeDisplayBounds(record) {
     if (feature) bounds.push(geometryBounds(feature.geometry));
   }
   const h = record.geo.hypocenter;
-  if (h && Number.isFinite(h.lon) && Number.isFinite(h.lat)) {
+  // 津波の沿岸があるときは，そこから離れた震源を範囲に含めると海岸線が潰れるため除く．
+  const omitHypocenter = (record.geo.tsunami || []).length && bounds.length && h
+    && isFarFromBounds(h, unionBounds(bounds));
+  if (!omitHypocenter && h && Number.isFinite(h.lon) && Number.isFinite(h.lat)) {
     const hasAffectedArea = bounds.length > 0;
     const { lon, lat: latitude } = h;
     const lat = Math.max(-85.051129, Math.min(85.051129, latitude));
@@ -1947,6 +1953,21 @@ function earthquakeDisplayBounds(record) {
   return bounds.length ? unionBounds(bounds) : record.bounds;
 }
 
+// 津波の沿岸が出ている間は，別のカードの離れた震源だけの情報(遠地地震など)を
+// 範囲から外して海岸線を優先する．カードと震源の印はそのまま残す．
+function tsunamiPriorityRecords(records) {
+  const coasts = records.flatMap(record => record.geo.tsunami || [])
+    .map(t => tsunamiFeaturesByCode.get(t.code)).filter(Boolean)
+    .map(feature => geometryBounds(feature.geometry));
+  if (!coasts.length) return records;
+  const [west, south, east, north] = unionBounds(coasts);
+  return records.filter(record => {
+    const h = record.geo.hypocenter;
+    if (record.geo.tsunami?.length || record.geo.prefectures?.length || !h) return true;
+    return Math.max(west - h.lon, h.lon - east, south - h.lat, h.lat - north) <= 5;
+  });
+}
+
 // 最新の地震・津波1件の全対象地域を画面内に収める．
 function showQuakeLockView() {
   const records = quakeLockRecords();
@@ -1956,11 +1977,12 @@ function showQuakeLockView() {
   currentPatrolEventId = null;
   focusedEventIds = new Set(records.map(record => record.id));
   renderEventsPanel();
-  const boxes = records.map(earthquakeDisplayBounds).filter(Boolean);
+  const framed = tsunamiPriorityRecords(records);
+  const boxes = framed.map(earthquakeDisplayBounds).filter(Boolean);
   if (boxes.length) {
-    const limits = records.map(r => r.boundsMaxZoom).filter(Number.isFinite);
+    const limits = framed.map(r => r.boundsMaxZoom).filter(Number.isFinite);
     flyToBounds(unionBounds(boxes), 24, limits.length ? Math.min(...limits) : null, false,
-      records.some(record => isDistantHypocenter(record.geo.hypocenter)));
+      framed.some(record => !record.geo.tsunami?.length && isDistantHypocenter(record.geo.hypocenter)));
   }
   syncActiveEventLayers();
   updateWeatherDisplay();
@@ -2423,7 +2445,7 @@ function buildEventFromReport(report) {
       name: report.tsunami_forecast_regions?.[i],
       height: report.tsunami_heights?.[i],
       warningCode: report.tsunami_warning_code_raw,
-      warningText: report.tsunami_warning_code,
+      warningText: report.tsunami_warning_code?.replace(/：発表$/, ''),
       color: TSUNAMI_COLORS[report.tsunami_warning_code_raw] || TSUNAMI_DEFAULT_COLOR,
     })) : [];
 
@@ -2439,7 +2461,7 @@ function buildEventFromReport(report) {
     satellitePrn: report.satellite_prn,
     // 津波警報を目立たせるための専用バナー用の情報
     // (「なし」「解除」は警報中ではないのでバナー/点滅の対象外にする)
-    tsunamiWarningText: report.tsunami_warning_code || null,
+    tsunamiWarningText: report.tsunami_warning_code?.replace(/：発表$/, '') || null,
     tsunamiWarningActive: report.tsunami_warning_code_raw != null && ![1, 2].includes(report.tsunami_warning_code_raw),
     tsunamiWarningColor: TSUNAMI_COLORS[report.tsunami_warning_code_raw] || null,
     tsunamiCoasts,
@@ -4018,6 +4040,69 @@ function recordSeverityRank(record) {
 // 内容を1件に混ぜると震源・時刻・深刻度が別地域の値と誤って結び付くため，
 // 元のカードを保持し，パネル内の表示対象だけ切り替える．
 const panelGroupSlideIndices = new Map();
+
+// 大津波警報・津波警報・その他が混在するときは，沿岸ごとのカードを
+// 「津波情報」1枚にまとめ，その中で最も深刻な色にする．区分が1つなら変えない．
+function mergeTsunamiPanelCards(cards) {
+  const scopeOf = (card) => `${!!card.isTraining}|${!!card.isTestData}`;
+  const isCoastCard = (card) => card.disasterCategoryNo === 5 && card.tsunamiCoasts?.length;
+  const levelOf = (coast) => String(coast.warningText || '津波情報');
+  const groups = new Map();
+  for (const card of cards.filter(isCoastCard)) {
+    if (!groups.has(scopeOf(card))) groups.set(scopeOf(card), []);
+    groups.get(scopeOf(card)).push(card);
+  }
+  const mixed = new Set([...groups].filter(([, records]) =>
+    new Set(records.flatMap((record) => record.tsunamiCoasts.map(levelOf))).size > 1).map(([key]) => key));
+  const inserted = new Set();
+  return cards.flatMap((card) => {
+    if (!isCoastCard(card) || !mixed.has(scopeOf(card))) return [card];
+    if (inserted.has(scopeOf(card))) return [];
+    inserted.add(scopeOf(card));
+    return [buildTsunamiSummaryCard(groups.get(scopeOf(card)))];
+  });
+}
+
+function buildTsunamiSummaryCard(records) {
+  // 警報コード 4/5=大津波警報，3=津波警報，それ以外は一番下に置く．
+  const rankOf = (code) => ([4, 5].includes(code) ? 2 : code === 3 ? 1 : 0);
+  const levels = new Map(); // 区分名 -> { rank, heights: Map(高さ -> 沿岸名Set) }
+  const coasts = mergeTsunamiCoasts([], records.flatMap((record) => record.tsunamiCoasts));
+  for (const coast of coasts) {
+    const title = String(coast.warningText || '津波情報');
+    if (!levels.has(title)) levels.set(title, { rank: rankOf(coast.warningCode), heights: new Map() });
+    const heights = levels.get(title).heights;
+    if (!heights.has(coast.height || '')) heights.set(coast.height || '', new Set());
+    heights.get(coast.height || '').add(coast.name);
+  }
+  const customBodyHtml = [...levels.entries()].sort((a, b) => b[1].rank - a[1].rank).map(([title, level]) => {
+    const sevClass = ['sev-caution', 'sev-warning', 'sev-emergency'][level.rank];
+    const lines = [...level.heights.entries()].map(([height, names], index) => `
+      <div class="lalert-summary-sev tsunami-summary-line ${sevClass}">
+        ${index === 0 ? `<strong>${escapeHtml(title)}</strong>` : ''}
+        ${height ? `<span class="lalert-summary-sev-label">${escapeHtml(height)}</span>` : ''}
+        <span class="tsunami-summary-names">${[...names]
+    .map((name) => `<span>${escapeHtml(name)}</span>`).join('、')}</span>
+      </div>`).join('');
+    return `<div class="tsunami-summary-level">${lines}</div>`;
+  }).join('');
+
+  const newest = [...records].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+  const strength = (record) => Math.max(...record.tsunamiCoasts.map((coast) => rankOf(coast.warningCode)));
+  const strongest = [...records].sort((a, b) => strength(b) - strength(a))[0];
+  const rowOf = (record, key) => (record.rows || []).find(([k]) => k === key)?.[1];
+  return {
+    ...strongest,
+    tsunamiWarningText: '津波情報',
+    headline: '津波情報',
+    message: rowOf(strongest, 'お知らせ') || '',
+    customBodyHtml,
+    rows: rowOf(newest, '発表時刻') ? [['発表時刻', rowOf(newest, '発表時刻')]] : [],
+    meta: newest.meta,
+    updatedAt: newest.updatedAt,
+  };
+}
+
 function groupSameTypePanelCards(cards) {
   const groups = new Map();
   for (const card of cards) {
@@ -4369,7 +4454,7 @@ function renderEventsPanel() {
     return;
   }
 
-  const sorted = groupSameTypePanelCards(visibleRecords)
+  const sorted = groupSameTypePanelCards(mergeTsunamiPanelCards(visibleRecords))
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)); // 新しい順
 
   const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches;

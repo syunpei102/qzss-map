@@ -56,6 +56,15 @@ test('EEW merged into an earlier hypocenter report still includes its origin', (
   assert.deepEqual(camera()(r), [138, 27.5, 141, 37]);
 });
 
+test('tsunami coasts take priority over a far epicenter but keep a nearby one', () => {
+  const tsunami = (lon, lat) => ({ disasterCategoryNo: 5,
+    geo: { hypocenter: { lon, lat }, prefectures: [], tsunami: [{ code: 1 }] } });
+  for (const [lon, lat] of [[-72, -36], [160, 52.9], [121.6, 23.8]]) {
+    assert.deepEqual(camera()(tsunami(lon, lat)), [138, 35, 141, 37]);
+  }
+  assert.deepEqual(camera()(tsunami(143.5, 38.3)), [138, 35, 143.5, 38.3]);
+});
+
 test('overseas autofocus keeps the epicenter and Japan within mobile panel padding', () => {
   const map = Object.assign(Object.create(NativeMap.prototype), {
     width: 320, height: 640, minZoom: -2, maxZoom: 9,
