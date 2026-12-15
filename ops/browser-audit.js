@@ -64,11 +64,19 @@ async function audit() {
       return response.json();
     });
     let replayed = 0;
-    if (files.length) {
+    // 通報が1件もない日は再生ボタンが有効にならないため，通報のある最新の記録を使う
+    let target = null;
+    await measure('saved report search', async () => {
+      for (const name of [...files].reverse()) {
+        const response = await page.request.get('http://127.0.0.1:8090/api/recording?file=' + encodeURIComponent(name), { timeout: 60000 });
+        if (response.ok() && (await response.json()).reports.length) { target = name; return; }
+      }
+    });
+    if (target) {
       await measure('saved report replay', async () => {
-        await page.locator('#files').selectOption(files.at(-1));
+        await page.locator('#files').selectOption(target);
         await page.locator('#load').click();
-        await page.waitForFunction(() => !document.querySelector('#step').disabled, undefined, { timeout: 30000 });
+        await page.waitForFunction(() => !document.querySelector('#step').disabled, undefined, { timeout: 120000 });
         await page.locator('#step').click();
         await page.waitForTimeout(1500);
         replayed = 1;
