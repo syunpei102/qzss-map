@@ -3952,7 +3952,9 @@ function buildReportCardHtml(record) {
   // headline(見出し)が種別名を既に大きく表示している場合、同じ文言の
   // バッジを重ねて出す必要は無い(weatherSiteCard参照)。showBadges===false
   // の時だけ非表示にし、badges自体はcardSeverityClassの深刻度判定に引き続き使う
-  const badgesHtml = record.showBadges === false || isJAlertTest ? '' : (record.badges || [{ text: record.badgeText, class: record.badgeClass }])
+  // 見出しを持たないカード(取消・解除・エラー等)は，バッジの文言を見出しとして出す
+  const badgeAsHeadline = !headlineList.length && record.showBadges !== false;
+  const badgesHtml = badgeAsHeadline || record.showBadges === false || isJAlertTest ? '' : (record.badges || [{ text: record.badgeText, class: record.badgeClass }])
     .map((b) => `<div class="${escapeHtml(b.class)}">${escapeHtml(b.text)}</div>`)
     .join('');
   const mobileRows = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches;
@@ -3973,8 +3975,11 @@ function buildReportCardHtml(record) {
   // なっていることがあるため、両方に対応する。それぞれ同じ色(cardClass=
   // 統合後の最高深刻度)の丸角四角形として並べ、「地震 + ミサイル発射」の
   // ような1本の文字列への結合はしない
-  const headlineHtml = (headlineList.length && !tsunamiBanner)
-    ? headlineList.map((h) => `<div class="report-headline ${escapeHtml(cardClass)}">${escapeHtml(h)}</div>`).join('')
+  const shownHeadlines = badgeAsHeadline
+    ? (record.badges || [{ text: record.badgeText }]).map((b) => b.text).filter(Boolean)
+    : headlineList;
+  const headlineHtml = (shownHeadlines.length && !tsunamiBanner)
+    ? shownHeadlines.map((h) => `<div class="report-headline ${escapeHtml(cardClass)}">${escapeHtml(h)}</div>`).join('')
     : '';
   const headingHtml = trainingBanner && (tsunamiBanner || headlineHtml)
     ? `<div class="report-heading-row"><div class="report-heading-type">${tsunamiBanner}${headlineHtml}</div>${trainingBanner}</div>`
