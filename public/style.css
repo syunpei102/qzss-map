@@ -71,6 +71,16 @@ html, body {
 .lalert-list-card.sev-moderate h2 { background: #696019; }
 .lalert-list-card p { margin: 0; font-size: clamp(17px, 1.5vw, 26px); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lalert-list-card .lalert-list-meta { display: flex; justify-content: space-between; color: #d1dae7; font-size: clamp(13px, 1.1vw, 18px); }
+/* 800×480などの低い画面でも，5件それぞれの本文が収まるように詰める */
+@media (max-height: 560px) {
+  .lalert-fullscreen { padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+  .lalert-fullscreen-header { padding-bottom: 6px; }
+  .lalert-fullscreen-cards { gap: 5px; }
+  .lalert-list-card { padding: 2px 10px; gap: 0; line-height: 1.2; }
+  .lalert-list-card h2 { font-size: 17px; flex: none; }
+  .lalert-list-card p { font-size: 15px; line-height: 1.25; flex: none; }
+  .lalert-list-card .lalert-list-meta { font-size: 12px; }
+}
 @media (max-width: 700px) {
   .lalert-banner { font-size: 12px; padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
   .lalert-row-meta, .lalert-meta-left, .lalert-meta-right { gap: 5px; }
