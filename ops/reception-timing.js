@@ -62,7 +62,19 @@ function summary(report) {
 const finite = v => Number.isFinite(v) && v >= 0 && v <= 600000 ? v : null;
 
 // 監視の記録から，表示対象の情報ごとに最初の受信だけを取り出す．
-function firstReceptions(rows) {
+// 修正前の記録は，監視側の同期処理を待ってから時刻を付けていた(実測で最大約2秒遅い)．
+// 同じ電文の遅延記録(処理時間の値が一致し，10秒以内に先行するもの)があれば早い方を使う．
+function earlierStamp(row, latencyRows) {
+  const t = row.report.client_timestamps || {};
+  let at = row.at;
+  for (const l of latencyRows) {
+    if (l.receiverDecodeMs === t.receiver_decode_ms && l.serverProcessingMs === t.server_processing_ms
+      && l.reportSummary?.type === row.report.type && l.recordedAt <= at && row.at - l.recordedAt < 10000) at = l.recordedAt;
+  }
+  return at;
+}
+
+function firstReceptions(rows, latencyRows = []) {
   const seen = new Set(), result = [];
   for (const row of rows) {
     const report = row?.report;
@@ -71,10 +83,11 @@ function firstReceptions(rows) {
     seen.add(row.key);
     const t = report.client_timestamps || {};
     const serverMs = finite(t.server_processing_ms), decodeMs = finite(t.receiver_decode_ms);
-    const serverArrivalAt = row.at - (serverMs || 0);
+    const observedAt = earlierStamp(row, latencyRows);
+    const serverArrivalAt = observedAt - (serverMs || 0);
     const isDcx = String(report.type).startsWith('QzssDcx');
     result.push({
-      key: row.key, observedAt: row.at, serverArrivalAt,
+      key: row.key, observedAt, serverArrivalAt,
       receiverDecodeMs: decodeMs, serverProcessingMs: serverMs,
       // 受信が衛星の4秒枠にそろうかを見るための位相(GPS時刻はUTCより18秒進むが4の倍数とは限らないため生の値で示す)．
       slotPhaseMs: Math.round(((serverArrivalAt % SLOT_MS) + SLOT_MS) % SLOT_MS),

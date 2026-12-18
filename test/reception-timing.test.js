@@ -87,3 +87,22 @@ test('adding posts stores the fetched text once', async () => {
   const failed = await store.addFromText('2133911118192300066', async () => ({ ok: false, status: 429 }));
   a.deepEqual(failed, [{ id: '2133911118192300066', status: 'failed', reason: 'HTTP 429' }]);
 });
+
+test('the earlier latency stamp of the same message corrects old journal times', () => {
+  const row = { at: JST('2026-12-18T21:57:16.360'), source: 'oracle', key: 'int', report: { type: 'QzssDcReportJmaSeismicIntensity', disaster_category: '震度', report_time: '2026-12-18T12:56:00',
+    client_timestamps: { schema_version: 2, receiver_decode_ms: 3.042, server_processing_ms: 2.769 } } };
+  const latency = [{ recordedAt: JST('2026-12-18T21:57:14.449'), receiverDecodeMs: 3.042, serverProcessingMs: 2.769, reportSummary: { type: 'QzssDcReportJmaSeismicIntensity' } },
+    { recordedAt: JST('2026-12-18T21:57:13.000'), receiverDecodeMs: 9, serverProcessingMs: 2.769, reportSummary: { type: 'QzssDcReportJmaSeismicIntensity' } }];
+  const [first] = T.firstReceptions([row], latency);
+  a.equal(first.observedAt, JST('2026-12-18T21:57:14.449'));
+  a.equal(T.firstReceptions([row])[0].observedAt, row.at);
+});
+
+test('the journal keeps the arrival time given by the WebSocket handler', async () => {
+  const { Journal } = require('../ops/journal');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qzss-journal-at-'));
+  const journal = new Journal(root, () => JST('2026-12-18T21:57:16.360'));
+  journal.append('oracle', { type: 'QzssDcReportJmaSeismicIntensity' }, JST('2026-12-18T21:57:14.449'));
+  await journal.pending;
+  a.equal((await journal.rows('2026-12-18.jsonl'))[0].at, JST('2026-12-18T21:57:14.449'));
+});

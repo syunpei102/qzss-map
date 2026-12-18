@@ -9,7 +9,7 @@ function validDay(day) {
   return Number.isFinite(at) && new Date(at + 9 * 3600000).toISOString().slice(0, 10) === day;
 }
 
-function register(app, { journal, root, fetchImpl }) {
+function register(app, { journal, root, fetchImpl, latencyRows = () => [] }) {
   const xPosts = new XPosts(root);
   app.get('/manage/reception', (_req, res) => res.sendFile(path.join(__dirname, 'reception.html')));
   app.get('/reception-view.js', (_req, res) => res.sendFile(path.join(__dirname, 'reception-view.js')));
@@ -21,7 +21,7 @@ function register(app, { journal, root, fetchImpl }) {
     let rows = [];
     try { rows = await journal.rows(day + '.jsonl'); } catch {}
     const posts = xPosts.forDay(day);
-    const matched = match(firstReceptions(rows), posts);
+    const matched = match(firstReceptions(rows, latencyRows()), posts);
     res.json({ day, account: ACCOUNT, files: recorded,...matched, summary: summarize(matched.rows), csrfToken: xPosts.csrf });
   });
   app.post('/api/reception-timing/x-posts', express.json({ limit: '24kb' }), async (req, res) => {
