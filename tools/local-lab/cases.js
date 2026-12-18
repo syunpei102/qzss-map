@@ -139,6 +139,7 @@ const Q = {
   tottori: { name: '鳥取県中部', lon: 133.85, lat: 35.38, depth: 11, mag: 6.6 },
   deep: { name: '小笠原諸島西方沖', lon: 140.5, lat: 27.9, depth: 682, mag: 7.9 },
   hokkaidoEast: { name: '根室半島南東沖', lon: 146.3, lat: 43.0, depth: 40, mag: 7.4 },
+  hokkaidoEastOff: { name: '北海道東方沖', lon: 147.0, lat: 43.7, depth: 40, mag: 7.2 },
 };
 const DOMESTIC = [
   ['首都直下', Q.tokyo, [11, 12, 15, 16, 19], 5, 7, [[13, 7], [11, 6], [12, 6], [14, 5], [8, 3]]],
@@ -174,6 +175,12 @@ add('熊本 EEW→震度→震源(一連)', [eew(Q.kumamoto, [47], 5, 7),
   { note: '段階が進むと同じ地震のカードが置き換わる．' });
 add('震度が先，震源が後から届く', [intensity(Q.miyagi, [[4, 4], [3, 3]]), after(5000, hypocenter(Q.miyagi))],
   { note: '後から震源・M・深さが追記される．' });
+add('北海道東方沖 津波情報の震源(震央未設定・発生時刻1分差)', [eew(Q.hokkaidoEastOff, [4, 58], 3, 4),
+  after(3000, intensity(Q.hokkaidoEastOff, [[1, 4], [2, 2], [3, 2]])), after(3000, hypocenter(Q.hokkaidoEastOff)),
+  after(3000, pacificTsunami(1)),
+  after(3000, { ...hypocenter(Q.hokkaidoEastOff), seismic_epicenter_raw: 0, seismic_epicenter: '未設定(北西太平洋津波情報)',
+    depth_of_hypocenter: '不明', depth_of_hypocenter_raw: null, _quakeShiftMs: -60000 })],
+  { note: '2026-12-18の実例．震源の電文が2通来ても地震のカードは1枚で，震央名と深さ40kmが残る．' });
 add('震度7を全国の多数の県で', [intensity(Q.nankai, Array.from({ length: 47 }, (_, i) => [i + 1, (i % 7) + 1]))],
   { note: '全階級の色を一度に確認する．' });
 
@@ -369,10 +376,10 @@ const utcTime = ms => new Date(ms).toISOString().slice(0, 19);
 
 // 送信直前に時刻と識別子を埋める．baseは同じ投入内で共通の基準時刻．
 function materialize(report, { base, now, caseIndex, step, id }) {
-  const { _quake, _onset, ...rest } = report;
+  const { _quake, _quakeShiftMs = 0, _onset, ...rest } = report;
   const offset = key => { let h = 0; for (const c of key) h = (h * 31 + c.codePointAt(0)) % 997; return h * 1000; };
   return { ...rest, timestamp: utcTime(now), report_time: utcTime(now),
-    ...(_quake ? { occurrence_time_of_earthquake: utcTime(base - offset(_quake)) } : {}),
+    ...(_quake ? { occurrence_time_of_earthquake: utcTime(base - offset(_quake) + _quakeShiftMs) } : {}),
     ...(_onset ? { a6a7_hazard_onset_datetime: utcTime(base - offset(_onset)) } : {}),
     raw: `local-lab:${id}:${caseIndex}:${step}:${now}`,
     client_timestamps: { schema_version: 2, receiver_decode_ms: 0 } };

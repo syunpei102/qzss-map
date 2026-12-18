@@ -10,8 +10,15 @@
   const HYPOCENTER_FIELDS = ['seismic_epicenter', 'seismic_epicenter_raw',
     'coordinates_of_hypocenter', 'magnitude', 'magnitude_raw',
     'depth_of_hypocenter', 'depth_of_hypocenter_raw'];
+  // 北西太平洋津波情報に付く震源電文は震央が「未設定」(コード0)で，発生時刻も
+  // 気象庁の地震情報と1分ずれることがある(2026-12-18 北海道東方沖：21:54と21:55)．
+  const UNSET_EPICENTER = 0, COMPANION_WINDOW_MS = 60000;
+  const isCompanionHypocenter = r => !!r && r.disaster_category_no === 2
+    && (r.seismic_epicenter_raw ?? r.epicenterRaw) === UNSET_EPICENTER;
   function latestHypocenter(current, report) {
     if (!report) return current;
+    // 震央名・深さの分かっている震源を「未設定」「不明」で上書きしない．
+    if (current && (isCompanionHypocenter(report) || report.display_hypocenter?.seismic_epicenter_raw === UNSET_EPICENTER)) return current;
     const incoming = report.disaster_category_no === 2
       ? Object.fromEntries(['report_time', ...HYPOCENTER_FIELDS]
         .filter(key => report[key] != null && report[key] !== '').map(key => [key, report[key]]))
@@ -32,6 +39,25 @@
     if(a.time && b.time) return a.time === b.time;
     return a.epicenter != null && b.epicenter != null && a.epicenter === b.epicenter;
   }
+  const coordinates = r => r.coordinates_of_hypocenter || r.display_hypocenter?.coordinates_of_hypocenter || null;
+  const degrees = (c, axis) => {
+    const d = Number(c?.[axis+'_d']), m = Number(c?.[axis+'_m'] || 0), sec = Number(c?.[axis+'_s'] || 0);
+    if (!Number.isFinite(d)) return null;
+    const sign = c[axis === 'lat' ? 'lat_ns' : 'lon_ew'] === 1 ? -1 : 1;
+    return sign * (d + m / 60 + sec / 3600);
+  };
+  // 「未設定」の震源電文と，発生時刻が1分以内の地震を同じ地震とみなせるか．
+  // 座標が両方にあれば1度以内であることも求める．
+  function companionMatches(a,b) {
+    if (!isCompanionHypocenter(a) && !isCompanionHypocenter(b)) return false;
+    const ta=Date.parse(String(identity(a).time || '').replace(' ','T')), tb=Date.parse(String(identity(b).time || '').replace(' ','T'));
+    if (!Number.isFinite(ta) || !Number.isFinite(tb) || Math.abs(ta-tb) > COMPANION_WINDOW_MS) return false;
+    const ca=coordinates(a), cb=coordinates(b);
+    if (!ca || !cb) return true;
+    const values=[degrees(ca,'lat'),degrees(cb,'lat'),degrees(ca,'lon'),degrees(cb,'lon')];
+    if (values.some(v => v === null)) return true;
+    return Math.abs(values[0]-values[1]) <= 1 && Math.abs(values[2]-values[3]) <= 1;
+  }
   function resolveEarthquakeId(report, candidates = []) {
     if (report.display_event_id) return report.display_event_id;
     const own=identity(report), prefix=scope(report)+'|earthquake|';
@@ -43,6 +69,11 @@
       if (exact) return exact.id || exact.eventId || exact.report?.display_event_id || prefix+'time:'+own.time;
       const fallback=matches.filter(e => !identity(e.report || e).time);
       if (fallback.length===1) return fallback[0].id || fallback[0].eventId || prefix+'time:'+own.time;
+      // 震央「未設定」の震源電文は，候補が一意の場合だけ近い時刻の地震へまとめる．
+      const companions=new Map(candidates.filter(e => (e.kind ? e.kind==='earthquake' : !!PHASE[(e.report || e).disaster_category_no])
+        && (e.scope || scope(e.report || e)) === scope(report) && companionMatches(e.report || e,report))
+        .map(e => [e.id || e.eventId || e.report?.display_event_id || prefix+'time:'+identity(e.report || e).time, e]));
+      if (companions.size===1) return [...companions.keys()][0];
       return prefix+'time:'+own.time;
     }
     const unique=new Map(matches.map(e => [e.id || e.eventId || e.report?.display_event_id || JSON.stringify(identity(e.report || e)),e]));
@@ -143,6 +174,8 @@
           changed.push(id);
           continue;
         }
+        // 表示中の震源を「未設定」の震源電文で置き換えない．
+        if(k==='earthquake' && phase==='hypocenter' && isCompanionHypocenter(part) && previous?.phase==='hypocenter') continue;
         if(k==='tsunami' && memo.tsunamiReport && isOlderTsunamiReport(part,memo.tsunamiReport)) continue;
         if(k==='tsunami') memo.tsunamiReport=part;
         const age=Math.max(0,Number(part.replay_age_ms)||0)+Math.max(0,Number(part.display_phase_age_ms)||0);
@@ -220,5 +253,5 @@
     }
     return merged;
   }
-  return {EventStore,ViewCycle,ROTATION_MS,EARTHQUAKE_TTL_MS,WARNING_TTL_MS,kind,scope,identity,sameIdentity,resolveEarthquakeId,warningId,resolveWarningId,parts,cancelled,cancellationMatches,isOlderTsunamiReport,latestHypocenter};
+  return {EventStore,ViewCycle,ROTATION_MS,EARTHQUAKE_TTL_MS,WARNING_TTL_MS,kind,scope,identity,sameIdentity,isCompanionHypocenter,companionMatches,resolveEarthquakeId,warningId,resolveWarningId,parts,cancelled,cancellationMatches,isOlderTsunamiReport,latestHypocenter};
 });

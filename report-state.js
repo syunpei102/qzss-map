@@ -169,6 +169,8 @@ function updateActiveReports(entries, report, receivedAt, isEnd, lastReceivedAt 
         const matches = entry => isEarthquake(entry.report) && reportScope(entry.report) === reportScope(part)
           && (entry.report.display_event_id || DisplayEvents.resolveEarthquakeId(entry.report)) === part.display_event_id;
         const related = result.filter(matches);
+        // 表示中の震源を「未設定」の震源電文で置き換えない(震度への補足は下で扱う)．
+        if (DisplayEvents.isCompanionHypocenter(part) && related.some(entry => entry.report.disaster_category_no === 2)) continue;
         if (related.some(entry => entry.report.disaster_category_no > part.disaster_category_no)) {
           if (part.disaster_category_no === 2) {
             result = result.map(entry => {
@@ -251,8 +253,10 @@ class EarthquakeReceptions {
     existing.phaseFirst[phase] ??= now;
     existing.at = Math.min(...Object.values(existing.phaseFirst));
     existing.highest = Math.max(existing.highest,phase);
-    existing.report = {disaster_category_no:existing.highest,occurrence_time_of_earthquake:report.occurrence_time_of_earthquake || existing.report.occurrence_time_of_earthquake,
-      seismic_epicenter_raw:report.seismic_epicenter_raw ?? existing.report.seismic_epicenter_raw,
+    // 「未設定」の震源電文で，既知の発生時刻・震央を書き換えない．
+    const companion = DisplayEvents.isCompanionHypocenter(report) && existing.report.occurrence_time_of_earthquake;
+    existing.report = {disaster_category_no:existing.highest,occurrence_time_of_earthquake:companion ? existing.report.occurrence_time_of_earthquake : report.occurrence_time_of_earthquake || existing.report.occurrence_time_of_earthquake,
+      seismic_epicenter_raw:companion ? existing.report.seismic_epicenter_raw : report.seismic_epicenter_raw ?? existing.report.seismic_epicenter_raw,
       is_test_data:report.is_test_data,report_classification_no:report.report_classification_no};
     this.entries=this.entries.slice(-5000);
     return {at:existing.phaseFirst[phase], firstAt:existing.at, eventId:id, changed:true, supplementsIntensity};
