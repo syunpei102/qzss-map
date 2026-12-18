@@ -35,6 +35,7 @@ for(const name of ['monitor.webmanifest','monitor-icon.svg','monitor-icon-180.pn
 const expected=process.env.OPS_PASSWORD_SHA256||'';if(!/^[a-f0-9]{64}$/.test(expected))throw Error('OPS_PASSWORD_SHA256 required');
 app.use((req,res,next)=>{res.set('Cache-Control','no-store');if(isPublicStatus(req))return next();const h=req.get('authorization')||'';let value='';try{value=Buffer.from(h.replace(/^Basic /,''),'base64').toString()}catch{}const i=value.indexOf(':');const ok=value.slice(0,i)===(process.env.OPS_USER||'qzss')&&crypto.timingSafeEqual(Buffer.from(crypto.createHash('sha256').update(value.slice(i+1)).digest('hex')),Buffer.from(expected));if(!ok)return res.status(401).set('WWW-Authenticate','Basic realm="QZSS review"').end();next();});
 app.get('/manage/youtube',(_req,res)=>res.sendFile(path.join(__dirname,'dashboard.html')));
+require('./reception-routes').register(app,{journal,root});
 app.get('/api/youtube',(_req,res)=>res.json(youtube.view(true)));
 function youtubeWrite(req,res,next){const origin=req.get('origin'),host=req.get('host');const expectedOrigin=(/^127\.0\.0\.1:|^localhost:/.test(host)?'http://':'https://')+host;if(origin!==expectedOrigin||req.get('x-qzss-csrf')!==youtube.csrf||!req.is('application/json'))return res.sendStatus(403);next();}
 app.post('/api/youtube/template',youtubeWrite,express.json({limit:'24kb'}),(req,res)=>{try{res.json(youtube.draft(req.body));}catch(e){res.status(e.status||400).json({error:e.message});}});

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>受信の速さ（Xとの比較）</title><link rel="icon" href="/monitor-icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/dashboard.css"><script src="/reception-view.js" defer></script>
+<style>.reception-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0}.reception-summary div{background:#22262c;border-radius:8px;padding:12px}.reception-summary strong{display:block;font-size:1.4em;margin-top:4px}td.num{text-align:right;font-variant-numeric:tabular-nums}.late{color:#ffb4a8}.early{color:#a8e0b4}textarea{width:100%;min-height:96px;background:#16191d;color:inherit;border:1px solid #555;border-radius:6px;padding:8px;box-sizing:border-box}#add-result li{margin:2px 0}</style></head>
+<body><main>
+<p><a href="/dashboard">‹ 稼働状況へ戻る</a></p>
+<h1>受信の速さ（Xとの比較）</h1>
+<p>表示対象の情報ごとに，最初に受信した時刻を記録しています．同じ情報を流すX「<a href="https://x.com/DisasterRept_QZ" rel="noopener">@DisasterRept_QZ</a>」の投稿時刻と比べ，どこで時間がかかったかを判断します．時刻はすべて日本時間です．</p>
+<section><div class="heading"><h2>対象日</h2><label>日付 <select id="day"></select></label></div>
+<p id="status" class="muted" aria-live="polite">読み込み中です．</p>
+<div id="summary" class="reception-summary"></div>
+<div class="scroll"><table><caption>最初の受信とXの投稿</caption><thead><tr><th scope="col">最初の受信（サーバー到着）</th><th scope="col">情報</th><th scope="col">発表時刻</th><th scope="col">発表時刻（分）から</th><th scope="col">Xの投稿</th><th scope="col">Xとの差</th><th scope="col">受信機の復号＋サーバー処理</th><th scope="col">4秒枠の位相</th></tr></thead><tbody id="rows"></tbody></table></div>
+<h3>受信記録と対応しなかったXの投稿</h3><p class="muted">受信機が受け取れなかったか，地図が表示対象外として破棄した情報です（例：最初の震度から10分を過ぎた続報）．</p><ul id="unmatched"></ul>
+</section>
+<section><h2>Xの投稿を追加</h2>
+<p>Xの投稿URL（例：https://x.com/DisasterRept_QZ/status/…）を貼り付けてください．複数行・まとめて貼り付けても構いません．投稿の本文と投稿時刻はサーバーがXの埋め込み用の公開データから取得します．Xの一覧はログインしないと最新数件しか見えないため，自動取得はしていません．</p>
+<textarea id="urls" aria-label="XのポストURL"></textarea>
+<p><button id="add" type="button">追加して比較する</button></p><ul id="add-result"></ul>
+</section>
+<section><h2>見方</h2>
+<ul>
+<li><b>Xとの差</b>：サーバー到着時刻からXの投稿時刻を引いた値．正なら当方が遅い．Xは同時に発表された別の情報を0.5秒差で投稿しており，衛星から受けた時刻ではなく地上側で作られた時刻と考えられます（運用元の仕組みは未確認）．</li>
+<li><b>受信機の復号＋サーバー処理</b>：受信機とサーバーがそれぞれ自分の時計で測った処理時間の合計．受信機→Oracleの通信時間は含みません．</li>
+<li><b>4秒枠の位相</b>：サーバー到着時刻を4秒で割った余り．防災気象情報（メッセージタイプ43）は衛星から4秒に1通の枠で送られるため，通信が安定していれば同じ位相に集まります．位相がそろっていれば，到着の遅れは衛星側の送信待ちで決まっていて，当方の通信では増えていないと判断できます．</li>
+<li><b>発表時刻（分）から</b>：発表時刻は分単位のため，最大59秒の幅があります．</li>
+</ul></section>
+</main></body></html>
