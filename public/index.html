@@ -53,7 +53,7 @@
     body.cursor-hidden, body.cursor-hidden * { cursor: none !important; }
 
     /* 初回アクセス時のみ表示する免責ポップアップ(キオスク実機では出さない) */
-    #disclaimer-scrim{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(5,7,10,.74);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic",Meiryo,sans-serif}
+    #disclaimer-scrim{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(5,7,10,.74);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);font-family:"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans",sans-serif}
     #disclaimer-scrim.show{display:flex}
     #disclaimer-modal{max-width:460px;width:100%;background:#12161d;color:#e6ebf1;border:1px solid rgba(140,160,185,.25);border-radius:16px;padding:22px 22px 18px;box-shadow:0 30px 80px -30px rgba(0,0,0,.85)}
     #disclaimer-modal h2{margin:0 0 8px;font-size:19px;letter-spacing:-.01em}
@@ -68,6 +68,7 @@
     #disclaimer-modal button:hover{filter:brightness(1.06)}
 
   </style>
+  <link rel="stylesheet" href="./fonts/noto-sans-jp-5.3.2/noto-sans-jp.css">
   <link rel="stylesheet" href="./style.css">
   <script src="training-report-filter.js" defer></script>
   <script src="report-ttl.js" defer></script>

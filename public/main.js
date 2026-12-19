@@ -3958,10 +3958,15 @@ function buildReportCardHtml(record) {
     .map((b) => `<div class="${escapeHtml(b.class)}">${escapeHtml(b.text)}</div>`)
     .join('');
   const mobileRows = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches;
+  // 一目で読み取ってほしい値(震度・規模・震源・津波の高さ・警戒レベルなど)の行は，
+  // 値を太字にしてラベルとの差をつける(style.cssの.report-key)．
+  const EMPHASIZED_ROW_LABELS = new Set(['最大震度', '震度', 'マグニチュード', '震央', '深さ', '震源情報',
+    '津波の高さ', '到達予想', '警戒レベル', '警報', '深刻度']);
   const rowsHtml = record.rows
     .map(([k, v]) => {
       const shown = mobileRows && ['対象', '対象地域', '予報地域'].includes(k) ? compactCompleteRegions(v) : v;
-      return `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(shown)}</dd>`;
+      const key = EMPHASIZED_ROW_LABELS.has(k) ? ' class="report-key"' : '';
+      return `<dt${key}>${escapeHtml(k)}</dt><dd${key}>${escapeHtml(shown)}</dd>`;
     })
     .join('');
   const cardClass = cardSeverityClass(record.badges || [{ class: record.badgeClass }]);

@@ -69,6 +69,11 @@ app.use('/data', express.static(path.join(PUBLIC_DIR, 'data'), {
 app.use('/vendor', express.static(path.join(PUBLIC_DIR, 'vendor'), {
   maxAge: '1d',
 }));
+// Webフォント(public/fonts/)は版番号付きのフォルダーに置き，中身を変えるときは
+// フォルダー名ごと変える．同じ名前のまま変わることはないので長めにキャッシュする
+app.use('/fonts', express.static(path.join(PUBLIC_DIR, 'fonts'), {
+  maxAge: '30d',
+}));
 app.get('/style.json', (req, res) => {
   res.set('Cache-Control', 'public, max-age=86400');
   res.sendFile(path.join(PUBLIC_DIR, 'style.json'));

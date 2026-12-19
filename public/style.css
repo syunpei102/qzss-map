@@ -3,7 +3,12 @@ html, body {
   height: 100dvh;
   margin: 0;
   background-color: rgb(100, 100, 100);
-  font-family: "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
+}
+
+/* ボタンや入力欄はブラウザ既定のフォントになるため，ページと同じフォントを使う． */
+button, input, select, textarea {
+  font-family: inherit;
 }
 
 /* Lアラートは地図の上に2行で表示し，閲覧者の操作を必要としない． */
@@ -477,13 +482,23 @@ body.is-kiosk #events_container {
 }
 .report-summary dt {
   color: #9aa0a6;
+  font-weight: 400;
   white-space: nowrap;
 }
 .report-summary dd {
   margin: 0;
   min-width: 0;
   color: azure;
+  font-weight: 400;
   word-break: break-all;
+}
+/* 震度・M・震央・深さ・津波の高さなど，最初に読み取ってほしい値は太字で強調する． */
+.report-summary dt.report-key {
+  color: #c3c8cf;
+}
+.report-summary dd.report-key {
+  color: #ffffff;
+  font-weight: 700;
 }
 
 /* 日本全国表示中のLアラート統合パネル(buildLalertNationwideCard)。

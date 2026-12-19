@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<link rel="stylesheet" href="./fonts/noto-sans-jp-5.3.2/noto-sans-jp.css">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>みちびき災危通報マップ — 地震・津波を中心とした防災情報マップ</title>
 <meta name="description" content="みちびき衛星の災危通報（地震・津波を中心に噴火・降灰・洪水・気象警報・J/Lアラート）をリアルタイムに日本地図へ表示する非公式プロジェクトの紹介サイト。">
@@ -23,7 +24,7 @@
     --sev-emg:#b96fe0; --sev-warn:#ff5964; --sev-adv:#ecc94b;
     --radius:14px;
     --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
-    --sans:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic",Meiryo,sans-serif;
+    --sans:"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans",sans-serif;
   }
   @media (prefers-color-scheme:light){
     :root{
@@ -320,8 +321,12 @@
 <section class="band" id="updates" aria-labelledby="updates-title">
   <div class="wrap">
     <span class="eyebrow">アップデート履歴</span>
-    <h2 id="updates-title">現在のバージョン 1.29.3</h2>
+    <h2 id="updates-title">現在のバージョン 1.30.0</h2>
     <p class="sub">変更内容を新しい順に掲載しています．旧バージョンの日付はコードの更新日です．</p>
+    <article class="release-entry">
+      <h3>v1.30.0 <time datetime="2026-12-19">2026年12月19日（土）</time></h3>
+      <ul><li>画面の文字をすべてNoto Sans JPに統一しました．フォントはこのサイトから配信するため，端末に入っていなくても同じ書体で表示されます．</li><li>情報パネルで，震央・マグニチュード・深さ・最大震度・津波の高さなど，最初に読み取ってほしい値を太字で強調しました．</li></ul>
+    </article>
     <article class="release-entry">
       <h3>v1.29.3 <time datetime="2026-12-19">2026年12月19日（土）</time></h3>
       <ul><li>北西太平洋津波情報と一緒に届く震源の情報(震央が「未設定」)が，同じ地震の震度・震源と別のパネルに表示される問題を修正しました．発生時刻が1分以内で場所が近ければ1枚にまとめ，分かっている震央名と深さは残します．</li></ul>
