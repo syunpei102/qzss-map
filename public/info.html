@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="./fonts/noto-sans-jp-5.3.2/noto-sans-jp.css">
+<link rel="stylesheet" href="./fonts/roboto-5.3.1/roboto.css">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>みちびき災危通報マップ — 地震・津波を中心とした防災情報マップ</title>
 <meta name="description" content="みちびき衛星の災危通報（地震・津波を中心に噴火・降灰・洪水・気象警報・J/Lアラート）をリアルタイムに日本地図へ表示する非公式プロジェクトの紹介サイト。">
@@ -23,8 +24,8 @@
     --signal:#34d3c2; --signal-dim:#1c7f76; --on-signal:#04110f;
     --sev-emg:#b96fe0; --sev-warn:#ff5964; --sev-adv:#ecc94b;
     --radius:14px;
-    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
-    --sans:"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans",sans-serif;
+    --mono:var(--sans);
+    --sans:"Roboto","Noto Sans JP","Noto Sans CJK JP","Hiragino Sans",sans-serif;
   }
   @media (prefers-color-scheme:light){
     :root{
@@ -321,8 +322,12 @@
 <section class="band" id="updates" aria-labelledby="updates-title">
   <div class="wrap">
     <span class="eyebrow">アップデート履歴</span>
-    <h2 id="updates-title">現在のバージョン 1.31.0</h2>
+    <h2 id="updates-title">現在のバージョン 1.32.0</h2>
     <p class="sub">変更内容を新しい順に掲載しています．旧バージョンの日付はコードの更新日です．</p>
+    <article class="release-entry">
+      <h3>v1.32.0 <time datetime="2026-12-24">2026年12月24日（木）</time></h3>
+      <ul><li>数字と英字(マグニチュードのM，時刻，深さのkmなど)の書体をRobotoに変更しました．日本語はNoto Sans JPのままです．Robotoもこのサイトから配信するため，端末に入っていなくても同じ書体で表示されます．</li></ul>
+    </article>
     <article class="release-entry">
       <h3>v1.31.0 <time datetime="2026-12-21">2026年12月21日（月）</time></h3>
       <ul><li>プライバシーポリシーのページ(/privacy.html)を追加しました．録画の自動投稿に使うGoogleアカウントの権限と，情報の扱いを説明しています．</li></ul>

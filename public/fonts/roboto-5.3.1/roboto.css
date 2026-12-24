@@ -1,0 +1,11 @@
+/* Roboto 可変フォント(@fontsource-variable/roboto 5.3.1，SIL Open Font License 1.1，OFL.txt)．
+   数字・英字と，数値に付く記号(% + , - . / :)だけに使う．日本語とかっこ・空白はNoto Sans JPのまま．
+   空白(U+0020)を含めないので，行の高さもNoto Sans JPで決まり変わらない． */
+@font-face {
+  font-family: 'Roboto';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(./roboto-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0025,U+002B-003A,U+0041-005A,U+0061-007A;
+}

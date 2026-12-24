@@ -3,7 +3,7 @@ html, body {
   height: 100dvh;
   margin: 0;
   background-color: rgb(100, 100, 100);
-  font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
+  font-family: "Roboto", "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
 }
 
 /* ボタンや入力欄はブラウザ既定のフォントになるため，ページと同じフォントを使う． */

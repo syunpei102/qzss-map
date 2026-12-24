@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>QZSS レイテンシダッシュボード</title>
 <link rel="stylesheet" href="./fonts/noto-sans-jp-5.3.2/noto-sans-jp.css">
+<link rel="stylesheet" href="./fonts/roboto-5.3.1/roboto.css">
 <link rel="stylesheet" href="./style.css">
 <style>
   html, body {
     margin: 0; padding: 0;
     background-color: #14161a;
     color: azure;
-    font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
+    font-family: "Roboto","Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", sans-serif;
   }
   .wrap { max-width: 760px; margin: 0 auto; padding: 24px 20px 60px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
@@ -203,7 +204,7 @@ function renderChart(history) {
   ctx.restore();
 
   ctx.fillStyle = '#e74c3c';
-  ctx.font = '9px sans-serif';
+  ctx.font = '9px "Roboto", "Noto Sans JP", sans-serif';
   ctx.textAlign = 'center';
   recent.forEach((h, i) => {
     if (h.measuredMs <= maxTotal) return;

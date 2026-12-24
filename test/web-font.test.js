@@ -8,6 +8,7 @@ const vm = require('node:vm');
 
 const PUBLIC = path.join(__dirname, '../public');
 const FONT_DIR = 'fonts/noto-sans-jp-5.3.2';
+const ROBOTO_DIR = 'fonts/roboto-5.3.1';
 const read = name => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
 
 test('every page loads the self-hosted Noto Sans JP stylesheet', () => {
@@ -26,12 +27,25 @@ test('every font slice referenced by the stylesheet is shipped with its license'
   assert.ok(fs.existsSync(path.join(PUBLIC, FONT_DIR, 'OFL.txt')));
 });
 
-test('Noto Sans JP comes first in every font stack', () => {
-  const stacks = [read('style.css'), read('test-page.css'), read('index.html'), read('info.html'), read('latency.html'), read('device-admin.html')]
+test('every page loads Roboto, limited to digits, Latin letters and numeric symbols', () => {
+  for (const page of ['index.html', 'info.html', 'latency.html', 'device-admin.html', 'test.html', 'state-review.html', 'privacy.html']) {
+    assert.ok(read(page).includes(`<link rel="stylesheet" href="./${ROBOTO_DIR}/roboto.css">`), page);
+  }
+  const css = read(`${ROBOTO_DIR}/roboto.css`);
+  assert.ok(fs.existsSync(path.join(PUBLIC, ROBOTO_DIR, css.match(/url\(\.\/([^)]+)\)/)[1])));
+  assert.ok(fs.existsSync(path.join(PUBLIC, ROBOTO_DIR, 'OFL.txt')));
+  const ranges = css.match(/unicode-range: ([^;]+);/)[1].split(',').map(r => r.replace('U+', '').split('-').map(h => parseInt(h, 16)));
+  const covers = ch => ranges.some(([from, to = from]) => ch.codePointAt(0) >= from && ch.codePointAt(0) <= to);
+  for (const ch of '0123456789MkmazAZ.:/+-%') assert.ok(covers(ch), ch);
+  for (const ch of ' ()震度強') assert.ok(!covers(ch), ch);
+});
+
+test('Roboto then Noto Sans JP come first in every font stack', () => {
+  const stacks = [read('style.css'), read('test-page.css'), read('index.html'), read('info.html'), read('latency.html'), read('device-admin.html'), read('privacy.html')]
     .flatMap(text => [...text.matchAll(/(?:font-family|--sans)\s*:\s*([^;}]+)/g)].map(m => m[1].trim()))
     .filter(stack => !/^(?:inherit|var\(|ui-monospace)/.test(stack));
   assert.ok(stacks.length >= 6);
-  for (const stack of stacks) assert.match(stack, /^"Noto Sans JP"/, stack);
+  for (const stack of stacks) assert.match(stack, /^"Roboto", ?"Noto Sans JP"/, stack);
 });
 
 test('form controls use the page font', () => {
