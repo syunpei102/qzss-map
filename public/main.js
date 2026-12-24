@@ -123,9 +123,9 @@ function refreshStatusPill() {
   if (satelliteEl) {
     if (lastSatelliteInfo) {
       const name = SATELLITE_NAMES[lastSatelliteInfo.satelliteId] || `PRN${lastSatelliteInfo.satellitePrn}`;
-      satelliteEl.textContent = `🛰️ 受信機が最後に確認した衛星: ${name}`;
+      satelliteEl.textContent = `受信機が最後に確認した衛星: ${name}`;
     } else {
-      satelliteEl.textContent = '🛰️ 衛星情報をまだ受信していません';
+      satelliteEl.textContent = '衛星情報をまだ受信していません';
     }
   }
 }
@@ -3947,7 +3947,7 @@ function buildReportCardHtml(record) {
     ? `<div class="tsunami-alert-banner" style="background:var(--tsunami-warning-color)">${escapeHtml(record.tsunamiWarningText)}</div>`
     : '';
   const satelliteTag = (record.satellitePrn !== undefined && record.satellitePrn !== null)
-    ? `<span class="satellite-tag">🛰️ ${escapeHtml(SATELLITE_NAMES[record.satelliteId] || `PRN${record.satellitePrn}`)}</span>`
+    ? `<span class="satellite-tag">${escapeHtml(SATELLITE_NAMES[record.satelliteId] || `PRN${record.satellitePrn}`)}</span>`
     : '';
   // headline(見出し)が種別名を既に大きく表示している場合、同じ文言の
   // バッジを重ねて出す必要は無い(weatherSiteCard参照)。showBadges===false

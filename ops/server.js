@@ -29,6 +29,8 @@ app.post('/api/youtube/agent',express.json({limit:'64kb'}),(req,res)=>{
 // Public measurements，like the existing map latency API．Writes require the stream role token．
 app.get('/api/youtube-latency-history',(_req,res)=>res.set('Cache-Control','no-store').json(youtubeLatency.rows));
 app.get('/api/server-latency-history',(_req,res)=>res.set('Cache-Control','no-store').json(serverLatency.rows));
+// 書体のファイルは公開ライセンスのWebフォントだけなので，ログイン画面や公開ページでも認証なしで読めるようにする．
+app.use('/fonts',express.static(path.join(process.env.OPS_PUBLIC_DIR||'/app/public','fonts'),{maxAge:'30d',index:false}));
 app.get('/latency.html',(_req,res)=>res.set('Cache-Control','no-store').sendFile(path.join(process.env.OPS_PUBLIC_DIR||'/app/public','latency.html')));
 // Only app identity assets are public，so OS installers need no monitoring credentials．
 for(const name of ['monitor.webmanifest','monitor-icon.svg','monitor-icon-180.png','monitor-icon-192.png','monitor-icon-512.png','monitor-icon-maskable.png','monitor-sw.js'])app.get('/'+name,(req,res)=>{if(!['status.shum10.com','127.0.0.1','localhost'].includes(req.hostname))return res.sendStatus(404);res.set('Cache-Control','no-store');if(name.endsWith('.webmanifest'))res.type('application/manifest+json');if(name==='monitor-sw.js')res.set('Service-Worker-Allowed','/');res.sendFile(path.join(__dirname,name));});

@@ -66,3 +66,18 @@ test('key values in a panel are emphasized and other rows are not', () => {
   assert.ok(html.includes('<dd>北海道</dd>'));
   assert.match(read('style.css'), /\.report-summary dd\.report-key \{[^}]*font-weight: 700;/);
 });
+
+test('monitoring pages use the same Roboto and Noto Sans JP stylesheets', () => {
+  const ops = name => fs.readFileSync(path.join(__dirname, '../ops', name), 'utf8');
+  for (const page of ['dashboard.html', 'reception.html', 'login.html', 'audit-results.html', 'review.html']) {
+    for (const href of [`/${FONT_DIR}/noto-sans-jp.css`, `/${ROBOTO_DIR}/roboto.css`]) {
+      assert.ok(ops(page).includes(`<link rel="stylesheet" href="${href}">`), `${page} ${href}`);
+    }
+  }
+  for (const page of ['dashboard.css', 'login.html', 'audit-results.html', 'review.html']) {
+    assert.match(ops(page), /"Roboto","Noto Sans JP"/, page);
+  }
+  // 認証の処理より前に配信し，ログイン画面と公開ページでも読めるようにする．
+  const server = ops('server.js');
+  assert.ok(server.indexOf("app.use('/fonts'") > 0 && server.indexOf("app.use('/fonts'") < server.indexOf('isPublicStatus(req)'));
+});

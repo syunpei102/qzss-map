@@ -53,7 +53,7 @@ test('receiver heartbeat identifies the latest seen satellite without inventing 
   view.evaluate('wsConnectedAt = Date.now(); updateConnectionStatus("online")');
   view.evaluate('noteReceiverHeartbeat({ satellite_id: 57, satellite_prn: 185, serial_connected: true })');
   assert.equal(view.status.textContent, '🟢 オンライン');
-  assert.equal(view.satellite.textContent, '🛰️ 受信機が最後に確認した衛星: みちびき4号機');
+  assert.equal(view.satellite.textContent, '受信機が最後に確認した衛星: みちびき4号機');
   view.setNow(191_000);
   view.evaluate('refreshStatusPill()');
   assert.equal(view.status.textContent, '🔴 受信機オフライン');
