@@ -2,7 +2,7 @@
 
 公開サイトとYouTube配信で流す声の部品(`public/voice/nemo-2/`)を作る．キオスクでは使わない．
 
-- 声：VOICEVOX Nemo 女声1．[利用規約](https://voicevox.hiroshiba.jp/nemo/term/)により商用・非商用とも利用でき，クレジット表記が必要．配信の画面には「音声：VOICEVOX Nemo」，公開サイトは紹介ページ(`public/info.html`)に記載する．この記載を外さない．
+- 声：VOICEVOX Nemo 女声1．[利用規約](https://voicevox.hiroshiba.jp/nemo/term/)により商用・非商用とも利用でき，クレジット表記が必要．YouTubeのライブと録画は概要欄に「音声：VOICEVOX Nemo」，公開サイトは紹介ページ(`public/info.html`)に記載する．新しいライブ枠を作ったときも，概要欄に入れる．この記載を外さない．
 - 公開サイトも配信も最初からONで，切り替えボタンは置かない．ブラウザの制限により，公開サイトでは画面を最初に押した時点から鳴る．
 - 部品は事前に作り，ブラウザ(`public/voice-announcer.js`)がつなげて再生する．サーバーでは音声合成をしない．
 - 注意音は`build_clips.py`で作る自作の音．NHKのチャイムや緊急地震速報の報知音は使わない．

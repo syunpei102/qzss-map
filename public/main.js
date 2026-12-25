@@ -6088,12 +6088,7 @@ async function initVoiceAnnouncer() {
   const announcer = new VoiceAnnouncer.Announcer({ getEvents: () => displayStore.events.values(), player, eewDisplay: EewDisplay });
   voiceAnnouncer = announcer;
   await player.open();
-  if (IS_VOICE_STREAM) {
-    // 配信の画面には，音声の利用条件であるクレジットを表示する．
-    const credit = document.getElementById('voice_credit');
-    credit.textContent = `音声：${player.credit}`;
-    credit.hidden = false;
-  }
+  // 音声のクレジットは，サイトでは紹介ページ，配信ではYouTubeの概要欄に書く(利用条件なので消さない)．
   player.context.onstatechange = () => { if (player.ready()) announcer.schedule(0); };
   // iOSでは他のアプリの音などで止まることがあるため，操作のたびに再開を試みる．
   for (const type of ['pointerup', 'touchend', 'keydown']) document.addEventListener(type, () => player.unlock(), { passive: true });
