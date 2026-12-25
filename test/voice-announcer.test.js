@@ -245,3 +245,26 @@ test('キオスクでは読み込まず，公開サイトでは最初からONで
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   assert.doesNotMatch(html, /voice-announcer\.js|voice_button/);
 });
+
+test('配信では大きめのバッファを使い，鳴り終わってすぐには止めない．サイトでは既定のまま', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const created = [];
+  class FakeContext {
+    constructor(options) { this.options = options; this.currentTime = 0; this.state = 'running'; this.outputLatency = 0.5; this.suspended = 0; created.push(this); }
+    async resume() {} async suspend() { this.suspended++; }
+    createBufferSource() { return { connect() {}, start() { queueMicrotask(() => this.onended?.()); }, stop() {} }; }
+  }
+  const original = globalThis.AudioContext; globalThis.AudioContext = FakeContext;
+  t.after(() => { globalThis.AudioContext = original; });
+  for (const suspendWhenIdle of [true, false]) {
+    const player = new Voice.ClipPlayer({ suspendWhenIdle });
+    player.clips = new Map(); player.load = async () => ({ duration: 1 });
+    await player.open().catch(() => {});
+    const context = created.at(-1);
+    assert.equal(await player.play(['test']), true);
+    assert.equal(context.suspended, 0);
+    t.mock.timers.tick(900); assert.equal(context.suspended, 0);
+    t.mock.timers.tick(200); assert.equal(context.suspended, suspendWhenIdle ? 1 : 0);
+    assert.deepEqual(context.options, suspendWhenIdle ? { latencyHint: 0.2 } : undefined);
+  }
+});

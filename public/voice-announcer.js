@@ -379,6 +379,10 @@
     return 0.18;
   }
 
+  // 配信サーバーはCPUの順番待ちが長く，既定の小さなバッファでは音が細かく途切れる．
+  // 0.2秒なら，同じサーバーの実測で，4秒間の途切れが39回から0回になった．
+  const STREAM_LATENCY_SEC = 0.2;
+
   class ClipPlayer {
     constructor({ base = CLIP_BASE, suspendWhenIdle = false } = {}) {
       this.base = base; this.suspendWhenIdle = suspendWhenIdle;
@@ -387,7 +391,7 @@
     async open() {
       const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!Context) throw new Error('AudioContext is not available');
-      this.context ||= new Context();
+      this.context ||= new Context(this.suspendWhenIdle ? { latencyHint: STREAM_LATENCY_SEC } : undefined);
       // resume()は利用者の操作があるまで終わらないことがあるので，待たない．
       this.context.resume().catch(() => {});
       if (!this.clips) {
@@ -446,7 +450,11 @@
       this.ends = loaded.map(part => (end = times.get(part) ?? end));
       await new Promise(resolve => { this.finish = resolve; this.sources.at(-1).onended = resolve; });
       if (token !== this.token) return false;
-      if (this.suspendWhenIdle) await this.context.suspend();
+      if (this.suspendWhenIdle) {
+        // 出力待ちの音が残っているうちに止めると，語尾が欠ける．
+        const rest = (this.context.outputLatency || 0) * 1000 + 500;
+        setTimeout(() => { if (token === this.token) this.context.suspend().catch(() => {}); }, rest);
+      }
       return true;
     }
     // 最後まで鳴り終えた部品の数．
