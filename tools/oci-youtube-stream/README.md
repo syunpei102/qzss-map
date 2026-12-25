@@ -4,7 +4,7 @@
 
 ## 構成
 
-- `qzss-stream.service`：Xvfb・Chrome・FFmpegを監視し，終了時は再起動する．1280×720・15fps・H.264 1.5Mbps・無音AAC．
+- `qzss-stream.service`：Xvfb・Chrome・FFmpegを監視し，終了時は再起動する．1280×720・30fps・H.264 1.5Mbps・AAC(音声アナウンス)．
 - 同じエンコード結果をteeでRTMPSとHLSリングへ出力する．HLSは10秒単位，18個の一覧と削除猶予を保持．ネットワーク側はFIFOで再接続を試み，録画を継続する．
 - YouTubeの新しいライブ枠には `enableAutoStart=true` と `enableAutoStop=false` を設定する．RTMPSが短時間途切れた場合にライブ枠を保持し，配信を終了する場合はYouTube Studioなどから明示的に終了する．
 - `qzss-clips.service`：本番WebSocketを読み取り専用で購読し，緊急地震速報・震源・震度・津波・通常Jアラートで自動録画を開始する．取消，公式訓練，テスト通報，古い再送は除外．同一内容の繰り返しを48時間重複排除する．
