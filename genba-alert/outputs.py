@@ -3,21 +3,18 @@
 回転灯と音声は別々に動かし，片方が壊れてももう片方は動くようにする．
 """
 import collections
-import math
 import os
 import shutil
-import struct
 import subprocess
 import tempfile
 import threading
 import time
-import wave
 
+import sounds
 from alert_rules import DANGER
 
 VOICE = "/usr/share/hts-voice/nitech-jp-atr503-m001/nitech_jp_atr503_m001.htsvoice"
 DICTIONARY = "/var/lib/mecab/dic/open-jtalk/naist-jdic"
-RATE = 48000
 
 
 class Relay:
@@ -40,22 +37,6 @@ class Relay:
             (self._device.on if on else self._device.off)()
 
 
-def _write_tone(path, segments, volume=0.8):
-    """segments: (開始Hz, 終了Hz, 秒) のリスト．周波数0は無音．"""
-    phase, samples = 0.0, bytearray()
-    for start, end, seconds in segments:
-        count = int(RATE * seconds)
-        for i in range(count):
-            freq = start + (end - start) * i / count
-            phase += 2 * math.pi * freq / RATE
-            samples += struct.pack("<h", int(32767 * volume * math.sin(phase)) if freq else 0)
-    with wave.open(path, "wb") as f:
-        f.setnchannels(1)
-        f.setsampwidth(2)
-        f.setframerate(RATE)
-        f.writeframes(bytes(samples))
-
-
 class Speaker:
     """サイレンと音声合成．ネット接続は使わない．"""
 
@@ -69,14 +50,18 @@ class Speaker:
         # 放送局やJアラートの音に似せない，独自の音にする
         self.siren = os.path.join(self._dir.name, "siren.wav")
         self.chime = os.path.join(self._dir.name, "chime.wav")
-        _write_tone(self.siren, [(600, 1200, 0.5), (1200, 600, 0.5)] * 3)
-        _write_tone(self.chime, [(784, 784, 0.3), (0, 0, 0.05), (523, 523, 0.5), (0, 0, 0.2)])
+        sounds.save(self.siren, sounds.siren())
+        sounds.save(self.chime, sounds.chime())
 
     def synthesize(self, text):
         path = os.path.join(self._dir.name, "voice.wav")
         subprocess.run(["open_jtalk", "-x", DICTIONARY, "-m", VOICE, "-r", "0.9", "-ow", path],
                        input=text.encode("utf-8"), check=True, timeout=30,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            sounds.enhance_file(path)
+        except Exception as e:  # 加工できなくても，元の音声で読み上げる
+            print(f"⚠️ 音声を強調できませんでした．そのまま読み上げます: {e}")
         return path
 
     def _start(self, path):

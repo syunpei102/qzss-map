@@ -1,0 +1,88 @@
+"""騒音の大きい現場でも気づきやすく，聞き取りやすい音を作る．
+
+人間工学の警報音の考え方(ISO 7731，DIN 33404-3)を参考にした設計．規格への適合を
+確認したものではない．現場の騒音との差は，設置後に騒音計で確認すること(README参照)．
+"""
+import wave
+
+import numpy as np
+
+RATE = 48000
+PEAK = 0.95
+
+
+def _tone(start, end, seconds, second=0.6, third=0.25):
+    """高さが start→end Hz に変わる音．倍音を重ね，一部が騒音に埋もれても残るようにする．"""
+    n = int(RATE * seconds)
+    freq = np.linspace(start, end, n)
+    phase = 2 * np.pi * np.cumsum(freq) / RATE
+    x = np.sin(phase) + second * np.sin(2 * phase) + third * np.sin(3 * phase)
+    edge = int(RATE * 0.01)  # 立ち上がりの雑音(プツッ)を防ぐ
+    ramp = np.linspace(0, 1, edge)
+    x[:edge] *= ramp
+    x[-edge:] *= ramp[::-1]
+    return x
+
+
+def _silence(seconds):
+    return np.zeros(int(RATE * seconds))
+
+
+def siren():
+    """緊急: 1200→500Hzに下がる音を1秒ごとに4回．
+
+    一定の高さで鳴る重機の後退ブザーや，救急車の2音とは違う動きにして区別する．
+    基本の高さは，耳栓・イヤーマフや加齢による難聴でも届きやすい1500Hz以下に置く．
+    """
+    return np.concatenate([np.concatenate([_tone(1200, 500, 0.95), _silence(0.05)])
+                           for _ in range(4)] + [_silence(0.3)])
+
+
+def chime():
+    """注意: 高→低の2音をゆっくり2回．高さが動かず間があるので，緊急と区別できる．"""
+    pair = [_tone(988, 988, 0.4), _silence(0.05), _tone(740, 740, 0.6), _silence(0.25)]
+    return np.concatenate(pair * 2)
+
+
+def enhance_speech(x):
+    """読み上げの子音を強め，小さい音を持ち上げる．音割れさせずに声を前へ出す．"""
+    x = np.asarray(x, dtype=float)
+    if not len(x) or not np.any(x):
+        return x
+    # 1. 騒音に埋もれる低い音を下げ，言葉の聞き分けに効く1〜4kHzを上げる
+    freq = np.fft.rfftfreq(len(x), 1 / RATE)
+    gain_db = np.interp(freq, [0, 100, 250, 500, 1000, 4000, 6000, 10000, 24000],
+                        [-60, -24, -9, -3, 3, 8, 6, 0, -6])
+    x = np.fft.irfft(np.fft.rfft(x) * 10 ** (gain_db / 20), len(x))
+    # 2. 大きい音と小さい音の差を縮める
+    block = int(RATE * 0.01)
+    count = -(-len(x) // block)
+    padded = np.pad(x, (0, count * block - len(x))).reshape(count, block)
+    level = np.sqrt((padded ** 2).mean(axis=1))
+    level = np.convolve(np.pad(level, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    loud = np.percentile(level, 95)
+    gain = (np.maximum(level, loud * 0.03) / loud) ** -0.5  # 無音部は持ち上げすぎない
+    x *= np.interp(np.arange(len(x)), np.arange(count) * block + block / 2, gain)
+    # 3. 瞬間的な山だけをなめらかに抑え，全体を大きくする
+    return np.tanh(x / (np.percentile(np.abs(x), 97)))
+
+
+def save(path, x):
+    peak = np.abs(x).max() if len(x) else 0
+    data = (x / peak * PEAK * 32767 if peak else x).astype("<i2")
+    with wave.open(path, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(RATE)
+        f.writeframes(data.tobytes())
+
+
+def load(path):
+    with wave.open(path) as f:
+        if (f.getframerate(), f.getnchannels(), f.getsampwidth()) != (RATE, 1, 2):
+            raise ValueError("想定外の音声形式です")
+        return np.frombuffer(f.readframes(f.getnframes()), "<i2") / 32768
+
+
+def enhance_file(path):
+    save(path, enhance_speech(load(path)))

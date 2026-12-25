@@ -5,7 +5,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 [ "$(id -u)" -ne 0 ] || { echo "sudoを付けずに実行してください"; exit 1; }
 
 sudo apt-get update
-sudo apt-get install -y python3-venv python3-gpiozero python3-lgpio alsa-utils \
+sudo apt-get install -y python3-venv python3-gpiozero python3-lgpio python3-numpy alsa-utils \
   open-jtalk open-jtalk-mecab-naist-jdic hts-voice-nitech-jp-atr503-m001
 
 # gpiozeroはOSのものを使う

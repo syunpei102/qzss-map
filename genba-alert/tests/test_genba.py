@@ -7,8 +7,11 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+import numpy as np
+
 import main
 import read_legacy_dual as receiver
+import sounds
 from alert_rules import (CAUTION, DANGER, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
                          _eew_prefs, _name_prefs, age_minutes, classify, parse_rmc)
 from azarashi.qzss_dcr_lib import definition
@@ -200,6 +203,36 @@ class Output(unittest.TestCase):
         self.a.submit(classify(*sample("eew"), Site())[0])
         time.sleep(0.1)
         self.assertEqual(self.light.log, [True])
+
+
+class Sounds(unittest.TestCase):
+    @staticmethod
+    def share(x, low, high):
+        power = np.abs(np.fft.rfft(x)) ** 2
+        freq = np.fft.rfftfreq(len(x), 1 / sounds.RATE)
+        return power[(freq >= low) & (freq < high)].sum() / power.sum()
+
+    def test_signals_are_in_the_audible_range_for_noisy_sites(self):
+        for x in (sounds.siren(), sounds.chime()):
+            self.assertGreater(self.share(x, 480, 1500), 0.6)   # 難聴・耳栓でも届く帯域
+            self.assertGreater(self.share(x, 1500, 4000), 0.05)  # 倍音
+            self.assertGreater(len(x) / sounds.RATE, 2)
+
+    def test_quiet_parts_of_speech_are_lifted(self):
+        t = np.arange(sounds.RATE) / sounds.RATE
+        half = len(t) // 2
+        x = np.sin(2 * np.pi * 1500 * t)
+        x[half:] *= 0.1  # 後半は20dB小さい
+        y = sounds.enhance_speech(x)
+
+        def difference_db(z):
+            rms = [np.sqrt((part ** 2).mean()) for part in (z[1000:half - 1000], z[half + 1000:-1000])]
+            return 20 * np.log10(rms[0] / rms[1])
+        self.assertAlmostEqual(difference_db(x), 20, 0)
+        self.assertLess(difference_db(y), 12)
+        self.assertEqual(len(x), len(y))
+        self.assertLessEqual(np.abs(y).max(), 1)
+        self.assertFalse(np.any(sounds.enhance_speech(np.zeros(100))))
 
 
 class SignalWatch(unittest.TestCase):
