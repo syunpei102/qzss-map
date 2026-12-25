@@ -60,6 +60,7 @@ class App:
         self.site = Site.from_config(config)
         self.training = bool(config.get("alarm", {}).get("training", False))
         self.lost_seconds = config.get("receiver", {}).get("lost_seconds", 300)
+        self.announce_lost = config.get("receiver", {}).get("announce_lost", False)
         self.announcer = announcer
         self.clock = clock
         self.history = AlertHistory()
@@ -121,13 +122,17 @@ class App:
             self.announcer.say("衛星を受信しました。災害情報の見守りを始めます。")
         elif self.lost:
             self.lost = False
-            self.announcer.say("衛星の受信が、回復しました。")
+            print("✅ 衛星の受信が回復しました")
+            if self.announce_lost:
+                self.announcer.say("衛星の受信が、回復しました。")
 
     def check_signal(self):
-        """電波が途絶えたまま，誰も気づかない状態を防ぐ．"""
+        """電波が途絶えたことを記録に残す．announce_lost = true なら放送でも知らせる．"""
         if not self.lost and self.clock() - self.last_signal > self.lost_seconds:
             self.lost = True
-            self.announcer.say("衛星を受信できていません。アンテナと、受信機の接続を確認してください。")
+            print(f"⚠️ {self.lost_seconds}秒間，衛星を受信できていません．この間は通報が来ても鳴りません")
+            if self.announce_lost:
+                self.announcer.say("衛星を受信できていません。アンテナと、受信機の接続を確認してください。")
 
 
 def candidate_ports(setting):

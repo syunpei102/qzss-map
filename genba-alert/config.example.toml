@@ -27,8 +27,11 @@ training = false
 # 地図用の受信プログラム(qzss-decoder)があるラズパイでは，受信機を開かず，その電文を読む．
 port = "auto"
 baudrate = "auto"
-# この秒数，衛星の電波が届かなければ音声で知らせる
+# この秒数，衛星の電波が届かなければ記録に残す．
 lost_seconds = 300
+# 受信できないことと，その回復を放送でも知らせるか．
+# false の間は，受信が止まっても現場の人は気づけない．
+announce_lost = false
 
 [output]
 # リレー基板につないだGPIO番号(BCM)．使わない場合は -1

@@ -308,7 +308,8 @@ class FixedSentences(unittest.TestCase):
 
     def test_status_messages_are_prepared(self):
         said = []
-        app = main.App({}, type("A", (), {"say": lambda _, t: said.append(t)})(), clock=lambda: 0)
+        app = main.App({"receiver": {"announce_lost": True}},
+                       type("A", (), {"say": lambda _, t: said.append(t)})(), clock=lambda: 0)
         app._on_signal()
         app.clock = lambda: 999
         app.check_signal()
@@ -440,12 +441,20 @@ class SignalWatch(unittest.TestCase):
     def test_lost_and_recovered(self):
         said, now = [], [0]
         announcer = type("A", (), {"say": lambda _, t: said.append(t)})()
-        app = main.App({}, announcer, clock=lambda: now[0])
-        app._on_signal()
-        now[0] = 301
-        app.check_signal()
-        app.check_signal()
-        app._on_signal()
+        def lose_and_recover(config):
+            said.clear()
+            now[0] = 0
+            app = main.App(config, announcer, clock=lambda: now[0])
+            app._on_signal()
+            now[0] = 301
+            app.check_signal()
+            app.check_signal()
+            self.assertTrue(app.lost)
+            app._on_signal()
+            self.assertFalse(app.lost)
+        lose_and_recover({})
+        self.assertEqual(len(said), 1)  # 初期設定では，受信開始だけを放送する
+        lose_and_recover({"receiver": {"announce_lost": True}})
         self.assertEqual(len(said), 3)
         self.assertIn("受信できていません", said[1])
         self.assertIn("回復", said[2])
