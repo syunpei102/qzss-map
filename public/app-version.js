@@ -1,1 +1,1 @@
-self.QZSS_APP_VERSION = "1.34.3";
+self.QZSS_APP_VERSION = "1.35.0";

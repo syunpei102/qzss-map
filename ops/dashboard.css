@@ -51,3 +51,5 @@ p,dd,td{overflow-wrap:anywhere}p{max-width:76ch}.heading h2{margin-bottom:0}.hea
 @media(max-width:700px){.analysis-cards{grid-template-columns:1fr}.analysis-card{padding:16px}.analysis-card .value-list dd{margin:0}}
 
 .state.neutral{color:#c4cbd3;background:#292f37}
+
+.live-time,#live-values dd,#reception-live td{font-variant-numeric:tabular-nums}

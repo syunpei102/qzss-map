@@ -7,7 +7,7 @@ const { EventStore } = require('../public/display-events.js');
 const EewDisplay = require('../public/eew-display.js');
 const Voice = require('../public/voice-announcer.js');
 
-const DIR = path.join(__dirname, '../public/voice/nemo-2');
+const DIR = path.join(__dirname, '../public/voice/nemo-3');
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json')));
 const clips = new Map(Object.entries(manifest.clips));
 
@@ -24,13 +24,13 @@ const tsunami = (names, code, height, extra) => ({ report_classification_no: 1, 
   tsunami_heights: names.map(() => height), ...extra });
 
 // 仮の時計で，再生に1部品1秒かかるものとして動かす．
-function lab({ enable = true, secondsPerClip = 1 } = {}) {
+function lab({ enable = true, secondsPerClip = 1, readDisplayed = false, ready = true } = {}) {
   let now = 1_800_000_000_000, seq = 0;
   const timers = new Map(), said = [];
   const setTimer = (fn, ms) => { const id = ++seq; timers.set(id, { at: now + Math.max(0, ms), fn }); return id; };
   const clearTimer = id => timers.delete(id);
   const player = {
-    ready: () => true, unlock() {}, has: key => clips.has(key),
+    allowed: ready, ready() { return this.allowed; }, unlock() {}, has: key => clips.has(key),
     heard() { return Math.floor((now - this.startedAt) / 1000 / secondsPerClip); },
     play(keys) { this.startedAt = now; const entry = { keys, done: false }; said.push(entry);
       return new Promise(resolve => { this.resolve = resolve; this.timer = setTimer(() => { entry.done = true; resolve(true); }, keys.length * secondsPerClip * 1000); }); },
@@ -38,9 +38,9 @@ function lab({ enable = true, secondsPerClip = 1 } = {}) {
   };
   let announcer;
   const store = new EventStore({ now: () => now, setTimer, clearTimer, onChange: change => announcer?.changed(change) });
-  announcer = new Voice.Announcer({ getEvents: () => store.events.values(), player, eewDisplay: EewDisplay, now: () => now, setTimer, clearTimer, log() {} });
+  announcer = new Voice.Announcer({ getEvents: () => store.events.values(), player, eewDisplay: EewDisplay, readDisplayed, now: () => now, setTimer, clearTimer, log() {} });
   if (enable) announcer.enable();
-  return { store, announcer, said, keys: () => said.map(entry => entry.keys),
+  return { store, announcer, said, allow() { player.allowed = true; announcer.schedule(0); }, keys: () => said.map(entry => entry.keys),
     receive: report => store.receive(report),
     async advance(ms) {
       const end = now + ms;
@@ -267,4 +267,21 @@ test('配信では大きめのバッファを使い，鳴り終わってすぐ�
     t.mock.timers.tick(200); assert.equal(context.suspended, suspendWhenIdle ? 1 : 0);
     assert.deepEqual(context.options, suspendWhenIdle ? { latencyHint: 0.2 } : undefined);
   }
+});
+
+test('サイトでは，画面に触れて音が出せるようになったとき，表示中の震源・震度を1回だけ読む', async () => {
+  const t = lab({ ready: false, readDisplayed: true }); t.receive(hypocenter()); await t.advance(420000);
+  assert.deepEqual(t.keys(), []);
+  t.allow(); await t.advance(20000);
+  assert.deepEqual(t.keys(), [['chime', 'quake', 'epicenter:宮城県沖', 'magnitude:7.2', 'depth:40']]);
+  t.receive(hypocenter()); t.allow(); await t.advance(20000);
+  assert.equal(t.said.length, 1);
+});
+
+test('サイトでも，古い緊急地震速報は読まない．配信では古い震源も読まない', async () => {
+  const site = lab({ ready: false, readDisplayed: true }); site.receive(eew()); await site.advance(130000);
+  assert.ok([...site.store.events.values()].length, '速報がまだ表示中であること');
+  site.allow(); await site.advance(20000); assert.deepEqual(site.keys(), []);
+  const stream = lab({ ready: false }); stream.receive(hypocenter()); await stream.advance(420000);
+  stream.allow(); await stream.advance(20000); assert.deepEqual(stream.keys(), []);
 });

@@ -1,6 +1,6 @@
 # 音声アナウンスの部品
 
-公開サイトとYouTube配信で流す声の部品(`public/voice/nemo-2/`)を作る．キオスクでは使わない．
+公開サイトとYouTube配信で流す声の部品(`public/voice/nemo-3/`)を作る．キオスクでは使わない．
 
 - 声：VOICEVOX Nemo 女声1．[利用規約](https://voicevox.hiroshiba.jp/nemo/term/)により商用・非商用とも利用でき，クレジット表記が必要．YouTubeのライブと録画は概要欄に「音声：VOICEVOX Nemo」，公開サイトは紹介ページ(`public/info.html`)に記載する．新しいライブ枠を作ったときも，概要欄に入れる．この記載を外さない．
 - 公開サイトも配信も最初からONで，切り替えボタンは置かない．ブラウザの制限により，公開サイトでは画面を最初に押した時点から鳴る．
@@ -14,6 +14,8 @@
 3. `venv/bin/python tools/voice/build_clips.py`で作る．増えた語句だけを作る．声や既存の文を変えたときは`--all`を付ける(約7分)．
 4. ブラウザは部品を30日キャッシュする．公開後に声や文を変えるときは`SET_NAME`と`CLIP_BASE`の番号を上げる．
 5. `node --test test/voice-announcer.test.js`
+
+`nemo-3`は，`nemo-2`(話速1.22)を声の高さを変えずに引き伸ばして話速1.1相当にしたもの(ffmpegの`atempo`，注意音は同じ)．合成し直すときは`--all`で全部を作る．`nemo-2`は，公開前から開いたままの画面が使うため残してあり，次の版以降で消してよい．
 
 ## 読み方の決まり
 

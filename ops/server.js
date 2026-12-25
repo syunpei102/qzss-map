@@ -60,6 +60,13 @@ app.get('/dashboard-clock.js',(_req,res)=>res.sendFile(path.join(__dirname,'dash
 app.get('/dashboard.js',(_req,res)=>res.sendFile(path.join(__dirname,'dashboard.js')));
 app.get('/dashboard.css',(_req,res)=>res.sendFile(path.join(__dirname,'dashboard.css')));
 app.get('/api/dashboard',(req,res)=>{const day=String(req.query.day||jstDay(Date.now()));if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day+'T00:00:00+09:00'))||jstDay(Date.parse(day+'T00:00:00+09:00'))!==day)return res.sendStatus(400);res.json(publicDashboard({...monitor.snapshot(day),analysis:analysisStatus.view(root),hosts:telemetry.snapshot(),youtube:youtube.view(),display:displayState.view(youtubeLatency.rows)}));});
+// 受信の遅れ．何人が見ていても，地図サーバーへの問い合わせは約1秒に1回にまとめる．
+let live={at:0,request:null};
+app.get('/reception-live-view.js',(_req,res)=>res.sendFile(path.join(__dirname,'reception-live-view.js')));
+app.get('/api/reception-live',async(_req,res)=>{
+ if(!live.request||Date.now()-live.at>900){const request=fetch(process.env.OPS_RECEPTION_LIVE_URL||'https://oracle-review.eq.shum10.com/reception-live',{signal:AbortSignal.timeout(4000)}).then(r=>{if(!r.ok)throw Error('upstream');return r.json();});live={at:Date.now(),request};}
+ try{const data=await live.request;res.json({...data,at:data.at+Math.max(0,Date.now()-live.at)});}catch{res.sendStatus(502);}
+});
 app.get('/api/status',(_req,res)=>res.json(status));
 app.get('/',(_req,res)=>res.sendFile(path.join(__dirname,'review.html')));
 app.get('/review.js',(_req,res)=>res.sendFile(path.join(__dirname,'review.js')));

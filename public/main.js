@@ -6085,7 +6085,8 @@ async function initVoiceAnnouncer() {
     document.head.append(script);
   });
   const player = new VoiceAnnouncer.ClipPlayer({ suspendWhenIdle: IS_VOICE_STREAM });
-  const announcer = new VoiceAnnouncer.Announcer({ getEvents: () => displayStore.events.values(), player, eewDisplay: EewDisplay });
+  const announcer = new VoiceAnnouncer.Announcer({ getEvents: () => displayStore.events.values(), player, eewDisplay: EewDisplay,
+    readDisplayed: !IS_VOICE_STREAM }); // 配信はページの開き直しで同じ情報を読み直さないよう，古い情報を読まない
   voiceAnnouncer = announcer;
   await player.open();
   // 音声のクレジットは，サイトでは紹介ページ，配信ではYouTubeの概要欄に書く(利用条件なので消さない)．

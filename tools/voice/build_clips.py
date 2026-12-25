@@ -21,9 +21,9 @@ import urllib.request
 import wave
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SET_NAME = 'nemo-2'
+SET_NAME = 'nemo-3'
 SPEAKER = 10005  # VOICEVOX Nemo 女声1(ノーマル)
-SPEED = 1.22
+SPEED = 1.1
 CREDIT = 'VOICEVOX Nemo'
 
 # 「強」は「きょう」，「弱」は「じゃく」と読む．

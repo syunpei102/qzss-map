@@ -6,12 +6,12 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VoiceAnnouncer = api;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const CLIP_BASE = './voice/nemo-2/';
+  const CLIP_BASE = './voice/nemo-3/';
   const MAX_AREAS = 8;
   const URGENT_DELAY_MS = 150;   // 緊急地震速報・Jアラート
   const SETTLE_MS = 1500;        // 分割して届く津波・震度の電文がそろうのを待つ
   const RECONNECT_HOLD_MS = 2500; // 再接続直後の再送がそろうのを待つ
-  const STALE_MS = 120000;       // 画面を開く前から出ていた情報は読まない
+  const STALE_MS = 120000;       // 画面を開く前から出ていた情報は，これより古ければ読まない
   const FORGET_MS = 3600000;     // 津波・JアラートのIDは地域ごとなので，次の発表まで覚え続けない
   const FORGET_QUAKE_MS = 172800000; // 地震のIDは発生時刻を含むので，再放送に備えて長く覚える
   const INTENSITY_ORDER = ['0', '1', '2', '3', '4未満', '4', '5弱', '5強', '6弱', '6強', '7'];
@@ -218,8 +218,8 @@
   // 読み終えた内容(spoken)と今の内容の差だけを読む．読んでいる間に続報が重なっても，
   // 次に読む時点の最新の値との差になるため，古い値を順番に読み続けることはない．
   class Announcer {
-    constructor({ getEvents, player, eewDisplay, now = Date.now, setTimer = (f, ms) => setTimeout(f, ms), clearTimer = id => clearTimeout(id), log = text => console.log(text) }) {
-      Object.assign(this, { getEvents, player, eewDisplay, now, setTimer, clearTimer, log });
+    constructor({ getEvents, player, eewDisplay, readDisplayed = false, now = Date.now, setTimer = (f, ms) => setTimeout(f, ms), clearTimer = id => clearTimeout(id), log = text => console.log(text) }) {
+      Object.assign(this, { getEvents, player, eewDisplay, readDisplayed, now, setTimer, clearTimer, log });
       this.enabled = false; this.spoken = new Map(); this.latest = new Map();
       this.resumed = new Set(); // 更新で中断し，続きを読む情報
       this.cancellations = []; this.current = null; this.holdUntil = 0; this.timer = null;
@@ -251,6 +251,13 @@
     has(key) { return this.player.has(key); }
     forgotten(memo, now) { return !!memo && now - memo.lastSeen > (memo.kind === 'earthquake' ? FORGET_QUAKE_MS : FORGET_MS); }
 
+    // 古くても，まだ表示中の震源・震度・津波は，音を出せるようになった時に読む(サイトのみ)．
+    // 緊急地震速報とJアラートは，過ぎた揺れや危険を「いま」と誤解させるので，古ければ読まない．
+    stale(event, snap, now) {
+      if (now - event.firstReceivedAt <= STALE_MS) return false;
+      return !(this.readDisplayed && (snap.kind === 'tsunami' || (snap.kind === 'earthquake' && snap.phase !== 'eew')));
+    }
+
     candidates() {
       const now = this.now(), active = new Set(), groups = new Map();
       let wait = Infinity;
@@ -267,7 +274,7 @@
         if (this.forgotten(this.spoken.get(event.id), now)) this.spoken.delete(event.id);
         const memo = this.spoken.get(event.id);
         if (memo) memo.lastSeen = now;
-        else if (!this.resumed.has(event.id) && now - event.firstReceivedAt > STALE_MS) {
+        else if (!this.resumed.has(event.id) && this.stale(event, snap, now)) {
           this.spoken.set(event.id, { ...snap, lastSeen: now });
           continue;
         }

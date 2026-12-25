@@ -1232,6 +1232,17 @@ function requireDeviceToken(req, res) {
   return { ok: true, deviceId };
 }
 
+// 管理サイトの「受信の遅れ」用．ラズパイが受信したフレームの記録を約1秒ごとに受け取る．
+// 地図への配信・通知・ログには一切流さない．応答のtはラズパイが時計のずれを推定するのに使う．
+const receptionLive = new (require('./reception-live').ReceptionLive)();
+app.post('/reception-live', (req, res) => {
+  const arrivedAt = Date.now();
+  if (!requireDeviceToken(req, res).ok) return;
+  if (!receptionLive.add(req.body)) return res.status(400).json({ error: 'invalid beat' });
+  res.json({ t: arrivedAt });
+});
+app.get('/reception-live', (_req, res) => res.set('Cache-Control', 'no-store').json(receptionLive.view()));
+
 // ==================================================
 // 管理サイト(/device-admin)のログイン(メール+パスワード)
 //
