@@ -21,3 +21,24 @@ test('standalone test site serves only files and rejects writes and WebSockets',
   await assert.rejects(once(socket, 'open'), /403/);
   socket.terminate();
 });
+
+test('standalone test site serves every kind of public asset, including voice and fonts', async t => {
+  const fs = require('node:fs'), path = require('node:path');
+  const root = path.join(__dirname, '../public');
+  const server = createTestSiteServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const samples = new Map();
+  for (const file of fs.readdirSync(root, { recursive: true })) {
+    if (/\.(mp3|woff2|js|css|json|geojson|png|bin)$/.test(file)) samples.set(path.extname(file), file);
+  }
+  assert.ok(samples.has('.mp3') && samples.has('.woff2'));
+  for (const [ext, file] of samples) {
+    const res = await fetch(`${base}/${file}?sandbox=1`);
+    assert.equal(res.status, 200, ext);
+    assert.equal((await res.arrayBuffer()).byteLength, fs.statSync(path.join(root, file)).size, ext);
+  }
+  const voice = await fetch(`${base}/${samples.get('.mp3')}`);
+  assert.equal(voice.headers.get('content-type'), 'audio/mpeg');
+});
