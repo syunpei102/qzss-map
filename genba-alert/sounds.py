@@ -115,6 +115,17 @@ def load(path):
         return np.frombuffer(f.readframes(f.getnframes()), "<i2") / 32768
 
 
+def trim(x, tail):
+    """前後の無音を削り，次の文までの間を tail 秒にそろえる．"""
+    x = np.asarray(x, dtype=float)
+    loud = np.flatnonzero(np.abs(x) > np.abs(x).max() * 0.01) if np.any(x) else []
+    if not len(loud):
+        return x
+    lead = int(RATE * 0.05)
+    body = np.concatenate([_silence(0.05), x])[loud[0]:loud[-1] + 2 * lead]
+    return np.concatenate([body, _silence(tail - 0.05)])
+
+
 def enhance_file(path, echo=False):
-    x = load(path)
+    x = trim(load(path), 1.0 if echo else 0.5)
     save(path, enhance_speech(widen_pauses(x) if echo else x))

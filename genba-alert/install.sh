@@ -13,6 +13,9 @@ python3 -m venv --system-site-packages venv
 ./venv/bin/pip install -r requirements.txt
 [ -f config.toml ] || cp config.example.toml config.toml
 
+echo "決まった文の音声を作っています…"
+./venv/bin/python3 main.py --prepare
+
 sudo usermod -aG dialout,audio,gpio "$USER"
 sed -e "s|@USER@|$USER|" -e "s|@DIR@|$PWD|" genba-alert.service \
   | sudo tee /etc/systemd/system/genba-alert.service > /dev/null

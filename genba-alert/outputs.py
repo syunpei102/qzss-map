@@ -3,6 +3,8 @@
 回転灯と音声は別々に動かし，片方が壊れてももう片方は動くようにする．
 """
 import collections
+import hashlib
+import itertools
 import os
 import re
 import shutil
@@ -10,12 +12,14 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import sounds
 from alert_rules import DANGER
 
 VOICE = "/usr/share/hts-voice/nitech-jp-atr503-m001/nitech_jp_atr503_m001.htsvoice"
 DICTIONARY = "/var/lib/mecab/dic/open-jtalk/naist-jdic"
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 # 反響する場所では，防災無線のように短く区切って読む
@@ -24,6 +28,10 @@ _PHRASE = re.compile(r"(を|へ|から|に|で)(?=警戒|注意|発表|避難|�
 
 def split_phrases(text):
     return _PHRASE.sub(r"\1、", text)
+
+
+def split_sentences(text):
+    return re.findall(r"[^。]+。?", text)
 
 
 class Relay:
@@ -49,11 +57,16 @@ class Relay:
 class Speaker:
     """サイレンと音声合成．ネット接続は使わない．"""
 
-    def __init__(self, device="default", dry_run=False, echo=False):
+    def __init__(self, device="default", dry_run=False, echo=False,
+                 cache_dir=os.path.join(HERE, "voice_cache")):
         self.device = device
         self.echo = echo  # 山間部など，音が反響する場所
         self.dry_run = dry_run
         self._dir = tempfile.TemporaryDirectory(prefix="genba-alert-")
+        self.cache_dir = cache_dir
+        self._ready = {}  # 文 -> 保存済みの音声
+        self._serial = itertools.count()
+        self._synthesizer = ThreadPoolExecutor(max_workers=1)
         self._process = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -63,8 +76,9 @@ class Speaker:
         sounds.save(self.siren, sounds.siren(echo))
         sounds.save(self.chime, sounds.chime(echo))
 
-    def synthesize(self, text):
-        path = os.path.join(self._dir.name, "voice.wav")
+    def synthesize(self, text, path=None):
+        """1文を音声ファイルにする．"""
+        path = path or os.path.join(self._dir.name, f"{next(self._serial)}.wav")
         if self.echo:
             text = split_phrases(text)
         # -b: 声の輪郭をはっきりさせる(上げすぎると騒音に弱くなる)  -fm: 高さを少し上げる
@@ -77,6 +91,42 @@ class Speaker:
         except Exception as e:  # 加工できなくても，元の音声で読み上げる
             print(f"⚠️ 音声を強調できませんでした．そのまま読み上げます: {e}")
         return path
+
+    def _cache_path(self, sentence):
+        """保存先．声や加工の設定を変えたら別の名前になり，自動で作り直される．"""
+        digest = hashlib.sha256(f"{self.echo}|{sentence}".encode())
+        for name in ("outputs.py", "sounds.py"):
+            with open(os.path.join(HERE, name), "rb") as f:
+                digest.update(f.read())
+        return os.path.join(self.cache_dir, digest.hexdigest()[:20] + ".wav")
+
+    def prepare(self, sentences):
+        """毎回同じ文を先に音声にして保存する．2回目以降の起動では保存済みを使う．"""
+        os.makedirs(self.cache_dir, exist_ok=True)
+        wanted = {s: self._cache_path(s) for s in sentences}
+        for name in os.listdir(self.cache_dir):  # 使わなくなった古い音声を消す
+            path = os.path.join(self.cache_dir, name)
+            if name.endswith(".wav") and path not in wanted.values():
+                os.remove(path)
+        for sentence, path in wanted.items():
+            if not os.path.exists(path):
+                # 途中で電源が切れても壊れたファイルを残さないよう，完成してから移す
+                shutil.move(self.synthesize(sentence), path + ".part")
+                os.replace(path + ".part", path)
+            self._ready[sentence] = path
+
+    def _voices(self, sentences):
+        """各文の音声(Future)を返す．保存済みはすぐ使え，残りは順に裏で作る．"""
+        voices = []
+        for sentence in sentences:
+            path = self._ready.get(sentence)
+            if path and os.path.exists(path):
+                future = Future()
+                future.set_result(path)
+            else:
+                future = self._synthesizer.submit(self.synthesize, sentence)
+            voices.append(future)
+        return voices
 
     def _start(self, path):
         with self._lock:
@@ -95,26 +145,42 @@ class Speaker:
             print(f"❌ 音を出せませんでした: {error.decode(errors='replace').strip()}")
 
     def play(self, text, danger, repeat):
-        """サイレンを鳴らしながら音声を作り，続けて読み上げる．
+        """サイレンと保存済みの文を鳴らしている間に，残りの文を作って続けて読む．
 
         interrupt()で中断できる．最後まで鳴らしたらTrueを返す．"""
         print(f"🔊 {'サイレン' if danger else 'チャイム'}＋音声×{repeat}: {text}")
         if self.dry_run:
             return True
         signal = self.siren if danger else self.chime
-        first = self._start(signal)
-        try:
-            voice = self.synthesize(text)
-        except (OSError, subprocess.SubprocessError) as e:
-            # 読み上げが作れなくても，気づけるように警報音だけは鳴らす
-            print(f"❌ 音声を作れませんでした．警報音だけ鳴らします: {e}")
-            voice = signal
-        self._finish(first)
-        for i in range(repeat):
-            if i:
+        voices = self._voices(split_sentences(text))
+        for _ in range(repeat):
+            self._finish(self._start(signal))
+            spoken = False
+            for voice in voices:
+                if self._stop.is_set():
+                    break
+                try:
+                    path = voice.result()
+                except (OSError, subprocess.SubprocessError) as e:
+                    print(f"❌ 音声を作れませんでした: {e}")
+                    continue
+                self._finish(self._start(path))
+                spoken = True
+            if not spoken:  # 1文も読めないときも，気づけるように警報音は鳴らす
                 self._finish(self._start(signal))
-            self._finish(self._start(voice))
+        for sentence, voice in zip(split_sentences(text), voices):
+            # その場で作った音声は消す(長く動かしても一時領域を埋めない)
+            if not voice.cancel() and sentence not in self._ready:
+                voice.add_done_callback(self._discard)
         return not self._stop.is_set()
+
+    @staticmethod
+    def _discard(future):
+        if not future.exception():
+            try:
+                os.remove(future.result())
+            except OSError:
+                pass
 
     def reset(self):
         self._stop.clear()

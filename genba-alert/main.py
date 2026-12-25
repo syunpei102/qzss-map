@@ -14,6 +14,7 @@ import datetime
 import glob
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ import tomllib
 import serial
 
 import read_legacy_dual as receiver
-from alert_rules import AlertHistory, Site, classify, is_training, parse_rmc
+from alert_rules import FIXED_SENTENCES, AlertHistory, Site, classify, is_training, parse_rmc
 from outputs import Announcer, Relay, Speaker, check_environment
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -187,6 +188,7 @@ def main():
     parser.add_argument("--config", default=os.path.join(HERE, "config.toml"))
     parser.add_argument("--test", choices=sorted(TESTS), help="訓練として1回鳴らして終了する")
     parser.add_argument("--dry-run", action="store_true", help="回転灯と音を出さず，文字で表示する")
+    parser.add_argument("--prepare", action="store_true", help="決まった文の音声を作って終了する")
     args = parser.parse_args()
 
     try:
@@ -201,13 +203,27 @@ def main():
 
     output, alarm = config.get("output", {}), config.get("alarm", {})
     active_low = output.get("relay_active_low", True)
+    speaker = Speaker(output.get("audio_device", "default"), args.dry_run, alarm.get("echo", True))
     announcer = Announcer(
-        Speaker(output.get("audio_device", "default"), args.dry_run, alarm.get("echo", True)),
+        speaker,
         Relay("回転灯", output.get("light_gpio", 26), active_low, args.dry_run),
         Relay("放送設備の起動接点", output.get("broadcast_gpio", 20), active_low, args.dry_run),
         light_seconds=min(20, alarm.get("light_seconds", 180)) if args.test
         else alarm.get("light_seconds", 180),
         repeat=alarm.get("repeat", 2))
+
+    def prepare():
+        try:
+            speaker.prepare(FIXED_SENTENCES)
+            print("✅ 決まった文の音声を用意しました")
+        except (OSError, subprocess.SubprocessError) as e:  # 用意できなくても，その場で合成する
+            print(f"⚠️ 音声を事前に用意できませんでした: {e}")
+    if args.prepare:
+        prepare()
+        return
+    if not args.dry_run and not missing:
+        # 受信を待たせないよう裏で行う
+        threading.Thread(target=prepare, daemon=True).start()
 
     def stop(*_):
         raise SystemExit(0)

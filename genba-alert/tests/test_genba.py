@@ -1,6 +1,7 @@
 import datetime
 import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -12,10 +13,10 @@ import numpy as np
 import main
 import read_legacy_dual as receiver
 import sounds
-from alert_rules import (CAUTION, DANGER, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
+from alert_rules import (CAUTION, DANGER, FIXED_SENTENCES, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
                          _eew_prefs, _name_prefs, age_minutes, classify, parse_rmc)
 from azarashi.qzss_dcr_lib import definition
-from outputs import Announcer, Relay, split_phrases
+from outputs import Announcer, Relay, Speaker, split_phrases, split_sentences
 
 
 def site(*names, **kw):
@@ -248,6 +249,88 @@ class Sounds(unittest.TestCase):
         self.assertEqual(len(x), len(y))
         self.assertLessEqual(np.abs(y).max(), 1)
         self.assertFalse(np.any(sounds.enhance_speech(np.zeros(100))))
+
+
+class FixedSentences(unittest.TestCase):
+    def test_first_sentence_of_every_urgent_alert_is_prepared(self):
+        cases = [sample(name) for name in main.TESTS]
+        cases.append(({"flood_warning_levels_raw": [3], "flood_warning_levels": ["氾濫危険情報"],
+                       "flood_forecast_regions": ["多摩川"]}, 11))
+        cases.append(({"volcano_name": "浅間山", "volcanic_warning_code_raw": 13,
+                       "volcanic_warning_code": "レベル3"}, 8))
+        cases.append(({"a4_hazard_type": "Landslide", "a5_severity": "Severe",
+                       "ex1_target_area_code_raw": 13101}, "lalert"))
+        for sub in (2, 23, 22):
+            cases.append((weather(1, [("東京地方", 130010)], sub), 10))
+        for params, category in cases:
+            alert = classify(params, category, Site(rivers=("多摩川",)))[0]
+            sentences = split_sentences(alert.text)
+            self.assertEqual("".join(sentences), alert.text)
+            self.assertIn(sentences[0], FIXED_SENTENCES)
+            if category != "jalert" and category != "lalert":  # 行動の指示も用意済み
+                self.assertTrue(sum(s in FIXED_SENTENCES for s in sentences) >= 2, alert.text)
+
+    def test_status_messages_are_prepared(self):
+        said = []
+        app = main.App({}, type("A", (), {"say": lambda _, t: said.append(t)})(), clock=lambda: 0)
+        app._on_signal()
+        app.clock = lambda: 999
+        app.check_signal()
+        app._on_signal()
+        for text in said:
+            self.assertTrue(set(split_sentences(text)) <= set(FIXED_SENTENCES), text)
+
+
+class VoiceCache(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.made, self.played = [], []
+
+    def speaker(self, delay=0):
+        s = Speaker(cache_dir=self.dir.name)
+
+        def synthesize(text, path=None):
+            time.sleep(delay)
+            self.made.append(text)
+            path = os.path.join(s._dir.name, f"{len(self.made)}.wav")
+            sounds.save(path, np.ones(10))
+            return path
+        s.synthesize = synthesize
+        s._start = lambda path: self.played.append((path, time.monotonic()))
+        s._finish = lambda process: None
+        return s
+
+    def test_saved_voice_is_reused_after_restart(self):
+        self.speaker().prepare(["あ。", "い。"])
+        self.speaker().prepare(["あ。", "い。"])
+        self.assertEqual(self.made, ["あ。", "い。"])
+        self.speaker().prepare(["あ。"])
+        self.assertEqual(len(os.listdir(self.dir.name)), 1)  # 使わない音声は残さない
+
+    def test_prepared_sentence_plays_without_waiting(self):
+        s = self.speaker()
+        s.prepare(["緊急。"])
+        self.made.clear()
+        slow = s.synthesize
+        s.synthesize = lambda text: (time.sleep(0.3), slow(text))[1]
+        begin = time.monotonic()
+        self.assertTrue(s.play("緊急。震源は東京。", True, 2))
+        times = [t - begin for _, t in self.played]
+        self.assertEqual(len(times), 6)          # (サイレン＋2文)×2回
+        self.assertLess(times[1], 0.1)           # 「緊急。」は待たない
+        self.assertGreaterEqual(times[2], 0.3)   # 変わる文だけ合成を待つ
+        self.assertEqual(self.made, ["震源は東京。"])  # 2回目は作り直さない
+        self.assertEqual(sorted(os.listdir(s._dir.name)), ["chime.wav", "siren.wav"])
+
+    def test_alarm_sounds_even_if_voice_fails(self):
+        s = self.speaker()
+
+        def broken(text):
+            raise OSError("no voice")
+        s.synthesize = broken
+        s.play("緊急。", True, 1)
+        self.assertEqual([p for p, _ in self.played], [s.siren, s.siren])
 
 
 class SignalWatch(unittest.TestCase):
