@@ -214,7 +214,7 @@ class Sounds(unittest.TestCase):
         return power[(freq >= low) & (freq < high)].sum() / power.sum()
 
     def test_signals_are_in_the_audible_range_for_noisy_sites(self):
-        for x in (sounds.siren(), sounds.chime()):
+        for x in (sounds.siren(), sounds.siren(count=2), sounds.siren(True, 2), sounds.chime()):
             self.assertGreater(self.share(x, 480, 1500), 0.6)   # 難聴・耳栓でも届く帯域
             self.assertGreater(self.share(x, 1500, 4000), 0.05)  # 倍音
             self.assertGreater(len(x) / sounds.RATE, 2)
@@ -321,7 +321,8 @@ class VoiceCache(unittest.TestCase):
         self.assertLess(times[1], 0.1)           # 「緊急。」は待たない
         self.assertGreaterEqual(times[2], 0.3)   # 変わる文だけ合成を待つ
         self.assertEqual(self.made, ["震源は東京。"])  # 2回目は作り直さない
-        self.assertEqual(sorted(os.listdir(s._dir.name)), ["chime.wav", "siren.wav"])
+        self.assertEqual(sorted(os.listdir(s._dir.name)), ["chime.wav", "first_siren.wav", "siren.wav"])
+        self.assertEqual([p for p, _ in self.played][::3], [s.first_siren, s.siren])
 
     def test_alarm_sounds_even_if_voice_fails(self):
         s = self.speaker()
@@ -330,7 +331,7 @@ class VoiceCache(unittest.TestCase):
             raise OSError("no voice")
         s.synthesize = broken
         s.play("緊急。", True, 1)
-        self.assertEqual([p for p, _ in self.played], [s.siren, s.siren])
+        self.assertEqual([p for p, _ in self.played], [s.first_siren, s.siren])
 
 
 class SignalWatch(unittest.TestCase):

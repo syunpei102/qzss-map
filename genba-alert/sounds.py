@@ -28,8 +28,8 @@ def _silence(seconds):
     return np.zeros(int(RATE * seconds))
 
 
-def siren(echo=False):
-    """緊急: 1200→500Hzに下がる音を1秒ごとに4回．
+def siren(echo=False, count=4):
+    """緊急: 1200→500Hzに下がる音を約1秒ごとに count 回．
 
     一定の高さで鳴る重機の後退ブザーや，救急車の2音とは違う動きにして区別する．
     基本の高さは，耳栓・イヤーマフや加齢による難聴でも届きやすい1500Hz以下に置く．
@@ -37,7 +37,7 @@ def siren(echo=False):
     """
     sound, gap, end = (0.5, 0.6, 0.6) if echo else (0.95, 0.05, 0.3)
     return np.concatenate([np.concatenate([_tone(1200, 500, sound), _silence(gap)])
-                           for _ in range(4)] + [_silence(end)])
+                           for _ in range(count)] + [_silence(end)])
 
 
 def chime(echo=False):
