@@ -390,6 +390,22 @@ class VoiceCache(unittest.TestCase):
         self.assertLess(times[1], 0.2)
 
 
+class NotForConstructionSites(unittest.TestCase):
+    def test_marine_warning_never_makes_voice(self):
+        got = []
+        app = main.App({}, type("A", (), {"submit": lambda _, a: got.append(a)})())
+        params = {"disaster_category": "海上", "disaster_category_no": 14, "raw": "marine",
+                  "marine_warning_codes": ["海上暴風警報"], "marine_forecast_regions": ["網走沖"]}
+        original = main.receiver.decode_full
+        main.receiver.decode_full = lambda _: (dict(params), 14)
+        try:
+            app.on_sentence("x")
+        finally:
+            main.receiver.decode_full = original
+        self.assertEqual(got, [])
+        self.assertFalse([n for n in name_sentences() if "海上" in n])
+
+
 class PreparedNames(unittest.TestCase):
     """緊急の通報に出てくる区切りが，すべて先に用意されること．"""
 
