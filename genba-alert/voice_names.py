@@ -3,6 +3,7 @@
 文面は alert_rules.py と同じ形で並べる(tests の PreparedNames が食い違いを見つける)．
 """
 import re
+import unicodedata
 
 from azarashi.qzss_dcr_lib import definition as d
 
@@ -20,7 +21,7 @@ def name_sentences():
     tsunami = _names(d.qzss_dcr_jma_tsunami_forecast_region)
     messages = [*TSUNAMI_MESSAGES.values(), *TSUNAMI_CLEAR_MESSAGES.values()]
     library = d.qzss_dcx_camf_a11_japanese_library_ja  # Jアラートなどの定型文
-    messages += [m.replace("\n", "") for code, m in library.items() if m and code not in (126, 136)]
+    messages += [unicodedata.normalize("NFC", m).replace("\n", "") for code, m in library.items() if m and code not in (126, 136)]
     return (
         [f"震源は、{n}です。" for n in _names(d.qzss_dcr_jma_epicenter_and_hypocenter)]
         + [f"震度{n}を観測しました。" for n in INTENSITY_CODES]

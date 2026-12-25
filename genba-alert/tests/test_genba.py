@@ -14,7 +14,7 @@ import main
 import read_legacy_dual as receiver
 import sounds
 from alert_rules import (CAUTION, DANGER, FIXED_SENTENCES, HAZARD_JA, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
-                         _eew_prefs, _name_prefs, age_minutes, classify, parse_rmc)
+                         _eew_prefs, _name_prefs, age_minutes, classify, is_training, parse_rmc)
 from azarashi.qzss_dcr_lib import definition
 from outputs import Announcer, Relay, Speaker, split_clauses, split_phrases, split_sentences
 from readings import to_reading
@@ -474,6 +474,14 @@ class Readings(unittest.TestCase):
         self.assertIn("大津波", main.test_alerts("tsunami-major")[0].text)
 
 
+class LibraryTests(unittest.TestCase):
+    def test_test_messages_are_training(self):
+        from azarashi.qzss_dcr_lib import definition as d
+        library = d.qzss_dcx_camf_a11_japanese_library_ja
+        self.assertEqual([n for n, m in library.items()
+                          if is_training({"a11_japanese_library_ja": m})], [126, 136])
+
+
 class Messages(unittest.TestCase):
     def text(self, code, *numbers):
         return classify({"tsunami_warning_code_raw": code, "tsunami_forecast_regions": ["岩手県"],
@@ -531,7 +539,7 @@ class PreparedNames(unittest.TestCase):
         cases += [({"a4_hazard_type": h, "a5_severity": "Severe", "ex1_target_area_ja": "東京都",
                     "ex1_target_area_code_raw": 13000, "a11_japanese_library_ja": m}, "lalert")
                   for h, m in zip(HAZARD_JA, d.qzss_dcx_camf_a11_japanese_library_ja.values())
-                  if "テストです" not in m]
+                  if not is_training({"a11_japanese_library_ja": m})]
         cases += [({"information_serial_code_raw": n}, 4) for n in range(7)]
         cases += [(main.SAMPLES[n][2], main.SAMPLES[n][1]) for n in main.SAMPLES if n != "flood"]
         for echo in (True, False):

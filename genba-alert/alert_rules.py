@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 
 CAUTION = 1  # チャイム＋音声
@@ -172,11 +173,16 @@ def _order(title, detail, action, danger):
     return title + (action + detail if danger else detail + action)
 
 
+def _library_message(p):
+    """定型文．濁点が別の文字になっている電文があるため，1文字にそろえる．"""
+    return unicodedata.normalize("NFC", p.get("a11_japanese_library_ja") or "").replace("\n", "")
+
+
 def is_training(p):
     return bool(p.get("is_test_data") or p.get("report_classification_no") == 7
                 or p.get("a1_message_type") == "Test"
                 or p.get("a4_hazard_type") == "Test alert"
-                or "テストです" in (p.get("a11_japanese_library_ja") or ""))
+                or "テストです" in _library_message(p))
 
 
 def age_minutes(p, now):
@@ -323,7 +329,7 @@ def _jalert(p, site):
     if areas and not any(site.covers(x) for x in prefs):
         return []
     hazard = HAZARD_JA.get(p.get("a4_hazard_type"), "国民保護に関する情報")
-    message = (p.get("a11_japanese_library_ja") or "").replace("\n", "")
+    message = _library_message(p)
     if not message or "コード番号" in message or message == "指示なし":
         message = f"{hazard}。ただちに安全を確保してください。"
     clear = p.get("a1_message_type") == "All Clear"
@@ -355,7 +361,7 @@ def _lalert(p, site, position):
     where = f"{area}に、" if area else ""
     if clear:
         return [Alert(key, CAUTION, f"{area}の{hazard}に関する情報は、解除されました。", clear=True)]
-    message = (p.get("a11_japanese_library_ja") or "").replace("\n", "")
+    message = _library_message(p)
     if "コード番号" in message or message == "指示なし":
         message = ""
     return [Alert(key + ("2" if danger else "1"), DANGER if danger else CAUTION,
