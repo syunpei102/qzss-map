@@ -14,6 +14,7 @@ import urllib.request
 
 ROOT = pathlib.Path('/home/ubuntu/qzss-stream')
 PORT = 9222
+STARTUP_GRACE_SEC = 300
 CLOCK_CHECK = '''JSON.stringify({clock:document.getElementById('now_time')?.textContent,
  now:Date.now(), zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
  ready:document.readyState, url:location.href})'''
@@ -140,6 +141,11 @@ def health():
     return True, 'healthy'
 
 
+def should_recover(failures, ever_healthy, elapsed):
+    """CPUが足りない起動直後は読み込みに数分かかる．途中で開き直すと，いつまでも表示できない．"""
+    return failures >= 3 and (ever_healthy or elapsed >= STARTUP_GRACE_SEC)
+
+
 def stop_browser(process):
     try:
         os.killpg(process.pid,signal.SIGTERM)
@@ -176,6 +182,7 @@ def main():
                 'https://oracle-review.eq.shum10.com/?renderer=native&voice=1'],start_new_session=True)
             started = time.monotonic()
             failures = 0
+            ever_healthy = False
             while not stopping and process.poll() is None:
                 time.sleep(1)
                 elapsed = time.monotonic()-started
@@ -186,12 +193,13 @@ def main():
                 except Exception as error:
                     healthy, reason = False, type(error).__name__
                 failures = 0 if healthy else failures+1
+                ever_healthy = ever_healthy or healthy
                 state = {'checked_at':time.time(),'healthy':healthy,'reason':reason,'failures':failures}
                 temp = ROOT/'browser-health.json.tmp'
                 temp.write_text(json.dumps(state));temp.replace(ROOT/'browser-health.json')
                 if failures:
                     print('Browser health:',reason,'consecutive',failures,flush=True)
-                if failures >= 3:
+                if should_recover(failures, ever_healthy, elapsed):
                     print('Recovering browser; encoder remains running',flush=True)
                     break
             stop_browser(process)

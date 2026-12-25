@@ -8,6 +8,13 @@ spec=importlib.util.spec_from_file_location('browser_guard',source)
 guard=importlib.util.module_from_spec(spec);spec.loader.exec_module(guard)
 
 class BrowserHealthTests(unittest.TestCase):
+    def test_slow_startup_is_not_interrupted_but_a_later_failure_is(self):
+        self.assertFalse(guard.should_recover(3,False,90))
+        self.assertFalse(guard.should_recover(14,False,299))
+        self.assertTrue(guard.should_recover(15,False,300))
+        self.assertFalse(guard.should_recover(2,True,120))
+        self.assertTrue(guard.should_recover(3,True,120))
+
     def test_jst_clock_and_wrong_timezone_and_stopped_clock(self):
         now=datetime.datetime(2026,11,13,8,50,10,tzinfo=datetime.timezone(datetime.timedelta(hours=9))).timestamp()
         state={'clock':'08:50:10','now':now*1000,'zone':'Asia/Tokyo'}
