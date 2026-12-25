@@ -393,7 +393,8 @@ class VoiceCache(unittest.TestCase):
 
 class TestVoice(unittest.TestCase):
     def test_real_voice_only_when_asked(self):
-        for name in main.TESTS:
+        for name in main.TEST_NAMES:
+            self.assertEqual(len(main.test_alerts(name)), 1, name)
             for training, real in zip(main.test_alerts(name), main.test_alerts(name, True)):
                 self.assertTrue(training.text.startswith("これは訓練です。"))
                 self.assertNotIn("訓練", real.text)

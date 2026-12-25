@@ -27,6 +27,7 @@ import serial
 import read_legacy_dual as receiver
 from alert_rules import FIXED_SENTENCES, AlertHistory, Site, classify, is_training, parse_rmc
 from outputs import Announcer, Relay, Speaker, check_environment
+from samples import SAMPLES
 from voice_names import name_sentences
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,6 +48,11 @@ TESTS = {
     "weather": "$QZQSM,58,C6AFD19CB18001113880115F901186A011ADB011D4C011FBD00000135EAA3F8*73",
     "jalert": "$QZQSM,55,9AB0840DE2BF88E9200000000000000000001FFFFFFFFFFFC00000110D0A1B8*71",
 }
+
+
+TEST_NAMES = {"eew": "緊急地震速報", "intensity": "震度5強", "tsunami": "津波警報",
+              "weather": "大雨特別警報", "jalert": "Jアラート",
+              **{name: sample[0] for name, sample in SAMPLES.items()}}
 
 
 def sfrbx_enable_command(key):
@@ -236,9 +242,11 @@ def follow_decoder_forever(app, unit):
 
 def test_alerts(name, real_voice=False):
     """real_voice: 本番と同じ文面にする(「これは訓練です。」を付けない)．"""
-    params, category = receiver.decode_full(TESTS[name])
-    params["is_test_data"] = True
-    alerts = classify(params, category, Site())
+    if name in TESTS:
+        params, category = receiver.decode_full(TESTS[name])
+    else:
+        _, category, params = SAMPLES[name]
+    alerts = classify({**params, "is_test_data": True}, category, Site(rivers=("多摩川",)))
     if real_voice:
         alerts = [replace(a, text=a.text.replace("これは訓練です。", "")) for a in alerts]
     return alerts
@@ -252,12 +260,18 @@ def load_config(path):
 def main():
     parser = argparse.ArgumentParser(description="圏外の現場向け 災危通報アラーム")
     parser.add_argument("--config", default=os.path.join(HERE, "config.toml"))
-    parser.add_argument("--test", choices=sorted(TESTS), help="訓練として1回鳴らして終了する")
+    parser.add_argument("--test", choices=[*TEST_NAMES, "all"], metavar="名前",
+                        help="訓練として鳴らして終了する(all は全種類を1回ずつ)")
+    parser.add_argument("--list", action="store_true", help="--test に使える名前を表示する")
     parser.add_argument("--real-voice", action="store_true",
                         help="--test で「これは訓練です」を付けず，本番と同じ音声を流す(周りの人に必ず伝えてから使う)")
     parser.add_argument("--dry-run", action="store_true", help="回転灯と音を出さず，文字で表示する")
     parser.add_argument("--prepare", action="store_true", help="決まった文の音声を作って終了する")
     args = parser.parse_args()
+    if args.list:
+        for name, label in TEST_NAMES.items():
+            print(f"{name:14}{label}")
+        return
     if args.real_voice and not args.test:
         parser.error("--real-voice は --test と一緒に使います")
 
@@ -290,7 +304,7 @@ def main():
         Relay("放送設備の起動接点", output.get("broadcast_gpio", 20), active_low, args.dry_run),
         light_seconds=min(20, alarm.get("light_seconds", 180)) if args.test
         else alarm.get("light_seconds", 180),
-        repeat=alarm.get("repeat", 2))
+        repeat=1 if args.test == "all" else alarm.get("repeat", 2))
 
     if not args.dry_run and not missing:
         # 受信を待たせないよう裏で行う
@@ -306,9 +320,11 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     try:
         if args.test:
-            for alert in test_alerts(args.test, args.real_voice):
-                announcer.submit(alert)
-            announcer.wait_idle()
+            for name in TEST_NAMES if args.test == "all" else [args.test]:
+                print(f"▶️ {TEST_NAMES[name]}({name})")
+                for alert in test_alerts(name, args.real_voice):
+                    announcer.submit(alert)
+                announcer.wait_idle()
             return
         app = App(config, announcer)
         names = config.get("site", {}).get("prefectures") or ["全国"]

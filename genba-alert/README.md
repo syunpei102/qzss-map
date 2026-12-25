@@ -96,7 +96,7 @@ sudo systemctl stop genba-alert
 sudo systemctl start genba-alert
 ```
 
-`eew` のほかに `intensity`，`tsunami`，`weather`，`jalert` がある．
+`eew` のほかの名前は `--list` で見られる．`--test all` は全種類を1回ずつ流す．
 `--real-voice` を付けると，「これは訓練です」を付けず本番と同じ音声を流す．本物と間違われるため，周りの人に必ず伝えてから使う．
 `--dry-run` を付けると，機器を動かさず文字だけで確認できる．ログは `journalctl -u genba-alert -f` で見る．
 
@@ -180,6 +180,7 @@ sudo systemctl start genba-alert
 | `read_legacy_dual.py` | 受信と解読．[qzss-pi-package](https://github.com/syunpei102/qzss-pi-package) `803a8a8` の無変更コピー |
 | `alert_rules.py` | 現場で鳴らすか，何と読むかの判定 |
 | `outputs.py` | 回転灯と音声の操作 |
+| `samples.py` | テストで流す通報の見本 |
 | `voice_names.py` | 先に音声を作っておく地名などの一覧 |
 | `sounds.py` | サイレンとチャイムの作成，読み上げの強調 |
 | `main.py` | 全体の起動，受信機の自動検出，受信断の監視 |
