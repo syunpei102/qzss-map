@@ -203,7 +203,7 @@ def _intensity(p, site):
     action = "作業を中止し、足場や重機、斜面から離れてください。" if danger else "周囲の安全を確認してください。"
     return [Alert(f"intensity|{p.get('occurrence_time_of_earthquake')}|{top}",
                   DANGER if danger else CAUTION,
-                  _order("地震の情報です。", f"{names}で、震度{label}を観測しました。", action, danger))]
+                  f"地震の情報です。{names}で、震度{label}を観測しました。{action}")]
 
 
 def _tsunami(p, site):

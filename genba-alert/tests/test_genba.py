@@ -401,6 +401,13 @@ class TestVoice(unittest.TestCase):
                 self.assertEqual(training.text, f"これは訓練です。{real.text}これは訓練です。")
 
 
+class IntensityOrder(unittest.TestCase):
+    def test_intensity_is_read_before_action(self):
+        self.assertEqual(main.test_alerts("intensity", True)[0].text,
+                         "地震の情報です。大分県、宮崎県で、震度5強を観測しました。"
+                         "作業を中止し、足場や重機、斜面から離れてください。")
+
+
 class NotForConstructionSites(unittest.TestCase):
     def test_marine_typhoon_and_ash_never_make_voice(self):
         got = []
