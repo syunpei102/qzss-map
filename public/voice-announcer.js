@@ -25,6 +25,24 @@
       .sort((a, b) => INTENSITY_ORDER.indexOf(b) - INTENSITY_ORDER.indexOf(a))[0] || null;
   }
 
+  // 都道府県ごとの震度．{宮城県: '5強', …}
+  function localIntensities(report) {
+    const result = {};
+    (report.prefectures || []).forEach((name, i) => {
+      const value = maximumIntensity([report.seismic_intensities?.[i]]);
+      if (name && value) result[name] = value;
+    });
+    return result;
+  }
+
+  // 震度の電文は，県が多いと同じ発表時刻のまま分かれて届く．後の分で前の分を消さずにまとめる．
+  function mergeIntensities(snap, earlier) {
+    if (snap.phase !== 'intensity' || earlier?.phase !== 'intensity' || !snap.reportTime || snap.reportTime !== earlier.reportTime) return;
+    snap.local = { ...earlier.local, ...snap.local };
+    const maximum = maximumIntensity([earlier.intensity, snap.intensity].filter(Boolean).map(key => key.replace('intensity:', '')));
+    if (maximum) snap.intensity = 'intensity:' + maximum;
+  }
+
   function magnitudeClip(value) {
     const text = String(value ?? '');
     if (/^\d+(\.\d+)?$/.test(text)) return 'magnitude:' + Number(text).toFixed(1);
@@ -62,6 +80,7 @@
           ? 'predicted-over:' + predicted.replace('程度以上', '') : 'predicted:' + predicted,
         intensity: event.phase === 'intensity' && maximumIntensity(r.seismic_intensities)
           ? 'intensity:' + maximumIntensity(r.seismic_intensities) : null,
+        reportTime: r.report_time || null, local: event.phase === 'intensity' ? localIntensities(r) : {},
         areas: eew ? (r.eew_forecast_regions || []).map(areaName) : [] };
     }
     if (event.kind === 'tsunami') {
@@ -89,12 +108,26 @@
   const changedClips = (now, before, keys, has) => keys
     .filter(key => now[key] && now[key] !== before?.[key] && has(now[key])).map(key => now[key]);
 
+  // 「震度5強は，宮城県です．震度5弱は，…です．」続報では，震度が変わった県だけを読む．
+  function localClips(now, before, has) {
+    const levels = new Map();
+    for (const [name, level] of Object.entries(now.local || {})) {
+      if (before?.local?.[name] === level) continue;
+      if (!levels.has(level)) levels.set(level, []);
+      levels.get(level).push(name);
+    }
+    const strong = Object.values(now.local || {}).some(level => level !== '4未満');
+    return [...levels].filter(([level]) => has('at:' + level) && !(strong && level === '4未満'))
+      .sort(([a], [b]) => INTENSITY_ORDER.indexOf(b) - INTENSITY_ORDER.indexOf(a))
+      .flatMap(([level, names]) => { const clips = areaClips(names, has); return clips.length ? ['at:' + level, ...clips, 'target-end'] : []; });
+  }
+
   function earthquakeBody(now, before, has) {
     const eew = now.phase === 'eew';
     // 震度の発表後は，観測した震度を先に伝える．
-    const body = changedClips(now, before, eew ? ['epicenter', 'magnitude', 'depth', 'predicted']
-      : ['intensity', 'epicenter', 'magnitude', 'depth'], has);
-    if (!eew) return body;
+    if (!eew) return [...changedClips(now, before, ['intensity'], has), ...localClips(now, before, has),
+      ...changedClips(now, before, ['epicenter', 'magnitude', 'depth'], has)];
+    const body = changedClips(now, before, ['epicenter', 'magnitude', 'depth', 'predicted'], has);
     // 続報では，新しく加わった地域だけを読む．
     const areas = areaClips(before ? now.areas.filter(a => !(before.areas || []).includes(a)) : now.areas, has);
     const caution = areas.length ? [...areas, 'eew-caution'] : [];
@@ -203,9 +236,10 @@
         if (!snap) continue;
         // 読めない値(震央「未設定」など)は「ない」として扱い，更新とみなさない．
         for (const key of SPOKEN_ITEMS) if (snap[key] && !this.has(snap[key])) snap[key] = null;
+        mergeIntensities(snap, this.latest.get(event.id)?.snap || this.spoken.get(event.id));
         // 同じ電文の繰り返しでは待ち直さないよう，内容が変わった時刻だけを覚える．
         const content = JSON.stringify(snap);
-        if (this.latest.get(event.id)?.content !== content) this.latest.set(event.id, { content, at: now });
+        if (this.latest.get(event.id)?.content !== content) this.latest.set(event.id, { content, snap, at: now });
         if (this.forgotten(this.spoken.get(event.id), now)) this.spoken.delete(event.id);
         const memo = this.spoken.get(event.id);
         if (memo) memo.lastSeen = now;
@@ -244,7 +278,10 @@
         for (const key of SPOKEN_ITEMS) {
           if (merged[key] == null && before?.[key] != null) merged[key] = before[key];
         }
-        if (now.kind === 'earthquake' && now.phase !== 'eew' && before?.areas) merged.areas = before.areas;
+        if (now.kind === 'earthquake') {
+          if (now.phase !== 'eew' && before?.areas) merged.areas = before.areas;
+          merged.local = { ...before?.local, ...now.local };
+        }
         this.spoken.set(id, merged);
       }
     }
@@ -284,7 +321,7 @@
     if (previous == null) return 0;
     if (key === 'target-end' || key === 'and-others' || key === 'eew-caution') return 0.02;
     if (previous === 'chime') return 0;
-    if (previous === 'target') return 0.08;
+    if (previous === 'target' || previous.startsWith('at:')) return 0.08;
     if (previous.startsWith('area:')) return 0.12;
     return 0.38;
   }

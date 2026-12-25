@@ -95,6 +95,7 @@ def vocabulary():
         clips[f'depth:{km}'] = (f'震源の深さは、およそ{km}キロメートルです。', None)
     for key, reading in INTENSITY.items():
         clips['intensity:' + key] = (f'最大震度は、{reading}です。', None)
+        clips['at:' + key] = (f'震度{reading}は、', None)
         clips['predicted:' + key] = (f'予想される最大震度は、{reading}です。', None)
         clips['predicted-over:' + key] = (f'予想される最大震度は、{reading}程度以上です。', None)
     areas = {re.sub(r'\(.*\)', '', name) for code, name in definition('qzss_dcr_jma_eew_forecast_region').items() if code != 80}
@@ -169,12 +170,18 @@ def encode(data, target, trim=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', default='http://127.0.0.1:50121')
+    parser.add_argument('--all', action='store_true', help='作成済みの部品も作り直す(声や注意音を変えたとき)')
     parser.add_argument('--check', action='store_true', help='読みだけを確かめ，音声は作らない')
     args = parser.parse_args()
     clips = vocabulary()
     target = ROOT / 'public/voice' / SET_NAME
     target.mkdir(parents=True, exist_ok=True)
     report = []
+    # 作成済みの部品は番号ごと残し，増えた語句だけを作る．文を変えた語句は--allで作り直す．
+    manifest = target / 'manifest.json'
+    done = json.loads(manifest.read_text())['clips'] if manifest.exists() and not args.all else {}
+    done = {key: name for key, name in done.items() if key in clips and (target / name).exists()}
+    start = max((int(name[:4]) for name in done.values()), default=0) + 1
 
     def build(item):
         index, (key, (text, expected)) = item
@@ -197,9 +204,9 @@ def main():
             encode(post(args.engine, '/synthesis', {'speaker': SPEAKER}, query), target / filename)
         return key, filename
 
-    ordered = sorted(clips.items())
+    ordered = sorted((key, value) for key, value in clips.items() if args.check or key not in done)
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        files = dict(pool.map(build, enumerate(ordered, 1)))
+        files = {**done, **dict(pool.map(build, enumerate(ordered, start)))}
     print('\n'.join(sorted(report)))
     if args.check:
         return
@@ -209,7 +216,7 @@ def main():
     for stale in target.glob('*.mp3'):
         if stale.name not in keep:
             stale.unlink()
-    (target / 'manifest.json').write_text(json.dumps({'credit': CREDIT, 'clips': dict(sorted(files.items()))}, ensure_ascii=False, separators=(',', ':')) + '\n')
+    manifest.write_text(json.dumps({'credit': CREDIT, 'clips': dict(sorted(files.items()))}, ensure_ascii=False, separators=(',', ':')) + '\n')
     print(len(files), 'clips', sum(p.stat().st_size for p in target.iterdir()) // 1024, 'KB')
 
 
