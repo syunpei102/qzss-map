@@ -1,0 +1,38 @@
+# 現場ごとの設定．config.toml という名前でコピーして書き換える．
+
+[site]
+# 現場のある都道府県．隣の県も入れてよい．空の [] なら全国の通報で鳴る．
+prefectures = ["東京都"]
+# 津波で鳴らすか．海や河口から離れた現場は false にする．
+tsunami = true
+# 洪水で鳴らす川の名前(例: ["多摩川"])．空なら洪水では鳴らさない．
+rivers = []
+
+[alarm]
+# 震度速報で回転灯とサイレンを動かす震度("4" "5弱" "5強" "6弱" "6強" "7")．
+# これより1段階低い震度は，チャイムと音声だけで知らせる．
+min_intensity = "5弱"
+# 緊急のときに回転灯を回す秒数
+light_seconds = 180
+# 音声を繰り返す回数
+repeat = 2
+# 訓練・試験の放送でも鳴らすか
+training = false
+
+[receiver]
+# "auto" ならUSBの受信機と通信速度を自動で探す
+port = "auto"
+baudrate = "auto"
+# この秒数，衛星の電波が届かなければ音声で知らせる
+lost_seconds = 300
+
+[output]
+# リレー基板につないだGPIO番号(BCM)．使わない場合は -1
+# 初期値はWaveshare RPi Relay Board(CH1=26, CH2=20)
+light_gpio = 26
+# 既設の放送設備を起動する接点．音を出している間だけ閉じる
+broadcast_gpio = 20
+# LOWで動くリレー基板なら true
+relay_active_low = true
+# 音声の出力先．"default" で鳴らない場合は aplay -L で確認する
+audio_device = "default"

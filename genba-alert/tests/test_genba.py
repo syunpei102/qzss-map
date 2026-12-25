@@ -1,0 +1,221 @@
+import datetime
+import os
+import sys
+import threading
+import time
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+import main
+import read_legacy_dual as receiver
+from alert_rules import (CAUTION, DANGER, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
+                         _eew_prefs, _name_prefs, age_minutes, classify, parse_rmc)
+from azarashi.qzss_dcr_lib import definition
+from outputs import Announcer, Relay
+
+
+def site(*names, **kw):
+    return Site(frozenset(PREF_CODE[n] for n in names), **kw)
+
+
+def sample(name, live=True, **changes):
+    params, category = receiver.decode_full(main.TESTS[name])
+    if live:
+        if "report_classification_no" in params:
+            params["report_classification_no"] = 1
+        else:
+            params["a1_message_type"] = "Alert"
+    params.update(changes)
+    return params, category
+
+
+def weather(state, regions, sub=2):
+    n = len(regions)
+    return {"weather_warning_state_raw": state, "information_type_no": 0,
+            "weather_related_disaster_sub_categories_raw": [sub] * n,
+            "weather_related_disaster_sub_categories": ["大雨特別警報"] * n,
+            "weather_forecast_regions": [r[0] for r in regions],
+            "weather_forecast_regions_raw": [r[1] for r in regions]}
+
+
+class RegionTables(unittest.TestCase):
+    def test_eew_codes_match_official_names(self):
+        table = definition.qzss_dcr_jma_eew_forecast_region
+        for code in range(5, 52):
+            if code in (17, 18):
+                continue
+            pref = next(n for n, c in PREF_CODE.items() if (c,) == _eew_prefs(code))
+            self.assertTrue(pref.startswith(table[code]), (code, pref, table[code]))
+        for code in range(1, 71):
+            self.assertIsNotNone(_eew_prefs(code), code)
+        self.assertIsNone(_eew_prefs(80))
+
+    def test_every_tsunami_region_is_mapped(self):
+        table = definition.qzss_dcr_jma_tsunami_forecast_region
+        names = set()
+        for code in range(100, 892):
+            name = table[code]
+            if "コード番号" not in name:
+                names.add(name)
+        self.assertEqual([n for n in names if _name_prefs(n) is None], [])
+        self.assertEqual(set(TSUNAMI_AREAS) - names, set())
+
+
+class Rules(unittest.TestCase):
+    def test_eew(self):
+        p, c = sample("eew")
+        self.assertEqual(classify(p, c, site("北海道"))[0].level, DANGER)
+        self.assertEqual(classify(p, c, site("東京都")), [])
+        self.assertEqual(len(classify(p, c, Site())), 1)
+
+    def test_eew_with_unknown_region_is_not_missed(self):
+        p, c = sample("eew", eew_forecast_regions=["その他"], eew_forecast_regions_raw=[80])
+        self.assertEqual(len(classify(p, c, site("東京都"))), 1)
+
+    def test_old_quake_is_silent_even_if_pi_clock_is_wrong(self):
+        p, c = sample("eew")  # 2月21日 12:22 UTC
+        fresh = datetime.datetime(2028, 2, 21, 12, 25)
+        self.assertEqual(age_minutes(p, fresh), 3)
+        self.assertEqual(len(classify(p, c, site("北海道"), fresh)), 1)
+        self.assertEqual(classify(p, c, site("北海道"), fresh + datetime.timedelta(hours=1)), [])
+
+    def test_intensity_levels(self):
+        p, c = sample("intensity")
+        self.assertEqual(classify(p, c, site("大分県"))[0].level, DANGER)   # 5強
+        self.assertEqual(classify(p, c, site("福岡県"))[0].level, CAUTION)  # 4
+        self.assertEqual(classify(p, c, site("福岡県", min_intensity=4)), [])
+        self.assertEqual(classify(p, c, site("東京都")), [])
+
+    def test_tsunami(self):
+        p, c = sample("tsunami")
+        self.assertIn("津波警報", classify(p, c, site("高知県"))[0].text)
+        self.assertEqual(classify(p, c, site("高知県", tsunami=False)), [])
+        self.assertEqual(classify(p, c, site("東京都")), [])
+
+    def test_jalert(self):
+        p, c = sample("jalert")
+        self.assertEqual(classify(p, c, site("東京都"))[0].level, DANGER)
+        self.assertEqual(classify(dict(p, ex9_target_area_list_ja=["沖縄県"]), c, site("東京都")), [])
+
+    def test_flood_only_for_configured_rivers(self):
+        p = {"flood_warning_levels_raw": [3], "flood_warning_levels": ["氾濫危険情報"],
+             "flood_forecast_regions": ["多摩川"]}
+        self.assertEqual(classify(p, 11, Site()), [])
+        self.assertEqual(classify(p, 11, Site(rivers=("多摩川",)))[0].level, DANGER)
+
+    def test_lalert_ellipse_uses_receiver_position(self):
+        p = {"a4_hazard_type": "Landslide", "a5_severity": "Severe - x", "a1_message_type": "Alert",
+             "a12_ellipse_centre_latitude": 35.7, "a13_ellipse_centre_longitude": 139.2,
+             "a14_ellipse_semi_major_axis": 10.0}
+        self.assertEqual(len(classify(p, "lalert", site("東京都"), None, (35.72, 139.25))), 1)
+        self.assertEqual(classify(p, "lalert", site("東京都"), None, (43.0, 141.3)), [])
+
+    def test_training_is_announced_as_training(self):
+        p, c = sample("tsunami", live=False)
+        a = classify(p, c, Site())[0]
+        self.assertTrue(a.training and a.text.startswith("これは訓練です"))
+
+    def test_history(self):
+        h = AlertHistory()
+        both = classify(weather(1, [("東京地方", 130010), ("伊豆諸島北部", 130020)]), 10, Site())[0]
+        clear_one = classify(weather(2, [("東京地方", 130010)]), 10, Site())[0]
+        self.assertFalse(h.accept(clear_one, 0))  # 鳴らしていない情報の解除は伝えない
+        self.assertTrue(h.accept(both, 0))
+        self.assertFalse(h.accept(both, 300))     # 再放送
+        self.assertTrue(h.accept(clear_one, 400))
+        self.assertFalse(h.accept(clear_one, 401))
+        self.assertTrue(h.accept(both, 500))      # 再発表
+
+    def test_cancelled_eew(self):
+        h = AlertHistory()
+        p, c = sample("eew")
+        self.assertTrue(h.accept(classify(p, c, Site())[0], 0))
+        a = classify(dict(p, information_type_no=2), c, Site())[0]
+        self.assertTrue(a.clear and h.accept(a, 1))
+
+
+class ReceiverHelpers(unittest.TestCase):
+    def test_enable_command_matches_original(self):
+        self.assertEqual(main.sfrbx_enable_command(main.SFRBX_KEY_UART1),
+                         receiver.VAL_SET_RAM_UBX_RXM_SFRBX_UART1_ON)
+
+    def test_rmc(self):
+        now, (lat, lon) = parse_rmc("$GNRMC,122530.00,A,3541.1234,N,13945.5000,E,0.0,,210228,,,A*00")
+        self.assertEqual(now, datetime.datetime(2028, 2, 21, 12, 25, 30))
+        self.assertAlmostEqual(lat, 35.6854, 3)
+        self.assertAlmostEqual(lon, 139.7583, 3)
+        self.assertIsNone(parse_rmc("$GNRMC,122530.00,V,,,,,,,210228,,,N*00"))
+
+
+class FakeSpeaker:
+    """playは中断されるまで，または0.3秒かかる．"""
+    def __init__(self):
+        self.log, self.stop = [], threading.Event()
+
+    def reset(self):
+        self.stop.clear()
+
+    def interrupt(self):
+        self.stop.set()
+
+    def play(self, text, danger, repeat):
+        done = not self.stop.wait(0.3)
+        self.log.append((text, done))
+        return done
+
+
+class FakeRelay(Relay):
+    def __init__(self, name):
+        super().__init__(name, -1, True)
+        self.log = []
+
+    def set(self, on):
+        if on != self._on:
+            self.log.append(on)
+        super().set(on)
+
+
+class Output(unittest.TestCase):
+    def setUp(self):
+        self.speaker, self.light, self.contact = FakeSpeaker(), FakeRelay("light"), FakeRelay("contact")
+        self.a = Announcer(self.speaker, self.light, self.contact, light_seconds=0.4)
+
+    def test_danger_interrupts_caution_and_caution_is_repeated(self):
+        self.a.submit(classify(*sample("intensity"), site("福岡県"))[0])
+        time.sleep(0.1)
+        self.assertEqual(self.light.log, [])
+        self.a.submit(classify(*sample("eew"), Site())[0])
+        self.a.wait_idle()
+        self.assertEqual([("緊急" in t, d) for t, d in self.speaker.log],
+                         [(False, False), (True, True), (False, True)])
+        time.sleep(0.8)
+        self.assertEqual(self.light.log, [True, False])   # 時間が来れば消える
+        self.assertEqual(self.contact.log, [True, False])
+
+    def test_light_works_when_speaker_is_broken(self):
+        def broken(*_):
+            raise OSError("no speaker")
+        self.speaker.play = broken
+        self.a.submit(classify(*sample("eew"), Site())[0])
+        time.sleep(0.1)
+        self.assertEqual(self.light.log, [True])
+
+
+class SignalWatch(unittest.TestCase):
+    def test_lost_and_recovered(self):
+        said, now = [], [0]
+        announcer = type("A", (), {"say": lambda _, t: said.append(t)})()
+        app = main.App({}, announcer, clock=lambda: now[0])
+        app._on_signal()
+        now[0] = 301
+        app.check_signal()
+        app.check_signal()
+        app._on_signal()
+        self.assertEqual(len(said), 3)
+        self.assertIn("受信できていません", said[1])
+        self.assertIn("回復", said[2])
+
+
+if __name__ == "__main__":
+    unittest.main()

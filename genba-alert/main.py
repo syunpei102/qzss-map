@@ -1,0 +1,241 @@
+"""圏外の現場向け 災危通報アラーム．
+
+みちびきの電波を受信し，ラズパイ1台で回転灯とスピーカーを動かす．
+インターネットには接続しない．受信と解読は，qzss-pi-package の
+read_legacy_dual.py をそのままコピーして使う(このファイルでは変更しない)．
+
+使い方:
+  python3 main.py                     本番(config.toml を読む)
+  python3 main.py --test eew          実際に回転灯と音を出して確認する
+  python3 main.py --dry-run --test eew  機器を動かさず，動作を文字で確認する
+"""
+import argparse
+import datetime
+import glob
+import os
+import signal
+import sys
+import threading
+import time
+import tomllib
+
+import serial
+
+import read_legacy_dual as receiver
+from alert_rules import AlertHistory, Site, classify, is_training, parse_rmc
+from outputs import Announcer, Relay, Speaker, check_environment
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BAUDRATES = (9600, 38400, 115200)
+PROBE_SEC = 6
+IDLE_TIMEOUT_SEC = 20
+RECONNECT_WAIT_SEC = 5
+SFRBX_KEY_UART1 = 0x20910232
+SFRBX_KEY_USB = 0x20910234
+# UBX-RXM-SFRBX / QZSS / 9ワード = L1S信号
+L1S_HEADER = b"\xb5\x62\x02\x13\x2c\x00\x05"
+
+# azarashi公開のサンプル電文(qzss-map/test.py と同じもの)
+TESTS = {
+    "eew": "$QZQSM,57,9AAC89558B0003240000AB160F3A2499B40000000000002000000010C93712C*0F",
+    "intensity": "$QZQSM,58,C6AF999C828001C82CB25AE775A8D4CA854AB8000000000000000011E027E5C*76",
+    "tsunami": "$QZQSM,58,9AAFA99C828001E8F67C31053960414E621053BE00000000000000132735038*0F",
+    "weather": "$QZQSM,58,C6AFD19CB18001113880115F901186A011ADB011D4C011FBD00000135EAA3F8*73",
+    "jalert": "$QZQSM,55,9AB0840DE2BF88E9200000000000000000001FFFFFFFFFFFC00000110D0A1B8*71",
+}
+
+
+def sfrbx_enable_command(key):
+    """受信機にUBX-RXM-SFRBXを出力させる設定(UBX-CFG-VALSET，RAMのみ)．"""
+    payload = bytes((1, 1, 0, 0)) + key.to_bytes(4, "little") + b"\x01"
+    body = b"\x06\x8a" + len(payload).to_bytes(2, "little") + payload
+    return b"\xb5\x62" + body + bytes(receiver.ubx_checksum(body))
+
+
+class App:
+    def __init__(self, config, announcer, clock=time.monotonic):
+        self.site = Site.from_config(config)
+        self.training = bool(config.get("alarm", {}).get("training", False))
+        self.lost_seconds = config.get("receiver", {}).get("lost_seconds", 300)
+        self.announcer = announcer
+        self.clock = clock
+        self.history = AlertHistory()
+        self._time = None       # (衛星の時刻, その時の単調時計)
+        self.position = None
+        self.last_signal = clock()
+        self.lost = False
+        self.ever_received = False
+
+    def now(self):
+        """衛星から得た現在時刻(UTC)．まだ得ていなければ None．"""
+        if self._time is None:
+            return None
+        base, at = self._time
+        return base + datetime.timedelta(seconds=self.clock() - at)
+
+    def on_frame(self, kind, frame):
+        if kind == "nmea":
+            sentence = frame.decode("ascii", "replace").strip()
+            if receiver.is_valid_nmea_sentence(sentence):
+                fix = parse_rmc(sentence)
+                if fix:
+                    self._time = (fix[0], self.clock())
+                    self.position = fix[1]
+            return
+        if not frame.startswith(L1S_HEADER):
+            return
+        self._on_signal()
+        sentence = receiver.ubx2qzqsm(frame)
+        if sentence:
+            self.on_sentence(sentence)
+
+    def on_sentence(self, sentence):
+        params, category = receiver.decode_full(sentence)
+        if category is None:
+            return
+        if is_training(params) and not self.training:
+            return
+        for alert in classify(params, category, self.site, self.now(), self.position):
+            if self.history.accept(alert, self.clock()):
+                print(f"🛰️ {params.get('disaster_category') or params.get('dcx_message_type')}: "
+                      f"{sentence}")
+                self.announcer.submit(alert)
+
+    def _on_signal(self):
+        self.last_signal = self.clock()
+        if not self.ever_received:
+            self.ever_received = True
+            self.lost = False
+            self.announcer.say("衛星を受信しました。災害情報の見守りを始めます。")
+        elif self.lost:
+            self.lost = False
+            self.announcer.say("衛星の受信が、回復しました。")
+
+    def check_signal(self):
+        """電波が途絶えたまま，誰も気づかない状態を防ぐ．"""
+        if not self.lost and self.clock() - self.last_signal > self.lost_seconds:
+            self.lost = True
+            self.announcer.say("衛星を受信できていません。アンテナと、受信機の接続を確認してください。")
+
+
+def candidate_ports(setting):
+    if setting != "auto":
+        return [setting]
+    return sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
+
+
+def open_receiver(port, baudrate):
+    """開いて設定を送り，正しいデータが届けば (serial, framer, 最初のフレーム) を返す．"""
+    ser = serial.Serial(port, baudrate, timeout=1)
+    try:
+        time.sleep(0.2)
+        for key in (SFRBX_KEY_UART1, SFRBX_KEY_USB):
+            ser.write(sfrbx_enable_command(key))
+        framer = receiver.StreamFramer()
+        deadline = time.monotonic() + PROBE_SEC
+        while time.monotonic() < deadline:
+            frames = framer.feed(ser.read(max(1, ser.in_waiting)))
+            if any(kind == "ubx" or receiver.is_valid_nmea_sentence(f.decode("ascii", "replace"))
+                   for kind, f in frames):
+                return ser, framer, frames
+    except BaseException:
+        ser.close()
+        raise
+    ser.close()
+    return None
+
+
+def receive_forever(app, port_setting, baud_setting):
+    bauds = BAUDRATES if baud_setting == "auto" else (int(baud_setting),)
+    while True:
+        ports = candidate_ports(port_setting)
+        if not ports:
+            print("⚠️ 受信機が見つかりません．USBの接続を確認してください．")
+        for port in ports:
+            for baud in bauds:
+                try:
+                    opened = open_receiver(port, baud)
+                    if opened is None:
+                        continue
+                    ser, framer, frames = opened
+                    print(f"✅ 受信機: {port} ({baud}bps)")
+                    with ser:
+                        last = time.monotonic()
+                        while time.monotonic() - last < IDLE_TIMEOUT_SEC:
+                            for kind, frame in frames:
+                                try:
+                                    app.on_frame(kind, frame)
+                                except Exception as e:  # 1件の異常で受信を止めない
+                                    print(f"❌ 電文を処理できませんでした: {e!r}")
+                            chunk = ser.read(max(1, ser.in_waiting))
+                            if chunk:
+                                last = time.monotonic()
+                            frames = framer.feed(chunk)
+                    print(f"⚠️ {IDLE_TIMEOUT_SEC}秒間データが届きません．つなぎ直します．")
+                except (serial.SerialException, OSError) as e:
+                    print(f"⚠️ 受信機との通信が切れました: {e}")
+        time.sleep(RECONNECT_WAIT_SEC)
+
+
+def load_config(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="圏外の現場向け 災危通報アラーム")
+    parser.add_argument("--config", default=os.path.join(HERE, "config.toml"))
+    parser.add_argument("--test", choices=sorted(TESTS), help="訓練として1回鳴らして終了する")
+    parser.add_argument("--dry-run", action="store_true", help="回転灯と音を出さず，文字で表示する")
+    args = parser.parse_args()
+
+    try:
+        config = load_config(args.config)
+        Site.from_config(config)
+    except (OSError, ValueError) as e:
+        sys.exit(f"❌ 設定を読めません({args.config}): {e}")
+    missing = [] if args.dry_run else check_environment()
+    if missing:
+        # 音が出せなくても回転灯は動かす
+        print(f"❌ 音声に必要なものがありません(install.shを実行してください): {missing}")
+
+    output, alarm = config.get("output", {}), config.get("alarm", {})
+    active_low = output.get("relay_active_low", True)
+    announcer = Announcer(
+        Speaker(output.get("audio_device", "default"), args.dry_run),
+        Relay("回転灯", output.get("light_gpio", 26), active_low, args.dry_run),
+        Relay("放送設備の起動接点", output.get("broadcast_gpio", 20), active_low, args.dry_run),
+        light_seconds=min(20, alarm.get("light_seconds", 180)) if args.test
+        else alarm.get("light_seconds", 180),
+        repeat=alarm.get("repeat", 2))
+
+    def stop(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        if args.test:
+            params, category = receiver.decode_full(TESTS[args.test])
+            params["is_test_data"] = True
+            for alert in classify(params, category, Site()):
+                announcer.submit(alert)
+            announcer.wait_idle()
+            return
+        app = App(config, announcer)
+        names = config.get("site", {}).get("prefectures") or ["全国"]
+        print(f"📍 対象: {'、'.join(names)}")
+
+        def watch():
+            while True:
+                app.check_signal()
+                time.sleep(5)
+        threading.Thread(target=watch, daemon=True).start()
+        settings = config.get("receiver", {})
+        receive_forever(app, settings.get("port", "auto"), settings.get("baudrate", "auto"))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        announcer.close()
+
+
+if __name__ == "__main__":
+    main()
