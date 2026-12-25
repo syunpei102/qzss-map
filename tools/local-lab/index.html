@@ -40,7 +40,7 @@
 <aside>
   <section>
     <h1>QZSS テスト操作画面</h1>
-    <div class="sub">__NOTE__</div>
+    <div class="sub" id="note">ローカル専用．本番には何も送りません．</div>
     <div class="sub" id="production">本番との一致を確認中…</div>
     <div class="row">
       <button class="danger" id="reset">リセット(通報・TTLをすべて消去)</button>
@@ -88,9 +88,15 @@
   <div id="stage"><iframe id="map" title="地図" allow="autoplay"></iframe></div>
 </main>
 <script>
-const APP = '__APP_URL__', BASE = '__BASE__';
+const APP = '__APP_URL__';
+// 公開用では，操作画面は/labの下にある．
+const PUBLIC = location.pathname.startsWith('/lab'), BASE = PUBLIC ? '/lab' : '';
 const $ = id => document.getElementById(id);
 const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
+if (PUBLIC) {
+  document.title = 'QZSS テスト操作画面';
+  $('note').textContent = 'テスト専用．本番には何も送りません．開いている人全員に同じ内容が流れます．';
+}
 const VIEWS = {
   pc: { url: `${APP}/?web-preview=1&renderer=native`, width: '100%', height: '100%' },
   phone: { url: `${APP}/?web-preview=1&renderer=native`, width: '390px', height: '844px' },

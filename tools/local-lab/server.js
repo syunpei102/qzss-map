@@ -230,10 +230,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       if (req.url === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8')
-          .replaceAll('__APP_URL__', publicOrigin || app).replaceAll('__BASE__', publicOrigin ? '/lab' : '')
-          .replace('__NOTE__', publicOrigin ? 'テスト専用．本番には何も送りません．開いている人全員に同じ内容が流れます．' : 'ローカル専用．本番には何も送りません．')
-          .replace('(ローカル)', publicOrigin ? '' : '(ローカル)'));
+        return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replaceAll('__APP_URL__', publicOrigin || app));
       }
       if (req.url === '/api/cases') {
         return json(200, cases.map(({ steps, ...entry }) => ({ ...entry, steps: steps.length,

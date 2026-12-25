@@ -36,7 +36,7 @@ test('公開用のテスト操作画面は，操作画面からの投入だけ�
     for (let i = 0; i < 200 && !output.includes('テスト操作画面'); i++) await new Promise(r => setTimeout(r, 100));
     assert.match(output, /https:\/\/lab\.invalid\/lab/);
     const consolePage = await request('/lab'); assert.equal(consolePage.status, 200);
-    assert.match(consolePage.text, /BASE = '\/lab'/); assert.doesNotMatch(consolePage.text, /__\w+__/);
+    assert.doesNotMatch(consolePage.text, /__\w+__/);
     assert.match((await request('/?web-preview=1')).text, /実際の災害情報ではありません/);
     assert.equal((await request('/main.js')).status, 200);
     assert.equal(JSON.parse((await request('/lab/api/cases')).text).length, cases.length);
