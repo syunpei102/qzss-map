@@ -20,6 +20,14 @@ sudo usermod -aG dialout,audio,gpio "$USER"
 sed -e "s|@USER@|$USER|" -e "s|@DIR@|$PWD|" genba-alert.service \
   | sudo tee /etc/systemd/system/genba-alert.service > /dev/null
 sudo systemctl daemon-reload
+
+# 受信機は1つのプログラムしか使えない．地図用の受信プログラムと同時に動かすと，
+# 両方が電文を取り合い，公開中の地図の受信まで止まるおそれがある．
+if systemctl is-active --quiet "qzss-decoder@$USER" || systemctl is-enabled --quiet "qzss-decoder@$USER" 2>/dev/null; then
+  echo "⚠️ 地図用の受信プログラム(qzss-decoder)があるため，自動起動は有効にしませんでした．"
+  echo "   音と回転灯は ./venv/bin/python3 main.py --test eew で試せます(地図の受信には影響しません)．"
+  exit 0
+fi
 sudo systemctl enable genba-alert
 
 echo "✅ 導入しました．config.toml で現場の都道府県を設定し，sudo reboot してください．"
