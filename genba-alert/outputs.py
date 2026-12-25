@@ -67,7 +67,9 @@ class Speaker:
         path = os.path.join(self._dir.name, "voice.wav")
         if self.echo:
             text = split_phrases(text)
-        subprocess.run(["open_jtalk", "-x", DICTIONARY, "-m", VOICE, "-r", "0.85" if self.echo else "0.9", "-ow", path],
+        # -b: 声の輪郭をはっきりさせる(上げすぎると騒音に弱くなる)  -fm: 高さを少し上げる
+        subprocess.run(["open_jtalk", "-x", DICTIONARY, "-m", VOICE, "-b", "0.4", "-fm", "1.5",
+                        "-r", "0.85" if self.echo else "0.9", "-ow", path],
                        input=text.encode("utf-8"), check=True, timeout=30,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:

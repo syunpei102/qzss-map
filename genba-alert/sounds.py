@@ -84,7 +84,7 @@ def enhance_speech(x):
     # 1. 騒音に埋もれる低い音を下げ，言葉の聞き分けに効く1〜4kHzを上げる
     freq = np.fft.rfftfreq(len(x), 1 / RATE)
     gain_db = np.interp(freq, [0, 100, 250, 500, 1000, 4000, 6000, 10000, 24000],
-                        [-60, -24, -9, -3, 3, 8, 6, 0, -6])
+                        [-60, -28, -14, -8, 2, 12, 9, 0, -12])
     x = np.fft.irfft(np.fft.rfft(x) * 10 ** (gain_db / 20), len(x))
     # 2. 大きい音と小さい音の差を縮める
     block = int(RATE * 0.01)
@@ -95,7 +95,7 @@ def enhance_speech(x):
     gain = (np.maximum(level, loud * 0.03) / loud) ** -0.5  # 無音部は持ち上げすぎない
     x *= np.interp(np.arange(len(x)), np.arange(count) * block + block / 2, gain)
     # 3. 瞬間的な山だけをなめらかに抑え，全体を大きくする
-    return np.tanh(x / (np.percentile(np.abs(x), 97)))
+    return np.tanh(x / np.percentile(np.abs(x), 98))
 
 
 def save(path, x):
