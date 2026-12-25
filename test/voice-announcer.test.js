@@ -7,7 +7,7 @@ const { EventStore } = require('../public/display-events.js');
 const EewDisplay = require('../public/eew-display.js');
 const Voice = require('../public/voice-announcer.js');
 
-const DIR = path.join(__dirname, '../public/voice/nemo-1');
+const DIR = path.join(__dirname, '../public/voice/nemo-2');
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json')));
 const clips = new Map(Object.entries(manifest.clips));
 
@@ -31,7 +31,8 @@ function lab({ enable = true, secondsPerClip = 1 } = {}) {
   const clearTimer = id => timers.delete(id);
   const player = {
     ready: () => true, unlock() {}, has: key => clips.has(key),
-    play(keys) { const entry = { keys, done: false }; said.push(entry);
+    heard() { return Math.floor((now - this.startedAt) / 1000 / secondsPerClip); },
+    play(keys) { this.startedAt = now; const entry = { keys, done: false }; said.push(entry);
       return new Promise(resolve => { this.resolve = resolve; this.timer = setTimer(() => { entry.done = true; resolve(true); }, keys.length * secondsPerClip * 1000); }); },
     stop() { clearTimer(this.timer); this.resolve?.(false); },
   };
@@ -55,7 +56,7 @@ function lab({ enable = true, secondsPerClip = 1 } = {}) {
 
 test('最初の緊急地震速報は地域・震源・規模・深さ・予想震度を読む', async () => {
   const t = lab(); t.receive(eew()); await t.advance(20000);
-  assert.deepEqual(t.keys(), [['chime', 'eew', 'area:宮城', 'area:岩手', 'eew-caution', 'epicenter:宮城県沖', 'magnitude:7.2', 'depth:40', 'predicted:5強']]);
+  assert.deepEqual(t.keys(), [['chime', 'eew', 'area:宮城', 'caution:岩手', 'epicenter:宮城県沖', 'magnitude:7.2', 'depth:40', 'predicted:5強']]);
 });
 
 test('震源と震度が変わったら「情報が更新されました」の後に変わった項目だけを読む', async () => {
@@ -66,7 +67,7 @@ test('震源と震度が変わったら「情報が更新されました」の�
   t.receive(eew({ seismic_epicenter: '福島県沖', seismic_epicenter_raw: 289, seismic_intensity_lower_limit_raw: 9, seismic_intensity_upper_limit_raw: 9,
     eew_forecast_regions: ['宮城', '岩手', '福島'] }));
   await t.advance(20000);
-  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'area:福島', 'eew-caution']);
+  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'caution:福島']);
 });
 
 test('緊急地震速報から震源・震度へ進んでも，新しい項目だけを読む', async () => {
@@ -74,15 +75,15 @@ test('緊急地震速報から震源・震度へ進んでも，新しい項目�
   t.receive(hypocenter({ magnitude: '7.4', magnitude_raw: 74 })); await t.advance(20000);
   assert.deepEqual(t.keys()[1], ['chime', 'updated', 'magnitude:7.4']);
   t.receive(intensity(['5弱', '6強'])); await t.advance(20000);
-  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'intensity:6強', 'at:6強', 'area:宮城県', 'target-end', 'at:5弱', 'area:岩手県', 'target-end']);
+  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'intensity:6強', 'at:6強', 'area:宮城県', 'at:5弱', 'area:岩手県']);
   assert.equal(t.said.length, 3);
 });
 
 test('各地の震度は強い順に読み，続報では震度が変わった県だけを読む', async () => {
   const t = lab(); t.receive(intensity(['5弱', '5強', '5弱', '4未満'], { report_time: '10:02' })); await t.advance(30000);
-  assert.deepEqual(t.keys()[0], ['chime', 'quake', 'intensity:5強', 'at:5強', 'area:宮城県', 'target-end', 'at:5弱', 'area:岩手県', 'area:福島県', 'target-end']);
+  assert.deepEqual(t.keys()[0], ['chime', 'quake', 'intensity:5強', 'at:5強', 'area:宮城県', 'at:5弱', 'area:岩手県', 'area:福島県']);
   t.receive(intensity(['5弱', '6弱', '5弱', '4'], { report_time: '10:05' })); await t.advance(30000);
-  assert.deepEqual(t.keys()[1], ['chime', 'updated', 'intensity:6弱', 'at:6弱', 'area:宮城県', 'target-end', 'at:4', 'area:青森県', 'target-end']);
+  assert.deepEqual(t.keys()[1], ['chime', 'updated', 'intensity:6弱', 'at:6弱', 'area:宮城県', 'at:4', 'area:青森県']);
   t.receive(intensity(['5弱', '6弱', '5弱', '4'], { report_time: '10:05' })); await t.advance(30000);
   assert.equal(t.said.length, 2);
 });
@@ -91,7 +92,7 @@ test('同じ発表が県を分けて届いても，まとめて1回で読み，�
   const t = lab(); const first = intensity(['6弱'], { report_time: '10:02', prefectures: ['宮城県'] }), second = intensity(['4'], { report_time: '10:02', prefectures: ['東京都'] });
   t.receive(first); await t.advance(400); t.receive(second); await t.advance(30000);
   for (let i = 0; i < 3; i++) { t.receive(first); await t.advance(3000); t.receive(second); await t.advance(3000); }
-  assert.deepEqual(t.keys(), [['chime', 'quake', 'intensity:6弱', 'at:6弱', 'area:宮城県', 'target-end', 'at:4', 'area:東京都', 'target-end']]);
+  assert.deepEqual(t.keys(), [['chime', 'quake', 'intensity:6弱', 'at:6弱', 'area:宮城県', 'at:4', 'area:東京都']]);
 });
 
 test('同じ内容の再受信と再接続では読み直さない', async () => {
@@ -102,11 +103,41 @@ test('同じ内容の再受信と再接続では読み直さない', async () =>
   assert.equal(t.keys()[0][1], 'quake');
 });
 
-test('読んでいる間に続報が重なったら，読み終えた後に最新の値だけを読む', async () => {
-  const t = lab(); t.receive(eew()); await t.advance(2000);
-  t.receive(eew({ magnitude: '7.5' })); await t.advance(500); t.receive(eew({ magnitude: '7.9' }));
-  await t.advance(30000);
-  assert.deepEqual(t.keys().slice(1), [['chime', 'updated', 'magnitude:7.9']]);
+test('読み上げ中に更新が来たら中断し，新しい内容と，まだ伝えていない項目を読む', async () => {
+  const t = lab(); t.receive(eew()); await t.advance(5500); // 注意音・速報・地域2つ・震源まで聞き終えたところ
+  t.receive(eew({ magnitude: '7.5' })); await t.advance(200);
+  assert.equal(t.said[0].done, false);
+  assert.deepEqual(t.keys()[1], ['updated', 'magnitude:7.5', 'depth:40', 'predicted:5強']);
+  await t.advance(20000);
+  assert.equal(t.said.length, 2); assert.equal(t.said[1].done, true);
+});
+
+test('警戒の呼びかけの前に中断したら，更新後も地域から読み直す', async () => {
+  const t = lab(); t.receive(eew()); await t.advance(2500);
+  t.receive(eew({ eew_forecast_regions: ['宮城', '岩手', '福島'] })); await t.advance(20000);
+  assert.deepEqual(t.keys()[1], ['updated', 'area:宮城', 'area:岩手', 'caution:福島', 'epicenter:宮城県沖', 'magnitude:7.2', 'depth:40', 'predicted:5強']);
+});
+
+test('同じ内容の再受信や，ほかの地震の続報では中断しない', async () => {
+  const t = lab(); t.receive(hypocenter({ occurrence_time_of_earthquake: '2026-12-25 09:00:00' })); await t.advance(10000);
+  t.receive(eew()); await t.advance(2000);
+  t.receive(eew()); t.receive(hypocenter({ occurrence_time_of_earthquake: '2026-12-25 09:00:00', magnitude: '6.0' })); await t.advance(30000);
+  assert.equal(t.said[1].done, true);
+  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'magnitude:6.0']);
+});
+
+test('津波の読み上げ中に予報区が増えたら，中断して全体を読む', async () => {
+  const t = lab(); t.receive(tsunami(['岩手県'], 3, '3m')); await t.advance(4000);
+  t.receive(tsunami(['宮城県'], 4, '10m')); await t.advance(30000);
+  assert.equal(t.said[0].done, false);
+  assert.deepEqual(t.keys()[1], ['updated', 'tsunami-major', 'target', 'area:宮城県', 'height:10m', 'tsunami-warning', 'target', 'area:岩手県', 'height:3m', 'tsunami-evacuate']);
+  assert.equal(t.said.length, 2);
+});
+
+test('各地の震度を読んでいる途中の更新では，聞き終えた県を繰り返さない', async () => {
+  const t = lab(); t.receive(intensity(['5弱', '6弱', '5弱'], { report_time: '10:02' })); await t.advance(1500 + 3500 + 100);
+  t.receive(intensity(['5弱', '6弱', '5強'], { report_time: '10:03' })); await t.advance(30000);
+  assert.deepEqual(t.keys()[1], ['updated', 'at:5強', 'area:福島県', 'at:5弱', 'area:岩手県']);
 });
 
 test('仮定震源要素の規模と深さは読まない', async () => {
@@ -118,13 +149,13 @@ test('仮定震源要素の規模と深さは読まない', async () => {
 test('津波は予報区をまとめて読み，更新では変わった予報区だけを読む', async () => {
   const t = lab(); t.receive(tsunami(['岩手県', '宮城県'], 3, '3m')); await t.advance(300); t.receive(tsunami(['福島県'], 3, '3m'));
   await t.advance(30000);
-  assert.deepEqual(t.keys(), [['chime', 'tsunami-warning', 'target', 'area:岩手県', 'area:宮城県', 'area:福島県', 'target-end', 'height:3m', 'tsunami-evacuate']]);
+  assert.deepEqual(t.keys(), [['chime', 'tsunami-warning', 'target', 'area:岩手県', 'area:宮城県', 'area:福島県', 'height:3m', 'tsunami-evacuate']]);
   t.receive(tsunami(['宮城県'], 4, '10m')); await t.advance(30000);
-  assert.deepEqual(t.keys()[1], ['chime', 'updated', 'tsunami-major', 'target', 'area:宮城県', 'target-end', 'height:10m', 'tsunami-evacuate']);
+  assert.deepEqual(t.keys()[1], ['chime', 'updated', 'tsunami-major', 'target', 'area:宮城県', 'height:10m', 'tsunami-evacuate']);
   t.receive(tsunami(['宮城県'], 4, '10m超')); await t.advance(30000);
-  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'target', 'area:宮城県', 'target-end', 'height:10m超']);
+  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'target', 'area:宮城県', 'height:10m超']);
   t.receive(tsunami(['岩手県', '福島県'], 2, null)); await t.advance(30000);
-  assert.deepEqual(t.keys()[3], ['chime', 'tsunami-cancelled', 'target', 'area:岩手県', 'area:福島県', 'target-end']);
+  assert.deepEqual(t.keys()[3], ['chime', 'tsunami-cancelled', 'target', 'area:岩手県', 'area:福島県']);
 });
 
 test('震央「未設定」や不明は読まず，元の値に戻っても更新として読まない', async () => {
@@ -189,7 +220,7 @@ test('Jアラートは種別・対象・行動を読む', async () => {
   t.receive({ type: 'QzssDcxJAlert', a4_hazard_type: 'Missile attack', ex9_target_area_list_ja: ['北海道', '青森県'], a1_message_type: 'Alert',
     a11_japanese_library_ja: '直ちに命を守るための最善の行動を。' });
   await t.advance(30000);
-  assert.deepEqual(t.keys()[0], ['chime', 'jalert', 'hazard:Missile attack', 'target', 'area:北海道', 'area:青森県', 'target-end', 'message:直ちに命を守るための最善の行動を。']);
+  assert.deepEqual(t.keys()[0], ['chime', 'jalert', 'hazard:Missile attack', 'target', 'area:北海道', 'area:青森県', 'message:直ちに命を守るための最善の行動を。']);
 });
 
 test('音声の部品がすべてあり，震央・津波予報区・規模・深さ・震度を欠かさない', () => {

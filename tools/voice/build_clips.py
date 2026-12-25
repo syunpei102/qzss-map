@@ -21,24 +21,25 @@ import urllib.request
 import wave
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SET_NAME = 'nemo-1'
+SET_NAME = 'nemo-2'
 SPEAKER = 10005  # VOICEVOX Nemo 女声1(ノーマル)
-SPEED = 1.08
+SPEED = 1.22
 CREDIT = 'VOICEVOX Nemo'
 
 # 「強」は「きょう」，「弱」は「じゃく」と読む．
 INTENSITY = {'0': 'ゼロ', '1': 'いち', '2': 'に', '3': 'さん', '4未満': 'よん未満', '4': 'よん', '5弱': 'ごじゃく', '5強': 'ごきょう',
              '6弱': 'ろくじゃく', '6強': 'ろくきょう', '7': 'なな'}
 
+# 早く伝えるため，項目は「です」を付けずに言い切る．
 FIXED = {
     'updated': '情報が更新されました。',
-    'training': 'これは、訓練です。',
-    'test': 'これは、テストです。',
+    'training': '訓練です。',
+    'test': 'テストです。',
     'eew': '緊急地震速報です。',
-    'eew-caution': 'では、強い揺れに警戒してください。',
-    'and-others': 'など',
-    'quake': '地震の情報です。',
-    'quake-cancelled': '先ほどの地震の情報は、取り消されました。',
+    'caution-others': 'などでは、強い揺れに警戒してください。',
+    'and-others': 'など。',
+    'quake': '地震情報。',
+    'quake-cancelled': '先ほどの地震情報は、取り消されました。',
     'eew-cancelled': '先ほどの緊急地震速報は、取り消されました。',
     'tsunami-major': '大津波警報が発表されました。',
     'tsunami-warning': '津波警報が発表されました。',
@@ -46,28 +47,27 @@ FIXED = {
     'tsunami-other': '津波の情報が発表されました。',
     'tsunami-cancelled': '津波の警報や注意報が解除されました。',
     'target': '対象は、',
-    'target-end': 'です。',
     'tsunami-evacuate': '海岸や川の近くにいる人は、直ちに、高台や避難ビルへ避難してください。',
     'tsunami-leave-sea': '海から上がり、海岸から離れてください。',
-    'jalert': 'ジェイアラートの情報です。',
-    'jalert-cancelled': 'ジェイアラートの情報は、解除されました。',
-    'magnitude-huge': 'マグニチュードは、8を超える巨大地震とみられます。',
-    'depth-shallow': '震源の深さは、ごく浅いとみられます。',
-    'depth-over-500': '震源の深さは、500キロメートルより深いとみられます。',
+    'jalert': 'ジェイアラート。',
+    'jalert-cancelled': 'ジェイアラートは、解除されました。',
+    'magnitude-huge': 'マグニチュード、8を超える巨大地震。',
+    'depth-shallow': '深さ、ごく浅い。',
+    'depth-over-500': '深さ、500キロより深い。',
 }
 TSUNAMI_HEIGHT = {'0.2m未満': '0.2メートル未満', '1m': '1メートル', '3m': '3メートル', '5m': '5メートル',
                   '10m': '10メートル', '10m超': '10メートル超'}
 HAZARD = {
-    'Missile attack': 'ミサイル発射に関する情報です。', 'Air strike': '航空攻撃に関する情報です。',
-    'Guerrilla attack': 'ゲリラや特殊部隊による攻撃に関する情報です。', 'Special forces attack': 'ゲリラや特殊部隊による攻撃に関する情報です。',
-    'Terrorism': 'テロに関する情報です。', 'Chemical attack': '化学攻撃に関する情報です。',
-    'Attack with nuclear weapons': '核攻撃に関する情報です。', 'Earthquake': '地震に関する情報です。',
-    'Tsunami': '津波に関する情報です。', 'Volcano eruption': '火山の噴火に関する情報です。',
+    'Missile attack': 'ミサイル発射情報。', 'Air strike': '航空攻撃情報。',
+    'Guerrilla attack': 'ゲリラや特殊部隊による攻撃情報。', 'Special forces attack': 'ゲリラや特殊部隊による攻撃情報。',
+    'Terrorism': 'テロ情報。', 'Chemical attack': '化学攻撃情報。',
+    'Attack with nuclear weapons': '核攻撃情報。', 'Earthquake': '地震情報。',
+    'Tsunami': '津波情報。', 'Volcano eruption': '火山の噴火情報。',
 }
 # エンジンが読み違える語．語だけを置き換え，ほかの部分の抑揚を保つ．長い語から順に当てる．
 READING = {'上中下越': 'ジョウチュウカエツ', '上中越': 'ジョウチュウエツ', '三八上北': 'サンパチカミキタ', '宮古島': 'ミヤコジマ',
            '苫小牧': 'トマコマイ', '淡路島': 'アワジシマ', '平野部': 'ヘイヤブ', '山沿い': 'ヤマゾイ', '後志': 'シリベシ', '渡島': 'オシマ',
-           '下越': 'カエツ', '中越': 'チュウエツ', '内房': 'ウチボウ', '外海': 'ソトウミ', '西方': 'セイホウ', '佐渡': 'サド', '道北': 'ドウホク', '北西沖': 'ホクセイ沖'}
+           '下越': 'カエツ', '中越': 'チュウエツ', '内房': 'ウチボウ', '外海': 'ソトウミ', '西方': 'セイホウ', '佐渡': 'サド', '道北': 'ドウホク', '道南': 'ドウナン', '北西沖': 'ホクセイ沖'}
 
 
 def definition(module, name=None):
@@ -88,23 +88,25 @@ def vocabulary():
             kana[feature['properties']['name']] = hira(feature['properties']['name_kana'])
     for code, name in definition('qzss_dcr_jma_epicenter_and_hypocenter').items():
         if code not in (0, 999, 1000):
-            clips['epicenter:' + name] = (f'震源は、{name}です。', kana.get(name))
+            clips['epicenter:' + name] = (f'震源は、{name}。', kana.get(name))
     for n in range(10, 100):
-        clips[f'magnitude:{n / 10:.1f}'] = (f'マグニチュードは、{n // 10}.{n % 10}です。', None)
+        clips[f'magnitude:{n / 10:.1f}'] = (f'マグニチュード、{n // 10}.{n % 10}。', None)
     for km in [*range(1, 100), *range(100, 501, 10)]:
-        clips[f'depth:{km}'] = (f'震源の深さは、およそ{km}キロメートルです。', None)
+        clips[f'depth:{km}'] = (f'深さ、{km}キロ。', None)
     for key, reading in INTENSITY.items():
-        clips['intensity:' + key] = (f'最大震度は、{reading}です。', None)
+        clips['intensity:' + key] = (f'最大震度、{reading}。', None)
         clips['at:' + key] = (f'震度{reading}は、', None)
-        clips['predicted:' + key] = (f'予想される最大震度は、{reading}です。', None)
-        clips['predicted-over:' + key] = (f'予想される最大震度は、{reading}程度以上です。', None)
+        clips['predicted:' + key] = (f'予想される最大震度、{reading}。', None)
+        clips['predicted-over:' + key] = (f'予想される最大震度、{reading}程度以上。', None)
     areas = {re.sub(r'\(.*\)', '', name) for code, name in definition('qzss_dcr_jma_eew_forecast_region').items() if code != 80}
+    for name in areas:
+        clips['caution:' + name] = (f'{name}では、強い揺れに警戒してください。', None)
     areas |= set(definition('qzss_dcr_jma_prefecture').values()) | {'全国'}
     areas |= {name for code, name in definition('qzss_dcr_jma_tsunami_forecast_region').items() if code != 1000}
     for name in areas:
         clips['area:' + name] = (name.replace('・', '、') + '、', kana.get(name))
     for key, text in TSUNAMI_HEIGHT.items():
-        clips['height:' + key] = (f'予想される津波の高さは、{text}です。', None)
+        clips['height:' + key] = (f'予想される津波の高さ、{text}。', None)
     for key, text in HAZARD.items():
         clips['hazard:' + key] = (text, None)
     library = definition('qzss_dcx_camf_a11_japanese_library', 'qzss_dcx_camf_a11_japanese_library_ja')
@@ -186,7 +188,7 @@ def main():
     def build(item):
         index, (key, (text, expected)) = item
         name = key.split(':', 1)[-1]
-        if key.startswith(('area:', 'epicenter:')):
+        if key.startswith(('area:', 'caution:', 'epicenter:')):
             for word, reading in READING.items():
                 text = text.replace(word, reading)
         query = json.loads(post(args.engine, '/audio_query', {'speaker': SPEAKER, 'text': text}))
@@ -194,7 +196,7 @@ def main():
         lead = 'わ' if key.startswith('epicenter:') else ''  # 直前の助詞「は」
         if expected and comparable(lead + expected) not in comparable(reading):
             report.append(f'{name}: 自動の読み {spoken_kana(query)} → {expected}')
-            text = f'震源は、{expected}です。' if lead else f'{expected}、'
+            text = f'震源は、{expected}。' if lead else f'{expected}、'
             query = json.loads(post(args.engine, '/audio_query', {'speaker': SPEAKER, 'text': text}))
         elif not expected:
             report.append(f'(確認) {key}: {spoken_kana(query)}')

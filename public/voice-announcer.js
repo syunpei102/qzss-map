@@ -6,7 +6,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VoiceAnnouncer = api;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const CLIP_BASE = './voice/nemo-1/';
+  const CLIP_BASE = './voice/nemo-2/';
   const MAX_AREAS = 8;
   const URGENT_DELAY_MS = 150;   // 緊急地震速報・Jアラート
   const SETTLE_MS = 1500;        // 分割して届く津波・震度の電文がそろうのを待つ
@@ -100,9 +100,16 @@
     if (clips.length && (known.length > MAX_AREAS || known.length < new Set(areas).size)) clips.push('and-others');
     return clips;
   }
+  // 「宮城，岩手では，強い揺れに警戒してください．」最後の地名は文ごと1つの部品にして，続けて読む．
+  function cautionClips(areas, has) {
+    const clips = areaClips(areas, has);
+    if (!clips.length) return [];
+    const last = clips.pop();
+    return [...clips, last === 'and-others' ? 'caution-others' : last.replace('area:', 'caution:')];
+  }
   const targetClips = (areas, has) => {
     const clips = areaClips(areas, has);
-    return clips.length ? ['target', ...clips, 'target-end'] : [];
+    return clips.length ? ['target', ...clips] : [];
   };
 
   const changedClips = (now, before, keys, has) => keys
@@ -119,7 +126,7 @@
     const strong = Object.values(now.local || {}).some(level => level !== '4未満');
     return [...levels].filter(([level]) => has('at:' + level) && !(strong && level === '4未満'))
       .sort(([a], [b]) => INTENSITY_ORDER.indexOf(b) - INTENSITY_ORDER.indexOf(a))
-      .flatMap(([level, names]) => { const clips = areaClips(names, has); return clips.length ? ['at:' + level, ...clips, 'target-end'] : []; });
+      .flatMap(([level, names]) => { const clips = areaClips(names, has); return clips.length ? ['at:' + level, ...clips] : []; });
   }
 
   function earthquakeBody(now, before, has) {
@@ -128,10 +135,9 @@
     if (!eew) return [...changedClips(now, before, ['intensity'], has), ...localClips(now, before, has),
       ...changedClips(now, before, ['epicenter', 'magnitude', 'depth'], has)];
     const body = changedClips(now, before, ['epicenter', 'magnitude', 'depth', 'predicted'], has);
-    // 続報では，新しく加わった地域だけを読む．
-    const areas = areaClips(before ? now.areas.filter(a => !(before.areas || []).includes(a)) : now.areas, has);
-    const caution = areas.length ? [...areas, 'eew-caution'] : [];
-    return before ? [...body, ...caution] : [...caution, ...body];
+    // 地域を先に伝え，詳細はその後に続ける．続報では，新しく加わった地域だけを読む．
+    const areas = before ? now.areas.filter(a => !(before.areas || []).includes(a)) : now.areas;
+    return [...cautionClips(areas, has), ...body];
   }
 
   function jalertBody(now, before, has) {
@@ -180,6 +186,23 @@
     return ['chime', ...label, ...intro, ...body];
   }
 
+  // 読み上げの途中で更新が来たとき，聞き終えた項目(heard)だけを「伝えた内容」として残す．
+  // 聞き終えていない項目は，次の読み上げで最新の値として読む．
+  function heardPart({ now, before }, heard, clips) {
+    const done = new Set(heard);
+    const part = { ...now, areas: before?.areas || [], local: { ...before?.local } };
+    for (const key of SPOKEN_ITEMS) part[key] = done.has(now[key]) ? now[key] : before?.[key] ?? null;
+    if (heard.some(key => key.startsWith('caution')) || (now.kind === 'jalert' && heard.length > clips.lastIndexOf('target') && done.has('target')
+      && now.areas.slice(0, MAX_AREAS).every(name => done.has('area:' + name)))) part.areas = now.areas;
+    let level = null;
+    clips.forEach((key, i) => {
+      if (key.startsWith('at:')) level = key.slice(3);
+      else if (!key.startsWith('area:') && key !== 'and-others') level = null;
+      if (level && key.startsWith('area:') && i < heard.length && now.local?.[key.slice(5)] === level) part.local[key.slice(5)] = level;
+    });
+    return part;
+  }
+
   function composeCancellation(snapshots, has) {
     const { kind, scope, phase } = snapshots[0];
     const label = scope === 'training' ? ['training'] : scope === 'test' ? ['test'] : [];
@@ -198,13 +221,14 @@
     constructor({ getEvents, player, eewDisplay, now = Date.now, setTimer = (f, ms) => setTimeout(f, ms), clearTimer = id => clearTimeout(id), log = text => console.log(text) }) {
       Object.assign(this, { getEvents, player, eewDisplay, now, setTimer, clearTimer, log });
       this.enabled = false; this.spoken = new Map(); this.latest = new Map();
+      this.resumed = new Set(); // 更新で中断し，続きを読む情報
       this.cancellations = []; this.current = null; this.holdUntil = 0; this.timer = null;
     }
     enable() { this.enabled = true; this.schedule(URGENT_DELAY_MS); }
     hold(ms = RECONNECT_HOLD_MS) { this.holdUntil = Math.max(this.holdUntil, this.now() + ms); this.schedule(ms); }
     // テスト画面で最初からやり直すとき．読み終えた記録も消し，同じ内容をもう一度読めるようにする．
     reset() {
-      this.interrupt(); this.spoken.clear(); this.latest.clear(); this.cancellations = []; this.holdUntil = 0;
+      this.interrupt(); this.resumed.clear(); this.spoken.clear(); this.latest.clear(); this.cancellations = []; this.holdUntil = 0;
     }
     changed({ reason, ids = [] }) {
       if (!this.enabled) return;
@@ -243,7 +267,7 @@
         if (this.forgotten(this.spoken.get(event.id), now)) this.spoken.delete(event.id);
         const memo = this.spoken.get(event.id);
         if (memo) memo.lastSeen = now;
-        else if (now - event.firstReceivedAt > STALE_MS) {
+        else if (!this.resumed.has(event.id) && now - event.firstReceivedAt > STALE_MS) {
           this.spoken.set(event.id, { ...snap, lastSeen: now });
           continue;
         }
@@ -262,8 +286,10 @@
           if (remaining > 0) { wait = Math.min(wait, remaining); continue; }
         }
         const updated = kind === 'tsunami'
-          ? [...this.spoken].some(([id, s]) => active.has(id) && s.kind === 'tsunami' && s.scope === scope) : !!entries[0].before;
+          ? [...this.spoken].some(([id, s]) => active.has(id) && s.kind === 'tsunami' && s.scope === scope)
+            || entries.some(e => this.resumed.has(e.id)) : !!entries[0].before;
         const clips = compose(entries, { updated, has: key => this.has(key) });
+        if (entries.some(e => this.resumed.has(e.id))) clips.shift(); // 中断した続きは，注意音を繰り返さずすぐ話す
         const rank = Math.max(...entries.map(e => priority(e.now)));
         if (clips.length) list.push({ entries, clips, rank, first: !updated });
         else this.commit(entries); // 読む項目がない変化(震源が未設定になった等)も覚える
@@ -283,6 +309,7 @@
           merged.local = { ...before?.local, ...now.local };
         }
         this.spoken.set(id, merged);
+        this.resumed.delete(id);
       }
     }
     evaluate() {
@@ -290,7 +317,12 @@
       const held = this.holdUntil - this.now();
       if (held > 0) { this.schedule(held); return; }
       if (!this.player.ready()) { this.player.unlock(); return; }
-      const list = this.candidates(), next = list[0];
+      let list = this.candidates();
+      if (this.current?.entries.length) {
+        const update = list.find(item => this.updatesCurrent(item));
+        if (update) { this.breakOff(); list = this.candidates(); }
+      }
+      const next = list[0];
       if (this.current) {
         const urgent = next && next.first && next.rank > this.current.rank
           && (isUrgent(next.entries[0].now) || (next.rank >= 100 && this.current.rank < 100));
@@ -303,6 +335,28 @@
         this.cancellations = this.cancellations.filter(s => !same.includes(s));
         this.speak({ entries: [], clips: composeCancellation(same, key => this.has(key)), rank: priority(head) });
       } else if (next) this.speak(next);
+    }
+    // いま読んでいる情報そのものが更新されたか．
+    updatesCurrent({ entries }) {
+      const current = new Map(this.current.entries.map(e => [e.id, e.now]));
+      const { kind, scope } = this.current.entries[0].now;
+      if (entries[0].now.kind !== kind || entries[0].now.scope !== scope) return false;
+      if (kind !== 'tsunami' && !current.has(entries[0].id)) return false;
+      const changes = entries.map(e => ({ ...e, before: current.get(e.id) || e.before }));
+      return compose(changes, { updated: true, has: key => this.has(key) }).length > 0;
+    }
+    // 更新が来たので読み上げを止め，聞き終えた項目だけを残す．
+    breakOff() {
+      const { entries, clips } = this.current;
+      const heard = clips.slice(0, this.player.heard());
+      const introduced = heard.some(key => ['updated', 'eew', 'quake', 'jalert'].includes(key) || key.startsWith('tsunami-'));
+      this.interrupt();
+      if (!introduced) return;
+      for (const entry of entries) {
+        this.resumed.add(entry.id);
+        // 津波は避難の呼びかけまでで一続きなので，途中で止めたら全体を読み直す．
+        if (entry.now.kind !== 'tsunami') this.spoken.set(entry.id, { ...heardPart(entry, heard, clips), lastSeen: this.now() });
+      }
     }
     speak(item) {
       this.current = item;
@@ -319,17 +373,16 @@
   // 前の部品との間(秒)．文の切れ目は長く，地名の列挙や語尾は短くする．
   function gapBefore(key, previous) {
     if (previous == null) return 0;
-    if (key === 'target-end' || key === 'and-others' || key === 'eew-caution') return 0.02;
-    if (previous === 'chime') return 0;
-    if (previous === 'target' || previous.startsWith('at:')) return 0.08;
-    if (previous.startsWith('area:')) return 0.12;
-    return 0.38;
+    if (previous === 'chime' || key === 'and-others' || key === 'caution-others') return 0;
+    if (previous === 'target' || previous.startsWith('at:')) return 0.04;
+    if (previous.startsWith('area:') && /^(area|caution):/.test(key)) return 0.05;
+    return 0.18;
   }
 
   class ClipPlayer {
     constructor({ base = CLIP_BASE, suspendWhenIdle = false } = {}) {
       this.base = base; this.suspendWhenIdle = suspendWhenIdle;
-      this.context = null; this.clips = null; this.buffers = new Map(); this.sources = []; this.token = 0;
+      this.context = null; this.clips = null; this.buffers = new Map(); this.sources = []; this.ends = []; this.token = 0;
     }
     async open() {
       const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -343,7 +396,7 @@
         const manifest = await response.json();
         this.credit = manifest.credit; this.clips = new Map(Object.entries(manifest.clips));
         // 緊急時にすぐ話せるよう，決まり文句と震度を先に読み込む．
-        const core = [...this.clips.keys()].filter(key => !/^(area|epicenter|magnitude|depth|message):/.test(key));
+        const core = [...this.clips.keys()].filter(key => !/^(area|caution|epicenter|magnitude|depth|message):/.test(key));
         Promise.all(core.map(key => this.load(key))).catch(() => {});
       }
     }
@@ -376,23 +429,30 @@
       if (token !== this.token) return false;
       await this.context.resume();
       if (token !== this.token) return false;
-      let at = this.context.currentTime + 0.1, previous = null;
+      let at = this.context.currentTime + 0.05, previous = null;
+      const ends = [];
       const parts = loaded.filter(part => part.buffer);
+      this.ends = [];
       if (!parts.length) return false;
       this.sources = parts.map(({ key, buffer }) => {
         const source = this.context.createBufferSource();
         source.buffer = buffer; source.connect(this.context.destination);
         at += gapBefore(key, previous); source.start(at);
-        at += buffer.duration; previous = key;
+        at += buffer.duration; ends.push(at); previous = key;
         return source;
       });
+      // 読み込めなかった部品は，直前の部品が終わった時点で済んだものとして数える．
+      let end = 0; const times = new Map(parts.map((part, i) => [part, ends[i]]));
+      this.ends = loaded.map(part => (end = times.get(part) ?? end));
       await new Promise(resolve => { this.finish = resolve; this.sources.at(-1).onended = resolve; });
       if (token !== this.token) return false;
       if (this.suspendWhenIdle) await this.context.suspend();
       return true;
     }
+    // 最後まで鳴り終えた部品の数．
+    heard() { return this.ends.filter(end => end <= this.context.currentTime).length; }
     stop() {
-      this.token++;
+      this.token++; this.ends = [];
       for (const source of this.sources) { try { source.stop(); } catch { /* 開始前・終了後 */ } }
       this.sources = [];
       this.finish?.();

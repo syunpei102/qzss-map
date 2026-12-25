@@ -74,7 +74,7 @@ app.use('/vendor', express.static(path.join(PUBLIC_DIR, 'vendor'), {
 app.use('/fonts', express.static(path.join(PUBLIC_DIR, 'fonts'), {
   maxAge: '30d',
 }));
-// 音声アナウンスの部品も版番号付きのフォルダー(public/voice/nemo-1など)に置く．
+// 音声アナウンスの部品も版番号付きのフォルダー(public/voice/nemo-2など)に置く．
 // 一覧(manifest.json)だけは差し替えに気づけるよう短くする．
 app.use('/voice', express.static(path.join(PUBLIC_DIR, 'voice'), {
   maxAge: '30d',
