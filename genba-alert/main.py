@@ -204,14 +204,6 @@ def main():
     output, alarm = config.get("output", {}), config.get("alarm", {})
     active_low = output.get("relay_active_low", True)
     speaker = Speaker(output.get("audio_device", "default"), args.dry_run, alarm.get("echo", True))
-    announcer = Announcer(
-        speaker,
-        Relay("回転灯", output.get("light_gpio", 26), active_low, args.dry_run),
-        Relay("放送設備の起動接点", output.get("broadcast_gpio", 20), active_low, args.dry_run),
-        light_seconds=min(20, alarm.get("light_seconds", 180)) if args.test
-        else alarm.get("light_seconds", 180),
-        repeat=alarm.get("repeat", 2))
-
     def prepare():
         try:
             speaker.prepare(FIXED_SENTENCES)
@@ -221,6 +213,14 @@ def main():
     if args.prepare:
         prepare()
         return
+    announcer = Announcer(
+        speaker,
+        Relay("回転灯", output.get("light_gpio", 26), active_low, args.dry_run),
+        Relay("放送設備の起動接点", output.get("broadcast_gpio", 20), active_low, args.dry_run),
+        light_seconds=min(20, alarm.get("light_seconds", 180)) if args.test
+        else alarm.get("light_seconds", 180),
+        repeat=alarm.get("repeat", 2))
+
     if not args.dry_run and not missing:
         # 受信を待たせないよう裏で行う
         threading.Thread(target=prepare, daemon=True).start()
