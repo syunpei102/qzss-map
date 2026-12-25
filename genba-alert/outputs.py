@@ -4,6 +4,7 @@
 """
 import collections
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -15,6 +16,14 @@ from alert_rules import DANGER
 
 VOICE = "/usr/share/hts-voice/nitech-jp-atr503-m001/nitech_jp_atr503_m001.htsvoice"
 DICTIONARY = "/var/lib/mecab/dic/open-jtalk/naist-jdic"
+
+
+# 反響する場所では，防災無線のように短く区切って読む
+_PHRASE = re.compile(r"(を|へ|から|に|で)(?=警戒|注意|発表|避難|離れ|中止|確保|確認|観測|守る|とって)")
+
+
+def split_phrases(text):
+    return _PHRASE.sub(r"\1、", text)
 
 
 class Relay:
@@ -40,8 +49,9 @@ class Relay:
 class Speaker:
     """サイレンと音声合成．ネット接続は使わない．"""
 
-    def __init__(self, device="default", dry_run=False):
+    def __init__(self, device="default", dry_run=False, echo=False):
         self.device = device
+        self.echo = echo  # 山間部など，音が反響する場所
         self.dry_run = dry_run
         self._dir = tempfile.TemporaryDirectory(prefix="genba-alert-")
         self._process = None
@@ -50,16 +60,18 @@ class Speaker:
         # 放送局やJアラートの音に似せない，独自の音にする
         self.siren = os.path.join(self._dir.name, "siren.wav")
         self.chime = os.path.join(self._dir.name, "chime.wav")
-        sounds.save(self.siren, sounds.siren())
-        sounds.save(self.chime, sounds.chime())
+        sounds.save(self.siren, sounds.siren(echo))
+        sounds.save(self.chime, sounds.chime(echo))
 
     def synthesize(self, text):
         path = os.path.join(self._dir.name, "voice.wav")
-        subprocess.run(["open_jtalk", "-x", DICTIONARY, "-m", VOICE, "-r", "0.9", "-ow", path],
+        if self.echo:
+            text = split_phrases(text)
+        subprocess.run(["open_jtalk", "-x", DICTIONARY, "-m", VOICE, "-r", "0.85" if self.echo else "0.9", "-ow", path],
                        input=text.encode("utf-8"), check=True, timeout=30,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
-            sounds.enhance_file(path)
+            sounds.enhance_file(path, self.echo)
         except Exception as e:  # 加工できなくても，元の音声で読み上げる
             print(f"⚠️ 音声を強調できませんでした．そのまま読み上げます: {e}")
         return path

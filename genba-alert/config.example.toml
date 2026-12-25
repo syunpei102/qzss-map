@@ -16,6 +16,9 @@ min_intensity = "5弱"
 light_seconds = 180
 # 音声を繰り返す回数
 repeat = 2
+# 山あいなど，音が反響する場所か．true なら音の間を空けて，山びこと重なりにくくする．
+# 開けた場所や屋内では false にすると，早く読み終わる．
+echo = true
 # 訓練・試験の放送でも鳴らすか
 training = false
 

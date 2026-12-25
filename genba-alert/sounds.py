@@ -28,20 +28,52 @@ def _silence(seconds):
     return np.zeros(int(RATE * seconds))
 
 
-def siren():
+def siren(echo=False):
     """緊急: 1200→500Hzに下がる音を1秒ごとに4回．
 
     一定の高さで鳴る重機の後退ブザーや，救急車の2音とは違う動きにして区別する．
     基本の高さは，耳栓・イヤーマフや加齢による難聴でも届きやすい1500Hz以下に置く．
+    echo: 反響する場所向け．音を短く切って間を空け，山びこと次の音を重ねない．
     """
-    return np.concatenate([np.concatenate([_tone(1200, 500, 0.95), _silence(0.05)])
-                           for _ in range(4)] + [_silence(0.3)])
+    sound, gap, end = (0.5, 0.6, 0.6) if echo else (0.95, 0.05, 0.3)
+    return np.concatenate([np.concatenate([_tone(1200, 500, sound), _silence(gap)])
+                           for _ in range(4)] + [_silence(end)])
 
 
-def chime():
+def chime(echo=False):
     """注意: 高→低の2音をゆっくり2回．高さが動かず間があるので，緊急と区別できる．"""
     pair = [_tone(988, 988, 0.4), _silence(0.05), _tone(740, 740, 0.6), _silence(0.25)]
-    return np.concatenate(pair * 2)
+    return np.concatenate(pair * 2 + [_silence(0.8 if echo else 0)])
+
+
+def _block_levels(x, block):
+    count = -(-len(x) // block)
+    padded = np.pad(x, (0, count * block - len(x))).reshape(count, block)
+    return np.sqrt((padded ** 2).mean(axis=1))
+
+
+def widen_pauses(x, seconds=1.0, shortest=0.3):
+    """読み上げの句読点の間を seconds 秒まで広げる．
+
+    語の途中の短い無音(0.1秒以下)は対象にしないので，言葉そのものは切れない．"""
+    x = np.asarray(x, dtype=float)
+    if not np.any(x):
+        return x
+    block = int(RATE * 0.01)
+    level = _block_levels(x, block)
+    quiet = level < level.max() * 0.01
+    parts, position, i = [], 0, 0
+    while i < len(quiet):
+        end = i
+        while end < len(quiet) and quiet[end]:
+            end += 1
+        # 文の途中にある無音だけを広げる(先頭と末尾は除く)
+        if 0 < i and end < len(quiet) and end - i >= shortest * 100:
+            middle = (i + end) // 2 * block
+            parts += [x[position:middle], _silence(max(0, seconds - (end - i) / 100))]
+            position = middle
+        i = max(end, i + 1)
+    return np.concatenate(parts + [x[position:]])
 
 
 def enhance_speech(x):
@@ -56,9 +88,8 @@ def enhance_speech(x):
     x = np.fft.irfft(np.fft.rfft(x) * 10 ** (gain_db / 20), len(x))
     # 2. 大きい音と小さい音の差を縮める
     block = int(RATE * 0.01)
-    count = -(-len(x) // block)
-    padded = np.pad(x, (0, count * block - len(x))).reshape(count, block)
-    level = np.sqrt((padded ** 2).mean(axis=1))
+    level = _block_levels(x, block)
+    count = len(level)
     level = np.convolve(np.pad(level, 2, mode="edge"), np.ones(5) / 5, mode="valid")
     loud = np.percentile(level, 95)
     gain = (np.maximum(level, loud * 0.03) / loud) ** -0.5  # 無音部は持ち上げすぎない
@@ -84,5 +115,6 @@ def load(path):
         return np.frombuffer(f.readframes(f.getnframes()), "<i2") / 32768
 
 
-def enhance_file(path):
-    save(path, enhance_speech(load(path)))
+def enhance_file(path, echo=False):
+    x = load(path)
+    save(path, enhance_speech(widen_pauses(x) if echo else x))

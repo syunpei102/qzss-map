@@ -15,7 +15,7 @@ import sounds
 from alert_rules import (CAUTION, DANGER, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
                          _eew_prefs, _name_prefs, age_minutes, classify, parse_rmc)
 from azarashi.qzss_dcr_lib import definition
-from outputs import Announcer, Relay
+from outputs import Announcer, Relay, split_phrases
 
 
 def site(*names, **kw):
@@ -217,6 +217,21 @@ class Sounds(unittest.TestCase):
             self.assertGreater(self.share(x, 480, 1500), 0.6)   # 難聴・耳栓でも届く帯域
             self.assertGreater(self.share(x, 1500, 4000), 0.05)  # 倍音
             self.assertGreater(len(x) / sounds.RATE, 2)
+
+    def test_echo_mode_splits_phrases(self):
+        self.assertEqual(split_phrases("強い揺れに警戒してください。作業を中止し、安全を確保してください。"),
+                         "強い揺れに、警戒してください。作業を、中止し、安全を、確保してください。")
+        self.assertEqual(split_phrases("命を守る行動をとってください。"), "命を、守る行動を、とってください。")
+
+    def test_echo_mode_leaves_gaps(self):
+        level = sounds._block_levels(sounds.siren(echo=True), 480)
+        self.assertGreater((level == 0).mean(), 0.5)
+        tone = np.sin(2 * np.pi * 1000 * np.arange(sounds.RATE) / sounds.RATE)
+        x = np.concatenate([tone, np.zeros(sounds.RATE // 2), tone])
+        y = sounds.widen_pauses(x)
+        self.assertAlmostEqual(len(y) / sounds.RATE, 3.0, 1)       # 0.5秒の間が1秒になる
+        self.assertAlmostEqual((y ** 2).sum(), (x ** 2).sum(), 3)  # 音は欠けない
+        self.assertEqual(len(sounds.widen_pauses(tone)), len(tone))
 
     def test_quiet_parts_of_speech_are_lifted(self):
         t = np.arange(sounds.RATE) / sounds.RATE

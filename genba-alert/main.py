@@ -202,7 +202,7 @@ def main():
     output, alarm = config.get("output", {}), config.get("alarm", {})
     active_low = output.get("relay_active_low", True)
     announcer = Announcer(
-        Speaker(output.get("audio_device", "default"), args.dry_run),
+        Speaker(output.get("audio_device", "default"), args.dry_run, alarm.get("echo", True)),
         Relay("回転灯", output.get("light_gpio", 26), active_low, args.dry_run),
         Relay("放送設備の起動接点", output.get("broadcast_gpio", 20), active_low, args.dry_run),
         light_seconds=min(20, alarm.get("light_seconds", 180)) if args.test
