@@ -3,7 +3,7 @@
 ARG BASE
 FROM ${BASE}
 COPY tools/local-lab ./tools/local-lab
-ENV LAB_HOST=0.0.0.0 LAB_STATE_DIR=/tmp/qzss-lab/state
+ENV TZ=Asia/Tokyo LAB_HOST=0.0.0.0 LAB_STATE_DIR=/tmp/qzss-lab/state
 EXPOSE 18100
 USER node
 CMD ["node", "tools/local-lab/server.js"]
