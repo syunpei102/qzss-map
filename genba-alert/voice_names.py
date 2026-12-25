@@ -25,8 +25,7 @@ def name_sentences():
     library = d.qzss_dcx_camf_a11_japanese_library_ja  # Jアラートなどの定型文
     messages += [unicodedata.normalize("NFC", m).replace("\n", "") for code, m in library.items() if m and code not in (126, 136)]
     return (
-        [f"震源は、{n}です。" for n in _names(d.qzss_dcr_jma_epicenter_and_hypocenter)]
-        + [f"震度{n}を観測しました。" for n in INTENSITY_CODES]
+        [f"震度{n}を観測しました。" for n in INTENSITY_CODES]
         + re.findall(r"[^。]+。", "".join(messages)) + ["最も早い到達予想は、"]
         + [s for h in dict.fromkeys(HAZARD_JA.values()) for s in (f"{h}に関する情報が出ています。", f"{h}。")]
         + [f"南海トラフ地震臨時情報、{n}が、発表されました。" for n in NANKAI_LABELS.values()]

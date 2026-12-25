@@ -539,6 +539,13 @@ class Messages(unittest.TestCase):
         self.assertNotIn("満潮", self.text(4, 109, 111, 112, 113, 141))
 
 
+class EewText(unittest.TestCase):
+    def test_short_and_fully_prepared(self):
+        text = main.test_alerts("eew", True)[0].text
+        self.assertEqual(text, "緊急地震速報です。強い揺れに警戒してください。作業を中止し、安全を確保してください。")
+        self.assertTrue(set(split_sentences(text)) <= set(FIXED_SENTENCES))
+
+
 class NotForConstructionSites(unittest.TestCase):
     def test_marine_typhoon_and_ash_never_make_voice(self):
         got = []
@@ -562,8 +569,6 @@ class PreparedNames(unittest.TestCase):
         from azarashi.qzss_dcr_lib import definition as d
         weather = d.qzss_dcr_jma_weather_forecast_region
         cases = [sample(n) for n in main.TESTS if n != "jalert"]
-        cases += [({"seismic_epicenter": e}, 1)
-                  for c, e in d.qzss_dcr_jma_epicenter_and_hypocenter.items() if c]
         cases += [({"tsunami_warning_code_raw": 3, "tsunami_forecast_regions":
                     list(d.qzss_dcr_jma_tsunami_forecast_region.values())[i:]}, 5) for i in range(99)]
         cases += [(weather_all, 10) for sub in (1, 2, 3, 4, 5, 6, 7, 23) for weather_all in (

@@ -220,7 +220,7 @@ def _eew(p, site):
     key = f"eew|{p.get('occurrence_time_of_earthquake')}"
     # 衛星経由では揺れの後に届くこともあるため，「これから揺れる」とは言い切らない．
     return [Alert(key, DANGER, "緊急地震速報です。強い揺れに警戒してください。"
-                  f"作業を中止し、安全を確保してください。震源は、{p.get('seismic_epicenter', '不明')}です。")]
+                  "作業を中止し、安全を確保してください。")]
 
 
 def _intensity(p, site):
