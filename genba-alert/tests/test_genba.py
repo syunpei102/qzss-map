@@ -391,19 +391,20 @@ class VoiceCache(unittest.TestCase):
 
 
 class NotForConstructionSites(unittest.TestCase):
-    def test_marine_warning_never_makes_voice(self):
+    def test_marine_typhoon_and_ash_never_make_voice(self):
         got = []
         app = main.App({}, type("A", (), {"submit": lambda _, a: got.append(a)})())
-        params = {"disaster_category": "海上", "disaster_category_no": 14, "raw": "marine",
-                  "marine_warning_codes": ["海上暴風警報"], "marine_forecast_regions": ["網走沖"]}
         original = main.receiver.decode_full
-        main.receiver.decode_full = lambda _: (dict(params), 14)
-        try:
+        self.addCleanup(setattr, main.receiver, "decode_full", original)
+        for number, name in ((9, "降灰"), (12, "台風"), (14, "海上")):
+            params = {"disaster_category": name, "disaster_category_no": number, "raw": name,
+                      "volcano_name": "桜島", "local_governments_raw": [4620100],
+                      "marine_forecast_regions": ["網走沖"]}
+            main.receiver.decode_full = lambda _: (dict(params), number)
             app.on_sentence("x")
-        finally:
-            main.receiver.decode_full = original
         self.assertEqual(got, [])
-        self.assertFalse([n for n in name_sentences() if "海上" in n])
+        self.assertFalse([n for n in (*name_sentences(), *FIXED_SENTENCES)
+                          if "海上" in n or "台風" in n or "降灰" in n])
 
 
 class PreparedNames(unittest.TestCase):

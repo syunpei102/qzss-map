@@ -65,7 +65,7 @@ FIXED_SENTENCES = (
     "気象の情報です。", "ただちに作業を中止し、命を守る行動をとってください。",
     "斜面や沢から離れてください。", "天気の急変に注意してください。",
     "火山の情報です。", "作業を中止し、火口や谷筋から離れてください。", "今後の情報に注意してください。",
-    "降灰予報です。", "洪水の情報です。", "ただちに川から離れてください。", "川の増水に注意してください。",
+    "洪水の情報です。", "ただちに川から離れてください。", "川の増水に注意してください。",
     "南海トラフ地震に関連する情報が発表されました。", "詳しい内容を確認してください。",
     "Jアラートです。", "直ちに避難。", "ただちに安全を確保してください。", "自治体からの情報です。",
     "先ほどの緊急地震速報は、取り消されました。", "先ほどの情報は、取り消されました。",
@@ -258,15 +258,6 @@ def _volcano(p, site):
                   _order("火山の情報です。", f"{volcano}、{names}。", action, danger))]
 
 
-def _ash(p, site):
-    prefs = [c // 100000 for c in p.get("local_governments_raw") or []]
-    if prefs and not site.covers(prefs):
-        return []
-    volcano = p.get("volcano_name", "")
-    return [Alert(f"ash|{volcano}|{p.get('report_time')}", CAUTION,
-                  f"降灰予報です。{volcano}の噴火により、灰が降るおそれがあります。")]
-
-
 def _flood(p, site):
     alerts = []
     for level, label, river in zip(p.get("flood_warning_levels_raw") or [],
@@ -338,7 +329,7 @@ def _lalert(p, site, position):
 
 
 _BY_CATEGORY = {1: _eew, 3: _intensity, 4: _nankai, 5: _tsunami, 8: _volcano,
-                9: _ash, 10: _weather, 11: _flood}
+                10: _weather, 11: _flood}
 _CLEAR_NAME = {1: ("eew|", "緊急地震速報"), 3: ("intensity|", "震度の情報"),
                5: ("tsunami|", "津波警報"), 8: ("volcano|", "火山の情報")}
 
