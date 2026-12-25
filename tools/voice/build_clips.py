@@ -41,7 +41,7 @@ FIXED = {
     'quake': '地震情報。',
     'quake-cancelled': '先ほどの地震情報は、取り消されました。',
     'eew-cancelled': '先ほどの緊急地震速報は、取り消されました。',
-    'tsunami-major': '大津波警報が発表されました。',
+    'tsunami-major': 'オオツナミ警報が発表されました。',
     'tsunami-warning': '津波警報が発表されました。',
     'tsunami-advisory': '津波注意報が発表されました。',
     'tsunami-other': '津波の情報が発表されました。',
@@ -113,6 +113,8 @@ def vocabulary():
     for text in set(library.values()):
         if text:
             spoken = text.replace('Jアラート', 'ジェイアラート').replace('DCX', 'ディーシーエックス').replace('下/中', '下、または中').replace('留まれ', 'とどまれ').replace('等', 'など')
+            if 'DCX' in text:
+                spoken = 'ディーシーエックスの、テストです。'
             clips['message:' + text] = (spoken, None)
     return clips
 
