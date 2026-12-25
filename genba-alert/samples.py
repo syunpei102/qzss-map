@@ -17,7 +17,10 @@ def _flood(level, name):
 
 SAMPLES = {
     "tsunami-major": ("大津波警報", 5, {
-        "notifications_on_disaster_prevention_raw": [121, 113, 141],
+        "notifications_on_disaster_prevention_raw": [121, 141],
+        "report_time": "2026-01-01T04:00:00", "tsunami_heights_raw": [5, 4, 3],
+        "expected_tsunami_arrival_times": [
+            "2026-01-01T04:30:00", "2026-01-01T04:40:00", "2026-01-01T05:00:00"],
         "tsunami_warning_code_raw": 4, "tsunami_forecast_regions": ["岩手県", "宮城県", "福島県"]}),
     "tsunami-clear": ("津波警報の解除", 5, {
         "notifications_on_disaster_prevention_raw": [104],

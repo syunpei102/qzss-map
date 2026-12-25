@@ -30,4 +30,5 @@ _PATTERN = re.compile("|".join(sorted(map(re.escape, READINGS), key=len, reverse
 
 
 def to_reading(text):
+    text = re.sub(r"(?<!\d)0時", "れいじ", text)
     return _PATTERN.sub(lambda m: READINGS[m[0]], text)

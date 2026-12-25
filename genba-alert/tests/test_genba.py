@@ -470,8 +470,47 @@ class Readings(unittest.TestCase):
     def test_words_are_replaced_only_for_voice(self):
         self.assertEqual(to_reading("大津波警報です。"), "おおつなみ警報です。")
         self.assertEqual(to_reading("津波警報です。鳥海山、日向灘"), "津波警報です。鳥海山、日向灘")
+        self.assertEqual(to_reading("0時5分、10時5分、20時"), "れいじ5分、10時5分、20時")
         self.assertEqual(to_reading("渡島大島、渡島地方"), "おしまおおしま、おしま地方")
         self.assertIn("大津波", main.test_alerts("tsunami-major")[0].text)
+
+
+class TsunamiDetails(unittest.TestCase):
+    def alert(self, heights, times, site=Site(), now=None, names=("岩手県", "宮城県"), minute=0):
+        return classify({"tsunami_warning_code_raw": 3, "tsunami_forecast_regions": list(names),
+                         "tsunami_heights_raw": heights, "expected_tsunami_arrival_times": times,
+                         "report_time": f"2026-12-25T14:{minute:02}:00"}, 5, site, now)[0]
+
+    def test_highest_and_earliest_in_japan_time(self):
+        text = self.alert([2, 3], ["2026-12-25T15:10:00", "2026-12-25T14:30:00"]).text
+        self.assertIn("避難してください。予想される高さは、最大3メートルです。"
+                      "最も早い到達予想は、23時30分ごろです。", text)
+        self.assertIn("0時10分ごろ", self.alert([2], ["2026-12-25T15:10:00"], names=["岩手県"]).text)
+        self.assertIn("は、0時ごろです", self.alert([2], ["2026-12-25T15:00:00"], names=["岩手県"]).text)
+
+    def test_only_this_site(self):
+        text = self.alert([5, 2], ["2026-12-25T14:10:00", "2026-12-25T15:30:00"],
+                          Site(frozenset({4}))).text
+        self.assertIn("最大1メートル", text)
+        self.assertIn("0時30分", text)
+
+    def test_unknown_values_are_not_read(self):
+        text = self.alert([14, 15], [None, None]).text
+        self.assertNotIn("高さ", text)
+        self.assertNotIn("到達", text)
+
+    def test_passed_time(self):
+        times = ["2026-12-25T14:10:00", None]
+        passed = self.alert([2, 2], times, now=datetime.datetime(2026, 12, 25, 14, 20)).text
+        self.assertIn("到達予想時刻を過ぎています", passed)
+        self.assertIn("23時10分", self.alert([2, 2], times, now=datetime.datetime(2026, 12, 25, 14, 5)).text)
+
+    def test_height_change_sounds_again(self):
+        h = AlertHistory()
+        self.assertTrue(h.accept(self.alert([2, 2], []), 0))
+        self.assertFalse(h.accept(self.alert([2, 2], []), 1))
+        self.assertTrue(h.accept(self.alert([3, 2], [], minute=5), 2))
+        self.assertFalse(h.accept(self.alert([2, 2], []), 3))
 
 
 class LibraryTests(unittest.TestCase):
@@ -548,6 +587,8 @@ class PreparedNames(unittest.TestCase):
                 for alert in classify(params, category, Site()):
                     for s in split_sentences(alert.text):
                         missing = [] if s in ready else set(split_clauses(s, echo)) - ready
+                        # 到達予想時刻だけは，前の文を流している間に合成する
+                        missing = [m for m in missing if not m.endswith("ごろです。")]
                         self.assertFalse(missing, alert.text)
 
 

@@ -82,12 +82,18 @@ TSUNAMI_MESSAGES = {
     141: "東日本大震災クラスの津波が来襲します。",
     113: "早いところでは、既に津波が到達していると推定されます。",
     **{n: "沖合で高い津波を観測したため、警報を切り替えました。" for n in range(142, 148)},
+    148: "沖合で高い津波を観測したため、予想される津波の高さを切り替えました。",
     111: "場所によっては、観測した津波の高さよりさらに大きな津波が到達しているおそれがあります。",
     112: "今後、津波の高さは更に高くなることも考えられます。",
     115: "沖合での観測値であり、沿岸では津波はさらに高くなります。",
     109: "津波と満潮が重なると、津波はより高くなりますので一層厳重な警戒が必要です。",
     121: _KEEP_AWAY, 122: _KEEP_AWAY,
 }
+TSUNAMI_HEIGHTS = {  # 電文の番号 -> 読み上げる文．不明(14)などは読まない
+    n: f"予想される高さは、{text}。" for n, text in {
+        1: "0.2メートル未満です", 2: "最大1メートルです", 3: "最大3メートルです",
+        4: "最大5メートルです", 5: "最大10メートルです", 6: "10メートルを超えます"}.items()}
+TSUNAMI_ARRIVED = "早い所では、津波の到達予想時刻を過ぎています。"
 TSUNAMI_MESSAGE_MAX = 3  # 読み上げが長くなりすぎないようにする
 TSUNAMI_CLEAR_MESSAGES = dict.fromkeys((103, 104, 105, 213, 214), "今後もしばらく海面変動が続くと思われます。")
 NANKAI_LABELS = {1: "調査中", 2: "調査中", 3: "調査中", 4: "巨大地震警戒", 5: "巨大地震注意", 6: "調査終了"}
@@ -241,7 +247,21 @@ def _messages(p, table, limit):
     return "".join(list(dict.fromkeys(text for code, text in table.items() if code in codes))[:limit])
 
 
-def _tsunami(p, site):
+def _tsunami_arrival(times, p, now):
+    """最も早い到達予想時刻(電文はUTC)を日本時間で読む文にする．"""
+    if not times or not p.get("report_time"):
+        return ""
+    first = min(datetime.datetime.fromisoformat(str(t)).replace(tzinfo=None) for t in times)
+    issued = datetime.datetime.fromisoformat(str(p["report_time"])).replace(tzinfo=None)
+    age = age_minutes(p, now) or 0
+    if (first - issued).total_seconds() / 60 <= age:
+        return TSUNAMI_ARRIVED
+    local = first + datetime.timedelta(hours=9)
+    minute = f"{local.minute}分" if local.minute else ""
+    return f"最も早い到達予想は、{local.hour}時{minute}ごろです。"
+
+
+def _tsunami(p, site, now=None):
     if not site.tsunami:
         return []
     names = [n for n in p.get("tsunami_forecast_regions") or [] if site.covers(_name_prefs(n))]
@@ -253,9 +273,18 @@ def _tsunami(p, site):
                       + _messages(p, TSUNAMI_CLEAR_MESSAGES, 1), clear=True,
                       regions=tuple(names))]
     label = "大津波警報" if code in (4, 5) else "津波警報" if code == 3 else "津波に関する警報"
+    # 現場の対象地域のうち，最大の高さと最も早い時刻だけを読む
+    mine = [i for i, n in enumerate(p["tsunami_forecast_regions"]) if n in names]
+    heights = p.get("tsunami_heights_raw") or []
+    height = max((heights[i] for i in mine if i < len(heights) and heights[i] in TSUNAMI_HEIGHTS),
+                 default=None)
+    times = p.get("expected_tsunami_arrival_times") or []
+    arrival = _tsunami_arrival([times[i] for i in mine if i < len(times) and times[i]], p, now)
     return [Alert("tsunami|", DANGER, f"{label}です。対象は、{_join(names)}です。"
                   "ただちに作業を中止し、高い所へ避難してください。"
-                  + _messages(p, TSUNAMI_MESSAGES, TSUNAMI_MESSAGE_MAX), regions=tuple(names), state=label)]
+                  + TSUNAMI_HEIGHTS.get(height, "") + arrival
+                  + _messages(p, TSUNAMI_MESSAGES, TSUNAMI_MESSAGE_MAX),
+                  regions=tuple(names), state=f"{label}|{height}")]
 
 
 def _weather(p, site):
@@ -390,7 +419,7 @@ def classify(p, category, site, now=None, position=None):
             age = age_minutes(p, now)
             if age is not None and age > QUAKE_MAX_AGE_MIN:
                 return []
-        alerts = _BY_CATEGORY[category](p, site)
+        alerts = _tsunami(p, site, now) if category == 5 else _BY_CATEGORY[category](p, site)
         if p.get("information_type_no") == 2 and alerts:  # 取消
             if category in _CLEAR_NAME:
                 prefix, name = _CLEAR_NAME[category]
