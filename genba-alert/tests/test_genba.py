@@ -18,6 +18,9 @@ from alert_rules import (CAUTION, DANGER, FIXED_SENTENCES, PREF_CODE, TSUNAMI_AR
 from azarashi.qzss_dcr_lib import definition
 from outputs import Announcer, Relay, Speaker, split_phrases, split_sentences
 
+# 気象のサンプル電文の「訓練」を「通常」に変え，CRCを計算し直したもの
+LIVE_WEATHER = "$QZQSM,58,C6ADD19CB18001113880115F901186A011ADB011D4C011FBD00000135DD441C*0B"
+
 
 def site(*names, **kw):
     return Site(frozenset(PREF_CODE[n] for n in names), **kw)
@@ -249,6 +252,38 @@ class Sounds(unittest.TestCase):
         self.assertEqual(len(x), len(y))
         self.assertLessEqual(np.abs(y).max(), 1)
         self.assertFalse(np.any(sounds.enhance_speech(np.zeros(100))))
+
+
+class SharedReceiver(unittest.TestCase):
+    def test_reads_decoder_log_without_opening_receiver(self):
+        got = []
+        announcer = type("A", (), {"say": lambda *_: None, "submit": lambda _, a: got.append(a)})()
+        app = main.App({}, announcer)
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, "journalctl")
+            line = main.TESTS["jalert"].replace("*71", "*00")
+            with open(fake, "w") as f:
+                f.write("#!/bin/sh\nprintf '%s\\n' '初期化中' '" + line + "' '" + main.TESTS["weather"] + "' '"
+                        + LIVE_WEATHER + "' '" + LIVE_WEATHER + "'\n")
+            os.chmod(fake, 0o755)
+            path, sleep = os.environ["PATH"], main.time.sleep
+
+            def stop(_):
+                raise KeyboardInterrupt
+            os.environ["PATH"] = d + ":" + path
+            main.time.sleep = stop
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    main.follow_decoder_forever(app, "x")
+            finally:
+                os.environ["PATH"], main.time.sleep = path, sleep
+        self.assertTrue(app.use_system_clock and app.ever_received)
+        self.assertEqual([a.key for a in got], ["weather|2|"])  # 訓練・破損・再放送は鳴らさない
+
+    def test_relay_failure_does_not_stop_the_program(self):
+        relay = Relay("回転灯", 26, True)  # この環境にはGPIOがない
+        relay.set(True)
+        relay.set(False)
 
 
 class FixedSentences(unittest.TestCase):

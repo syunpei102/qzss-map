@@ -42,8 +42,11 @@ class Relay:
         self._device = None
         self._on = False
         if gpio >= 0 and not dry_run:
-            from gpiozero import OutputDevice  # Raspberry Pi OSに標準で入っている
-            self._device = OutputDevice(gpio, active_high=not active_low, initial_value=False)
+            try:
+                from gpiozero import OutputDevice  # Raspberry Pi OSに標準で入っている
+                self._device = OutputDevice(gpio, active_high=not active_low, initial_value=False)
+            except Exception as e:  # 回転灯が使えなくても，音声は動かす
+                print(f"❌ {name}(GPIO{gpio})を使えません．ほかの処理は続けます: {e!r}")
 
     def set(self, on):
         if on == self._on:

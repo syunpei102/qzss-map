@@ -11,6 +11,7 @@ read_legacy_dual.py をそのままコピーして使う(このファイルで�
 """
 import argparse
 import datetime
+import getpass
 import glob
 import os
 import signal
@@ -62,6 +63,7 @@ class App:
         self.clock = clock
         self.history = AlertHistory()
         self._time = None       # (衛星の時刻, その時の単調時計)
+        self.use_system_clock = False  # 地図用の受信機と共用するときだけ True
         self.position = None
         self.last_signal = clock()
         self.lost = False
@@ -69,6 +71,8 @@ class App:
 
     def now(self):
         """衛星から得た現在時刻(UTC)．まだ得ていなければ None．"""
+        if self.use_system_clock:
+            return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         if self._time is None:
             return None
         base, at = self._time
@@ -94,12 +98,18 @@ class App:
         params, category = receiver.decode_full(sentence)
         if category is None:
             return
+        name = params.get("disaster_category") or params.get("dcx_message_type")
+        first = not receiver.is_recent_duplicate(params, sentence, self.clock())
         if is_training(params) and not self.training:
+            if first:
+                print(f"📥 {name}: 訓練・試験のため鳴らしません")
             return
-        for alert in classify(params, category, self.site, self.now(), self.position):
+        alerts = classify(params, category, self.site, self.now(), self.position)
+        if first and not alerts:
+            print(f"📥 {name}: 対象外の地域・種類・時刻のため鳴らしません")
+        for alert in alerts:
             if self.history.accept(alert, self.clock()):
-                print(f"🛰️ {params.get('disaster_category') or params.get('dcx_message_type')}: "
-                      f"{sentence}")
+                print(f"🛰️ {name}: {sentence}")
                 self.announcer.submit(alert)
 
     def _on_signal(self):
@@ -178,6 +188,45 @@ def receive_forever(app, port_setting, baud_setting):
         time.sleep(RECONNECT_WAIT_SEC)
 
 
+def decoder_unit():
+    """同じラズパイで地図用の受信プログラムを使っていれば，そのユニット名を返す．"""
+    unit = f"qzss-decoder@{getpass.getuser()}.service"
+    for check in ("is-active", "is-enabled"):
+        try:
+            if subprocess.run(["systemctl", check, "--quiet", unit], timeout=10).returncode == 0:
+                return unit
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return None
+
+
+def follow_decoder_forever(app, unit):
+    """地図用の受信プログラムのログから電文を読む．
+
+    受信機は1つのプログラムしか使えないため，受信機は開かず，地図の受信に影響を与えない．"""
+    app.use_system_clock = True
+    print(f"🔗 地図用の受信プログラム({unit})の電文を読みます．受信機は開きません．")
+    while True:
+        process = subprocess.Popen(
+            ["journalctl", "-u", unit, "-f", "-n", "0", "-o", "cat", "--no-pager"],
+            stdout=subprocess.PIPE, text=True, errors="replace")
+        try:
+            for line in process.stdout:
+                line = line.strip()
+                if line.startswith("$QZQSM,") and receiver.is_valid_nmea_sentence(line):
+                    try:
+                        app._on_signal()
+                        app.on_sentence(line)
+                    except Exception as e:  # 1件の異常で受信を止めない
+                        print(f"❌ 電文を処理できませんでした: {e!r}")
+        finally:
+            process.terminate()
+            process.stdout.close()
+            process.wait()
+        print("⚠️ 電文の読み取りが切れました．やり直します．")
+        time.sleep(RECONNECT_WAIT_SEC)
+
+
 def load_config(path):
     with open(path, "rb") as f:
         return tomllib.load(f)
@@ -246,6 +295,9 @@ def main():
                 time.sleep(5)
         threading.Thread(target=watch, daemon=True).start()
         settings = config.get("receiver", {})
+        unit = decoder_unit() if settings.get("port", "auto") == "auto" else None
+        if unit:
+            follow_decoder_forever(app, unit)
         receive_forever(app, settings.get("port", "auto"), settings.get("baudrate", "auto"))
     except KeyboardInterrupt:
         pass

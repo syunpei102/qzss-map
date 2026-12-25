@@ -23,7 +23,8 @@ echo = true
 training = false
 
 [receiver]
-# "auto" ならUSBの受信機と通信速度を自動で探す
+# "auto" ならUSBの受信機と通信速度を自動で探す．
+# 地図用の受信プログラム(qzss-decoder)があるラズパイでは，受信機を開かず，その電文を読む．
 port = "auto"
 baudrate = "auto"
 # この秒数，衛星の電波が届かなければ音声で知らせる
