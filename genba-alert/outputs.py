@@ -16,6 +16,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 import sounds
 from alert_rules import DANGER
+from readings import to_reading
 
 VOICE = "/usr/share/hts-voice/nitech-jp-atr503-m001/nitech_jp_atr503_m001.htsvoice"
 DICTIONARY = "/var/lib/mecab/dic/open-jtalk/naist-jdic"
@@ -101,6 +102,7 @@ class Speaker:
         path = os.path.join(self._dir.name, f"{next(self._serial)}.wav")
         if self.echo:
             text = split_phrases(text)
+        text = to_reading(text)
         subprocess.run(["open_jtalk", *self._voice_options(), "-ow", path],
                        input=text.encode("utf-8"), check=True, timeout=30,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -112,7 +114,7 @@ class Speaker:
 
     def _cache_path(self, sentence):
         """保存先．声や加工の設定を変えたら別の名前になり，自動で作り直される．"""
-        digest = hashlib.sha256(self._voice_version + f"|{self.echo}|{sentence}".encode())
+        digest = hashlib.sha256(self._voice_version + f"|{self.echo}|{to_reading(sentence)}".encode())
         return os.path.join(self.cache_dir, digest.hexdigest()[:20] + ".wav")
 
     def prepare(self, sentences, names=(), make_names=True):

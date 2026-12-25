@@ -2,9 +2,12 @@
 
 文面は alert_rules.py と同じ形で並べる(tests の PreparedNames が食い違いを見つける)．
 """
+import re
+
 from azarashi.qzss_dcr_lib import definition as d
 
-from alert_rules import INTENSITY_CODES, PREFECTURES
+from alert_rules import (HAZARD_JA, INTENSITY_CODES, NANKAI_LABELS, PREFECTURES,
+                         TSUNAMI_CLEAR_MESSAGES, TSUNAMI_MESSAGES)
 
 
 def _names(table):
@@ -15,9 +18,15 @@ def name_sentences():
     """急ぐ順に並べる．"""
     weather = "、".join(_names(d.qzss_dcr_jma_weather_forecast_region))
     tsunami = _names(d.qzss_dcr_jma_tsunami_forecast_region)
+    messages = [*TSUNAMI_MESSAGES.values(), *TSUNAMI_CLEAR_MESSAGES.values()]
+    library = d.qzss_dcx_camf_a11_japanese_library_ja  # Jアラートなどの定型文
+    messages += [m.replace("\n", "") for code, m in library.items() if m and code not in (126, 136)]
     return (
         [f"震源は、{n}です。" for n in _names(d.qzss_dcr_jma_epicenter_and_hypocenter)]
         + [f"震度{n}を観測しました。" for n in INTENSITY_CODES]
+        + re.findall(r"[^。]+。", "".join(messages))
+        + [s for h in dict.fromkeys(HAZARD_JA.values()) for s in (f"{h}に関する情報が出ています。", f"{h}。")]
+        + [f"南海トラフ地震臨時情報、{n}が、発表されました。" for n in NANKAI_LABELS.values()]
         + ["、".join(PREFECTURES) + "、"]
         + [f"{n}で、" for n in PREFECTURES]
         + [f"対象は、{n}、" for n in tsunami] + [f"{n}です。" for n in tsunami]

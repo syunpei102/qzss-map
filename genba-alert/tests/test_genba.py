@@ -13,10 +13,11 @@ import numpy as np
 import main
 import read_legacy_dual as receiver
 import sounds
-from alert_rules import (CAUTION, DANGER, FIXED_SENTENCES, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
+from alert_rules import (CAUTION, DANGER, FIXED_SENTENCES, HAZARD_JA, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
                          _eew_prefs, _name_prefs, age_minutes, classify, parse_rmc)
 from azarashi.qzss_dcr_lib import definition
 from outputs import Announcer, Relay, Speaker, split_clauses, split_phrases, split_sentences
+from readings import to_reading
 from voice_names import name_sentences
 
 # 気象のサンプル電文の「訓練」を「通常」に変え，CRCを計算し直したもの
@@ -465,6 +466,32 @@ class Updates(unittest.TestCase):
             self.assertEqual(read, expected)
 
 
+class Readings(unittest.TestCase):
+    def test_words_are_replaced_only_for_voice(self):
+        self.assertEqual(to_reading("大津波警報です。"), "おおつなみ警報です。")
+        self.assertEqual(to_reading("津波警報です。鳥海山、日向灘"), "津波警報です。鳥海山、日向灘")
+        self.assertEqual(to_reading("渡島大島、渡島地方"), "おしまおおしま、おしま地方")
+        self.assertIn("大津波", main.test_alerts("tsunami-major")[0].text)
+
+
+class Messages(unittest.TestCase):
+    def text(self, code, *numbers):
+        return classify({"tsunami_warning_code_raw": code, "tsunami_forecast_regions": ["岩手県"],
+                         "notifications_on_disaster_prevention_raw": list(numbers)}, 5, Site())[0].text
+
+    def test_useful_messages_are_read_after_the_action(self):
+        text = self.text(4, 121, 123, 124, 141)
+        self.assertTrue(text.endswith("高い所へ避難してください。東日本大震災クラスの津波が来襲します。"
+                                      "津波は繰り返し襲ってきます。警報が解除されるまで安全な場所から離れないでください。"))
+
+    def test_reassuring_messages_for_other_areas_are_not_read(self):
+        self.assertTrue(self.text(3, 102, 123, 124, 212, 215).endswith("高い所へ避難してください。"))
+        self.assertTrue(self.text(2, 104).endswith("今後もしばらく海面変動が続くと思われます。"))
+
+    def test_number_of_messages_is_limited(self):
+        self.assertNotIn("満潮", self.text(4, 109, 111, 112, 113, 141))
+
+
 class NotForConstructionSites(unittest.TestCase):
     def test_marine_typhoon_and_ash_never_make_voice(self):
         got = []
@@ -478,8 +505,7 @@ class NotForConstructionSites(unittest.TestCase):
             main.receiver.decode_full = lambda _: (dict(params), number)
             app.on_sentence("x")
         self.assertEqual(got, [])
-        self.assertFalse([n for n in (*name_sentences(), *FIXED_SENTENCES)
-                          if "海上" in n or "台風" in n or "降灰" in n])
+        self.assertFalse([n for n in (*name_sentences(), *FIXED_SENTENCES) if "海上" in n])
 
 
 class PreparedNames(unittest.TestCase):
@@ -502,6 +528,12 @@ class PreparedNames(unittest.TestCase):
         cases += [({"volcano_name": v, "volcanic_warning_code_raw": 13, "volcanic_warning_code":
                     d.qzss_dcr_jma_volcanic_warning_code[13]}, 8)
                   for v in d.qzss_dcr_jma_volcano_name.values()]
+        cases += [({"a4_hazard_type": h, "a5_severity": "Severe", "ex1_target_area_ja": "東京都",
+                    "ex1_target_area_code_raw": 13000, "a11_japanese_library_ja": m}, "lalert")
+                  for h, m in zip(HAZARD_JA, d.qzss_dcx_camf_a11_japanese_library_ja.values())
+                  if "テストです" not in m]
+        cases += [({"information_serial_code_raw": n}, 4) for n in range(7)]
+        cases += [(main.SAMPLES[n][2], main.SAMPLES[n][1]) for n in main.SAMPLES if n != "flood"]
         for echo in (True, False):
             ready = set(FIXED_SENTENCES) | {c for n in name_sentences() for c in split_clauses(n, echo)}
             for params, category in cases:

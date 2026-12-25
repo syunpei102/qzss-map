@@ -74,6 +74,23 @@ FIXED_SENTENCES = (
     "衛星を受信できていません。", "アンテナと、受信機の接続を確認してください。",
 )
 
+# 電文に入っている気象庁のメッセージ(番号)のうち，避難の判断に役立つもの．急ぐ順．
+# 「被害の心配はありません」のような，ほかの地域向けの文が一緒に届くため，選んで読む．
+_KEEP_AWAY = "津波は繰り返し襲ってきます。警報が解除されるまで安全な場所から離れないでください。"
+TSUNAMI_MESSAGES = {
+    141: "東日本大震災クラスの津波が来襲します。",
+    113: "早いところでは、既に津波が到達していると推定されます。",
+    **{n: "沖合で高い津波を観測したため、警報を切り替えました。" for n in range(142, 148)},
+    111: "場所によっては、観測した津波の高さよりさらに大きな津波が到達しているおそれがあります。",
+    112: "今後、津波の高さは更に高くなることも考えられます。",
+    115: "沖合での観測値であり、沿岸では津波はさらに高くなります。",
+    109: "津波と満潮が重なると、津波はより高くなりますので一層厳重な警戒が必要です。",
+    121: _KEEP_AWAY, 122: _KEEP_AWAY,
+}
+TSUNAMI_MESSAGE_MAX = 3  # 読み上げが長くなりすぎないようにする
+TSUNAMI_CLEAR_MESSAGES = dict.fromkeys((103, 104, 105, 213, 214), "今後もしばらく海面変動が続くと思われます。")
+NANKAI_LABELS = {1: "調査中", 2: "調査中", 3: "調査中", 4: "巨大地震警戒", 5: "巨大地震注意", 6: "調査終了"}
+
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hazard_names.json"),
           encoding="utf-8") as _f:
     HAZARD_JA = json.load(_f)
@@ -213,6 +230,11 @@ def _intensity(p, site):
                   regions=names)]
 
 
+def _messages(p, table, limit):
+    codes = p.get("notifications_on_disaster_prevention_raw") or []
+    return "".join(list(dict.fromkeys(text for code, text in table.items() if code in codes))[:limit])
+
+
 def _tsunami(p, site):
     if not site.tsunami:
         return []
@@ -221,11 +243,13 @@ def _tsunami(p, site):
         return []
     code = p.get("tsunami_warning_code_raw")
     if code in (1, 2):
-        return [Alert("tsunami|", DANGER, f"津波警報は、解除されました。対象は、{_join(names)}です。", clear=True,
+        return [Alert("tsunami|", DANGER, f"津波警報は、解除されました。対象は、{_join(names)}です。"
+                      + _messages(p, TSUNAMI_CLEAR_MESSAGES, 1), clear=True,
                       regions=tuple(names))]
     label = "大津波警報" if code in (4, 5) else "津波警報" if code == 3 else "津波に関する警報"
     return [Alert("tsunami|", DANGER, f"{label}です。対象は、{_join(names)}です。"
-                  "ただちに作業を中止し、高い所へ避難してください。", regions=tuple(names), state=label)]
+                  "ただちに作業を中止し、高い所へ避難してください。"
+                  + _messages(p, TSUNAMI_MESSAGES, TSUNAMI_MESSAGE_MAX), regions=tuple(names), state=label)]
 
 
 def _weather(p, site):
@@ -287,8 +311,10 @@ def _flood(p, site):
 
 def _nankai(p, site):
     # 本文は複数の電文に分かれて届く．発表があったことだけを1回知らせる．
+    label = NANKAI_LABELS.get(p.get("information_serial_code_raw"))
+    title = f"南海トラフ地震臨時情報、{label}が、" if label else "南海トラフ地震に関連する情報が"
     return [Alert(f"nankai|{p.get('report_time')}", CAUTION,
-                  "南海トラフ地震に関連する情報が発表されました。詳しい内容を確認してください。")]
+                  f"{title}発表されました。詳しい内容を確認してください。")]
 
 
 def _jalert(p, site):

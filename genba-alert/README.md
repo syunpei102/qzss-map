@@ -143,6 +143,13 @@ sudo systemctl start genba-alert
 - Jアラートの本文，自治体からの情報，河川名は種類が多いため，その場で合成する．
 - 形式はWAV．MP3は再生のたびに変換が必要で，再生ソフトも増えるため使わない．
 
+### 読み方と電文のメッセージ
+
+- 読み間違える言葉の正しい読みは `readings.py` に書く(例: 大津波→おおつなみ)．自治体名と河川名は未確認．
+- 津波の電文に入っている気象庁のメッセージのうち，避難の判断に役立つものを最後に読む(最大3つ)．
+  選んだ文は `alert_rules.py` の `TSUNAMI_MESSAGES`．「被害の心配はありません」など，ほかの地域向けの文は読まない．
+- Jアラートと自治体からの情報は，電文の定型文をそのまま読む．
+
 ### 山間部などの反響への対策
 
 斜面からの山びこは，0.数秒から数秒遅れて次の音に重なる．`echo = true`(初期値)では，
@@ -182,6 +189,7 @@ sudo systemctl start genba-alert
 | `read_legacy_dual.py` | 受信と解読．[qzss-pi-package](https://github.com/syunpei102/qzss-pi-package) `803a8a8` の無変更コピー |
 | `alert_rules.py` | 現場で鳴らすか，何と読むかの判定 |
 | `outputs.py` | 回転灯と音声の操作 |
+| `readings.py` | 読み間違える言葉の正しい読み |
 | `samples.py` | テストで流す通報の見本 |
 | `voice_names.py` | 先に音声を作っておく地名などの一覧 |
 | `sounds.py` | サイレンとチャイムの作成，読み上げの強調 |

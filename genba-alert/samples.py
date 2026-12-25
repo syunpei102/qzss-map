@@ -17,8 +17,10 @@ def _flood(level, name):
 
 SAMPLES = {
     "tsunami-major": ("大津波警報", 5, {
+        "notifications_on_disaster_prevention_raw": [121, 113, 141],
         "tsunami_warning_code_raw": 4, "tsunami_forecast_regions": ["岩手県", "宮城県", "福島県"]}),
     "tsunami-clear": ("津波警報の解除", 5, {
+        "notifications_on_disaster_prevention_raw": [104],
         "tsunami_warning_code_raw": 2, "tsunami_forecast_regions": ["岩手県", "宮城県", "福島県"]}),
     "intensity4": ("震度4(チャイム)", 3, {
         "seismic_intensities_raw": [2], "prefectures_raw": [13], "prefectures": ["東京都"]}),
@@ -30,7 +32,7 @@ SAMPLES = {
     "volcano": ("火山の噴火", 8, {
         "volcano_name": "浅間山", "volcanic_warning_code_raw": 52, "volcanic_warning_code": "噴火"}),
     "flood": ("川の氾濫", *_flood(4, "氾濫発生情報")),
-    "nankai": ("南海トラフ地震の情報(チャイム)", 4, {}),
+    "nankai": ("南海トラフ地震の情報(チャイム)", 4, {"information_serial_code_raw": 4}),
     "missile": ("ミサイル発射", "jalert", {
         "a4_hazard_type": "Missile attack", "a11_japanese_library_ja":
         "ミサイル発射。ミサイル発射。ミサイルが発射されたものとみられます。"
