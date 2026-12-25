@@ -126,7 +126,7 @@ class App:
         if not self.ever_received:
             self.ever_received = True
             self.lost = False
-            self.announcer.say("衛星を受信しました。災害情報の見守りを始めます。")
+            print("✅ 衛星を受信しました．災害情報の見守りを始めます")
         elif self.lost:
             self.lost = False
             print("✅ 衛星の受信が回復しました")

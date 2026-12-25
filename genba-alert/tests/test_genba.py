@@ -470,11 +470,11 @@ class SignalWatch(unittest.TestCase):
             app._on_signal()
             self.assertFalse(app.lost)
         lose_and_recover({})
-        self.assertEqual(len(said), 1)  # 初期設定では，受信開始だけを放送する
+        self.assertEqual(said, [])  # 初期設定では，何も放送しない
         lose_and_recover({"receiver": {"announce_lost": True}})
-        self.assertEqual(len(said), 3)
-        self.assertIn("受信できていません", said[1])
-        self.assertIn("回復", said[2])
+        self.assertEqual(len(said), 2)
+        self.assertIn("受信できていません", said[0])
+        self.assertIn("回復", said[1])
 
 
 if __name__ == "__main__":
