@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import tomllib
+from dataclasses import replace
 
 import serial
 
@@ -233,6 +234,16 @@ def follow_decoder_forever(app, unit):
         time.sleep(RECONNECT_WAIT_SEC)
 
 
+def test_alerts(name, real_voice=False):
+    """real_voice: 本番と同じ文面にする(「これは訓練です。」を付けない)．"""
+    params, category = receiver.decode_full(TESTS[name])
+    params["is_test_data"] = True
+    alerts = classify(params, category, Site())
+    if real_voice:
+        alerts = [replace(a, text=a.text.replace("これは訓練です。", "")) for a in alerts]
+    return alerts
+
+
 def load_config(path):
     with open(path, "rb") as f:
         return tomllib.load(f)
@@ -242,9 +253,13 @@ def main():
     parser = argparse.ArgumentParser(description="圏外の現場向け 災危通報アラーム")
     parser.add_argument("--config", default=os.path.join(HERE, "config.toml"))
     parser.add_argument("--test", choices=sorted(TESTS), help="訓練として1回鳴らして終了する")
+    parser.add_argument("--real-voice", action="store_true",
+                        help="--test で「これは訓練です」を付けず，本番と同じ音声を流す(周りの人に必ず伝えてから使う)")
     parser.add_argument("--dry-run", action="store_true", help="回転灯と音を出さず，文字で表示する")
     parser.add_argument("--prepare", action="store_true", help="決まった文の音声を作って終了する")
     args = parser.parse_args()
+    if args.real_voice and not args.test:
+        parser.error("--real-voice は --test と一緒に使います")
 
     try:
         config = load_config(args.config)
@@ -291,9 +306,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     try:
         if args.test:
-            params, category = receiver.decode_full(TESTS[args.test])
-            params["is_test_data"] = True
-            for alert in classify(params, category, Site()):
+            for alert in test_alerts(args.test, args.real_voice):
                 announcer.submit(alert)
             announcer.wait_idle()
             return

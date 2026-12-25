@@ -391,6 +391,15 @@ class VoiceCache(unittest.TestCase):
         self.assertLess(times[1], 0.2)
 
 
+class TestVoice(unittest.TestCase):
+    def test_real_voice_only_when_asked(self):
+        for name in main.TESTS:
+            for training, real in zip(main.test_alerts(name), main.test_alerts(name, True)):
+                self.assertTrue(training.text.startswith("これは訓練です。"))
+                self.assertNotIn("訓練", real.text)
+                self.assertEqual(training.text, f"これは訓練です。{real.text}これは訓練です。")
+
+
 class NotForConstructionSites(unittest.TestCase):
     def test_marine_typhoon_and_ash_never_make_voice(self):
         got = []

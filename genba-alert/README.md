@@ -97,6 +97,7 @@ sudo systemctl start genba-alert
 ```
 
 `eew` のほかに `intensity`，`tsunami`，`weather`，`jalert` がある．
+`--real-voice` を付けると，「これは訓練です」を付けず本番と同じ音声を流す．本物と間違われるため，周りの人に必ず伝えてから使う．
 `--dry-run` を付けると，機器を動かさず文字だけで確認できる．ログは `journalctl -u genba-alert -f` で見る．
 
 ## 鳴り方
