@@ -8,6 +8,9 @@ for program in Xvfb xdotool google-chrome ffmpeg; do
 done
 install -d -m 755 /opt/qzss-stream
 install -m 755 "$source_dir/run.sh" /opt/qzss-stream/run.sh
+# 音声アナウンスの入力．pulseaudioが無い場合，run.shは無音で配信する．
+install -m 644 "$source_dir/pulse.pa" /opt/qzss-stream/pulse.pa
+command -v pulseaudio >/dev/null || echo 'Voice audio needs: apt-get install --no-install-recommends pulseaudio pulseaudio-utils'
 install -m 755 "$source_dir/event_clips.py" /opt/qzss-stream/event_clips.py
 install -m 755 "$source_dir/browser_guard.py" /opt/qzss-stream/browser_guard.py
 install -m 755 "$source_dir/version_watch.py" /opt/qzss-stream/version_watch.py

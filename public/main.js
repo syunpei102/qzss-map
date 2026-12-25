@@ -2517,7 +2517,11 @@ function getDefaultView() {
 let activeEvents = new Map();
 let nextEventId = 1;
 let reconcilingDisplay = false;
-const displayStore = new DisplayEvents.EventStore({onChange: reconcileDisplayEvents});
+let voiceAnnouncer = null;
+const displayStore = new DisplayEvents.EventStore({onChange: change => {
+  reconcileDisplayEvents(change);
+  voiceAnnouncer?.changed(change);
+}});
 function receiveDisplayEvent(report) {
   const build = part => applyTrainingLabel(part.type === 'QzssDcxJAlert'
     ? buildEventFromJAlert(part) : buildEventFromReport(part), part);
@@ -5720,6 +5724,7 @@ function connectWebSocket() {
     wsConnectedAt = Date.now();
     updateConnectionStatus('online');
     clearAllActiveEvents();
+    if (voiceAnnouncer?.enabled) voiceAnnouncer.hold();
     // 初回・再接続とも再送が落ち着いてから表示先を再判定する．再接続で
     // 古い地域表示だけが残り，巡回タイマーの次回実行まで戻らないのを防ぐ．
     setTimeout(() => {
@@ -5787,6 +5792,7 @@ function connectWebSocket() {
     if (report.type === 'LocalReportsReset') {
       await mapReady;
       clearAllActiveEvents();
+      voiceAnnouncer?.reset();
       lastCameraFit = null;
       schedulePatrolNext(0);
       return;
@@ -5914,6 +5920,7 @@ if (IS_TEST_SANDBOX && window.QzssSandbox) {
     isInitialLoad = false;
     if (command.reset) {
       clearAllActiveEvents();
+      voiceAnnouncer?.reset();
       lastCameraFit = null;
       const view = getDefaultView();
       map.jumpTo({ center: view.center, zoom: view.zoom });
@@ -6061,6 +6068,39 @@ async function unsubscribePush(subscription) {
     console.error('プッシュ通知の解除に失敗しました:', err);
   }
 }
+
+// ==================================================
+// 音声アナウンス(公開サイトとYouTube配信の画面だけ．キオスクでは読み込まない)
+// 最初からONで，切り替えボタンは置かない．ブラウザは利用者が操作するまで音を
+// 出せないため，公開サイトでは画面のどこかを最初に押した時点から鳴る．
+// 配信用のChromeは?voice=1で開き，自動再生を許可して起動する．
+// ==================================================
+const IS_VOICE_STREAM = new URLSearchParams(location.search).get('voice') === '1';
+
+async function initVoiceAnnouncer() {
+  if (isKioskDisplay()) return;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = './voice-announcer.js'; script.onload = resolve; script.onerror = reject;
+    document.head.append(script);
+  });
+  const player = new VoiceAnnouncer.ClipPlayer({ suspendWhenIdle: IS_VOICE_STREAM });
+  const announcer = new VoiceAnnouncer.Announcer({ getEvents: () => displayStore.events.values(), player, eewDisplay: EewDisplay });
+  voiceAnnouncer = announcer;
+  await player.open();
+  if (IS_VOICE_STREAM) {
+    // 配信の画面には，音声の利用条件であるクレジットを表示する．
+    const credit = document.getElementById('voice_credit');
+    credit.textContent = `音声：${player.credit}`;
+    credit.hidden = false;
+  }
+  player.context.onstatechange = () => { if (player.ready()) announcer.schedule(0); };
+  // iOSでは他のアプリの音などで止まることがあるため，操作のたびに再開を試みる．
+  for (const type of ['pointerup', 'touchend', 'keydown']) document.addEventListener(type, () => player.unlock(), { passive: true });
+  announcer.enable();
+  announcer.hold();
+}
+initVoiceAnnouncer().catch(err => console.error('音声アナウンスの準備に失敗しました．', err));
 
 // ==================================================
 // キオスク表示向け: マウスカーソルを一定時間動かさなかったら隠す

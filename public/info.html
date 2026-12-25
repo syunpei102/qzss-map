@@ -322,8 +322,12 @@
 <section class="band" id="updates" aria-labelledby="updates-title">
   <div class="wrap">
     <span class="eyebrow">アップデート履歴</span>
-    <h2 id="updates-title">現在のバージョン 1.32.1</h2>
+    <h2 id="updates-title">現在のバージョン 1.33.0</h2>
     <p class="sub">変更内容を新しい順に掲載しています．旧バージョンの日付はコードの更新日です．</p>
+    <article class="release-entry">
+      <h3>v1.33.0 <time datetime="2026-12-25">2026年12月25日（金）</time></h3>
+      <ul><li>音声アナウンスを追加しました．緊急地震速報，震源・震度，津波，Jアラートを声でお知らせします．ブラウザの制限により，開いた後に画面のどこかを一度押すと音が出るようになります．</li><li>震源や震度などが更新されたときは，「情報が更新されました」に続けて，変わった項目だけを読み上げます．訓練とテストは，そのことを先にお伝えします．</li><li>音声の合成にはVOICEVOX Nemoを使用しています．YouTubeのライブ配信でも同じ音声をお届けします．</li></ul>
+    </article>
     <article class="release-entry">
       <h3>v1.32.1 <time datetime="2026-12-24">2026年12月24日（木）</time></h3>
       <ul><li>情報パネルの衛星名の前に付いていたアイコンを外し，文字だけの表示にしました．</li></ul>
@@ -677,6 +681,7 @@
       表示される情報には遅延・欠落・誤りが含まれる場合があります。避難など身の安全に関わる判断は、必ず気象庁・自治体などの公式発表をご確認ください。
     </p>
     <p class="stack">QZSS L1S DCR/DCX · azarashi · Node.js / WebSocket · MapLibre GL · Cloud Run · Raspberry Pi</p>
+    <p class="stack">音声：VOICEVOX Nemo</p>
   </div>
 </footer>
 

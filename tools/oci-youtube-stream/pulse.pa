@@ -1,0 +1,4 @@
+# 配信用Chromeの音をFFmpegへ渡すための仮想の音声出力．実際のスピーカーは使わない．
+load-module module-null-sink sink_name=qzss_voice rate=44100 channels=2
+load-module module-native-protocol-unix socket=/home/ubuntu/qzss-stream/pulse/native auth-anonymous=1
+set-default-sink qzss_voice

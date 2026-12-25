@@ -172,7 +172,8 @@ def main():
                 '--disable-background-timer-throttling','--disable-renderer-backgrounding',
                 '--disable-backgrounding-occluded-windows','--remote-debugging-address=127.0.0.1',
                 '--remote-debugging-port='+str(PORT),'--window-size=1280,720','--kiosk',
-                'https://oracle-review.eq.shum10.com/?renderer=native'],start_new_session=True)
+                '--autoplay-policy=no-user-gesture-required',
+                'https://oracle-review.eq.shum10.com/?renderer=native&voice=1'],start_new_session=True)
             started = time.monotonic()
             failures = 0
             while not stopping and process.poll() is None:
