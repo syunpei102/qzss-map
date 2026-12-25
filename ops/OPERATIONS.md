@@ -183,7 +183,7 @@ eq.shum10.comはA168.138.208.223へ変更．Caddyの旧設定例はoracle-Caddyf
 
 2026年11月30日（月）より，国内モバイル回線の誤遮断を避けるため，公開地図 `eq.shum10.com` の閲覧に国制限を適用しない．同じホストの管理・ローカル同期・監視用パスと，紹介・監視・検証・再生の各ホストには引き続き適用する．機器間通信の認証付き例外は従来どおり．設定は `jp-access-Caddyfile.template` の `@public_map` で管理する．
 
-本番Caddyは`ops/jp-access-Caddyfile.template`を`ops/render-jp-caddy.py`で展開した設定を使う．DB-IP Liteの月次CSVからJPと判定されたIPv4・IPv6範囲をCIDRへ変換し，上記の対象パス・ホストを国内IPに限定する．DB-IP Liteの著作権表示とライセンスはテンプレートとObsidianの検証記録に記載する．IP判定は位置情報の推定なのでVPN・海外ローミング・データ誤判定には限界がある．
+本番Caddyは`ops/jp-access-Caddyfile.template`を`ops/render-jp-caddy.py`で展開した設定を使う．DB-IP Liteの月次CSVからJPと判定されたIPv4・IPv6範囲をCIDRへ変換し，上記の対象パス・ホストを国内IPに限定する．DB-IP Liteの著作権表示とライセンスはテンプレートとObsidianの検証記録に記載する．毎日の更新では，行数ではなくアドレスの量(IPv4・IPv6)と，使用中の一覧との一致率95%以上を確かめ，外れたら使用中の一覧を変えずに止まる．IP判定は位置情報の推定なのでVPN・海外ローミング・データ誤判定には限界がある．
 
 受信機の`POST /ingest`，状態送信の`POST /device/status`，Discordの`POST /discord/interactions`，監視機器の`POST /api/telemetry/*`と`POST /api/youtube/agent`は，既存のトークン／署名認証を維持したうえで国制限から除外する．東京のYouTube配信VMの公開IP`129.203.128.122/32`も，DB-IPが国外と誤判定するため個別許可する．変更時は実際の送信元IPを調べて更新する．YouTube上のライブ配信にはCaddyの設定は及ばない．旧`system.shum10.com`はDNSがGCPを向いたままだが，現在HTTPSで応答しない．
 

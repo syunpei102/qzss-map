@@ -13,7 +13,7 @@ TMP=$(mktemp)
 BACKUP=$(mktemp)
 trap 'rm -f "$TMP" "$BACKUP"' EXIT
 
-python3 "$BASE/render-jp-caddy.py" "$TMP" --template "$BASE/jp-access-Caddyfile.template"
+python3 "$BASE/render-jp-caddy.py" "$TMP" --template "$BASE/jp-access-Caddyfile.template" --current "$BASE/Caddyfile"
 if cmp -s "$TMP" "$BASE/Caddyfile"; then
     echo 'JP access ranges unchanged'
     exit 0
