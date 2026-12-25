@@ -16,7 +16,8 @@ import sounds
 from alert_rules import (CAUTION, DANGER, FIXED_SENTENCES, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
                          _eew_prefs, _name_prefs, age_minutes, classify, parse_rmc)
 from azarashi.qzss_dcr_lib import definition
-from outputs import Announcer, Relay, Speaker, split_phrases, split_sentences
+from outputs import Announcer, Relay, Speaker, split_clauses, split_phrases, split_sentences
+from voice_names import name_sentences
 
 # 気象のサンプル電文の「訓練」を「通常」に変え，CRCを計算し直したもの
 LIVE_WEATHER = "$QZQSM,58,C6ADD19CB18001113880115F901186A011ADB011D4C011FBD00000135DD441C*0B"
@@ -367,6 +368,55 @@ class VoiceCache(unittest.TestCase):
         s.synthesize = broken
         s.play("緊急。", True, 1)
         self.assertEqual([p for p, _ in self.played], [s.first_siren, s.siren])
+
+
+    def test_names_are_not_made_while_sounding(self):
+        s = self.speaker()
+        s._idle.clear()
+        t = threading.Thread(target=s.prepare, args=(["緊急。"], ["東京都、大阪府、"]), daemon=True)
+        t.start()
+        time.sleep(0.1)
+        self.assertEqual(self.made, ["緊急。"])
+        s._idle.set()
+        t.join(2)
+        self.assertEqual(self.made, ["緊急。", "東京都、", "大阪府、"])
+
+    def test_long_sentence_starts_before_all_of_it_is_made(self):
+        s = self.speaker(delay=0.1)
+        begin = time.monotonic()
+        s.play("東京都、大阪府、京都府、奈良県、兵庫県、滋賀県です。", True, 1)
+        times = [t - begin for _, t in self.played]
+        self.assertEqual(len(times), 7)
+        self.assertLess(times[1], 0.2)
+
+
+class PreparedNames(unittest.TestCase):
+    """緊急の通報に出てくる区切りが，すべて先に用意されること．"""
+
+    def test_no_synthesis_is_needed_for_disaster_alerts(self):
+        from azarashi.qzss_dcr_lib import definition as d
+        weather = d.qzss_dcr_jma_weather_forecast_region
+        cases = [sample(n) for n in main.TESTS if n != "jalert"]
+        cases += [({"seismic_epicenter": e}, 1)
+                  for c, e in d.qzss_dcr_jma_epicenter_and_hypocenter.items() if c]
+        cases += [({"tsunami_warning_code_raw": 3, "tsunami_forecast_regions":
+                    list(d.qzss_dcr_jma_tsunami_forecast_region.values())[i:]}, 5) for i in range(99)]
+        cases += [(weather_all, 10) for sub in (1, 2, 3, 4, 5, 6, 7, 23) for weather_all in (
+            {"weather_related_disaster_sub_categories_raw": [sub] * 2,
+             "weather_related_disaster_sub_categories":
+                 [d.qzss_dcr_jma_weather_related_disaster_sub_category[sub]] * 2,
+             "weather_forecast_regions": [a, b], "weather_forecast_regions_raw": [130010, 130010]}
+            for a, b in zip(weather.values(), reversed(list(weather.values()))))]
+        cases += [({"volcano_name": v, "volcanic_warning_code_raw": 13, "volcanic_warning_code":
+                    d.qzss_dcr_jma_volcanic_warning_code[13]}, 8)
+                  for v in d.qzss_dcr_jma_volcano_name.values()]
+        for echo in (True, False):
+            ready = set(FIXED_SENTENCES) | {c for n in name_sentences() for c in split_clauses(n, echo)}
+            for params, category in cases:
+                for alert in classify(params, category, Site()):
+                    for s in split_sentences(alert.text):
+                        missing = [] if s in ready else set(split_clauses(s, echo)) - ready
+                        self.assertFalse(missing, alert.text)
 
 
 class SignalWatch(unittest.TestCase):

@@ -126,6 +126,7 @@ def trim(x, tail):
     return np.concatenate([body, _silence(tail - 0.05)])
 
 
-def enhance_file(path, echo=False):
-    x = trim(load(path), 1.0 if echo else 0.5)
+def enhance_file(path, echo=False, clause=False):
+    """clause: 文の途中(読点)で終わる音声．"""
+    x = trim(load(path), 1.0 if echo else 0.3 if clause else 0.5)
     save(path, enhance_speech(widen_pauses(x) if echo else x))

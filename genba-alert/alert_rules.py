@@ -144,6 +144,11 @@ def _join(names):
     return "、".join(dict.fromkeys(names))
 
 
+def _order(title, detail, action, danger):
+    """緊急のときは，長くなりうる地域名より先に，とるべき行動を読む．"""
+    return title + (action + detail if danger else detail + action)
+
+
 def is_training(p):
     return bool(p.get("is_test_data") or p.get("report_classification_no") == 7
                 or p.get("a1_message_type") == "Test"
@@ -198,7 +203,7 @@ def _intensity(p, site):
     action = "作業を中止し、足場や重機、斜面から離れてください。" if danger else "周囲の安全を確認してください。"
     return [Alert(f"intensity|{p.get('occurrence_time_of_earthquake')}|{top}",
                   DANGER if danger else CAUTION,
-                  f"地震の情報です。{names}で、震度{label}を観測しました。{action}")]
+                  _order("地震の情報です。", f"{names}で、震度{label}を観測しました。", action, danger))]
 
 
 def _tsunami(p, site):
@@ -212,8 +217,8 @@ def _tsunami(p, site):
         return [Alert("tsunami|", DANGER, f"津波警報は、解除されました。対象は、{_join(names)}です。", clear=True)]
     label = "大津波警報" if code in (4, 5) else "津波警報" if code == 3 else "津波に関する警報"
     return [Alert(f"tsunami|{label}|", DANGER,
-                  f"{label}です。対象は、{_join(names)}です。"
-                  "ただちに作業を中止し、高い所へ避難してください。", regions=tuple(names))]
+                  _order(f"{label}です。", f"対象は、{_join(names)}です。",
+                         "ただちに作業を中止し、高い所へ避難してください。", True), regions=tuple(names))]
 
 
 def _weather(p, site):
@@ -230,16 +235,12 @@ def _weather(p, site):
         where = _join(regions)
         special = 1 <= sub <= 7
         name = "気象に関する警報" if sub == 31 or "コード番号" in name else name
-        if cleared:
-            text = f"{where}の{name}は、解除されました。"
-        elif special:
-            text = f"気象の情報です。{where}に、{name}が発表されました。ただちに作業を中止し、命を守る行動をとってください。"
-        elif sub == 23:
-            text = f"気象の情報です。{where}に、{name}が発表されました。斜面や沢から離れてください。"
-        else:
-            text = f"気象の情報です。{where}に、{name}が発表されました。天気の急変に注意してください。"
         # 土砂災害警戒情報は警戒レベル4に相当し，工事現場では特別警報と同じく扱う．
         level = DANGER if special or sub == 23 else CAUTION
+        action = ("ただちに作業を中止し、命を守る行動をとってください。" if special
+                  else "斜面や沢から離れてください。" if sub == 23 else "天気の急変に注意してください。")
+        text = (f"{where}の{name}は、解除されました。" if cleared else
+                _order("気象の情報です。", f"{where}に、{name}が発表されました。", action, level == DANGER))
         alerts.append(Alert(f"weather|{sub}|", level, text, clear=cleared, regions=tuple(regions)))
     return alerts
 
@@ -254,7 +255,7 @@ def _volcano(p, site):
     danger = code in (13, 14, 15, 23, 24, 25, 52, 62)
     action = "作業を中止し、火口や谷筋から離れてください。" if danger else "今後の情報に注意してください。"
     return [Alert(f"volcano|{volcano}|{code}", DANGER if danger else CAUTION,
-                  f"火山の情報です。{volcano}、{names}。{action}")]
+                  _order("火山の情報です。", f"{volcano}、{names}。", action, danger))]
 
 
 def _ash(p, site):
@@ -280,7 +281,8 @@ def _flood(p, site):
             danger = level in (3, 4)
             action = "ただちに川から離れてください。" if danger else "川の増水に注意してください。"
             alerts.append(Alert(f"flood|{river}|{level}", DANGER if danger else CAUTION,
-                                f"洪水の情報です。{river}に、{label}が発表されました。{action}"))
+                                _order("洪水の情報です。", f"{river}に、{label}が発表されました。",
+                                       action, danger)))
     return alerts
 
 

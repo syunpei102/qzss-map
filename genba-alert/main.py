@@ -26,6 +26,7 @@ import serial
 import read_legacy_dual as receiver
 from alert_rules import FIXED_SENTENCES, AlertHistory, Site, classify, is_training, parse_rmc
 from outputs import Announcer, Relay, Speaker, check_environment
+from voice_names import name_sentences
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BAUDRATES = (9600, 38400, 115200)
@@ -109,8 +110,8 @@ class App:
             print(f"📥 {name}: 対象外の地域・種類・時刻のため鳴らしません")
         for alert in alerts:
             if self.history.accept(alert, self.clock()):
-                print(f"🛰️ {name}: {sentence}")
                 self.announcer.submit(alert)
+                print(f"🛰️ {name}: {sentence}")
 
     def _on_signal(self):
         self.last_signal = self.clock()
@@ -253,10 +254,11 @@ def main():
     output, alarm = config.get("output", {}), config.get("alarm", {})
     active_low = output.get("relay_active_low", True)
     speaker = Speaker(output.get("audio_device", "default"), args.dry_run, alarm.get("echo", True))
-    def prepare():
+
+    def prepare(names=False):
         try:
-            speaker.prepare(FIXED_SENTENCES)
-            print("✅ 決まった文の音声を用意しました")
+            speaker.prepare(FIXED_SENTENCES, name_sentences(), names)
+            print("✅ 地名などの音声も用意しました" if names else "✅ 決まった文の音声を用意しました")
         except (OSError, subprocess.SubprocessError) as e:  # 用意できなくても，その場で合成する
             print(f"⚠️ 音声を事前に用意できませんでした: {e}")
     if args.prepare:
@@ -272,7 +274,12 @@ def main():
 
     if not args.dry_run and not missing:
         # 受信を待たせないよう裏で行う
-        threading.Thread(target=prepare, daemon=True).start()
+        def prepare_quietly():
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)  # 受信を優先する
+            prepare()
+            if not args.test:
+                prepare(names=True)
+        threading.Thread(target=prepare_quietly, daemon=True).start()
 
     def stop(*_):
         raise SystemExit(0)

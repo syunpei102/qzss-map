@@ -34,6 +34,11 @@ def split_sentences(text):
     return re.findall(r"[^。]+。?", text)
 
 
+def split_clauses(sentence, echo):
+    """文を読点で区切る．地名ごとに保存でき，長い文も最初の部分から読み始められる．"""
+    return re.findall(r"[^、]+、?", split_phrases(sentence) if echo else sentence)
+
+
 class Relay:
     """リレー1チャンネル．gpio<0 または dry_run なら表示だけ．"""
 
@@ -69,7 +74,11 @@ class Speaker:
         self.cache_dir = cache_dir
         self._ready = {}  # 文 -> 保存済みの音声
         self._serial = itertools.count()
-        self._synthesizer = ThreadPoolExecutor(max_workers=1)
+        self._synthesizer = ThreadPoolExecutor(max_workers=2)
+        self._idle = threading.Event()  # 鳴らしていない間だけ，地名の音声を作る
+        self._idle.set()
+        with open(sounds.__file__, "rb") as f:
+            self._voice_version = f.read() + " ".join(self._voice_options()).encode()
         self._process = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -82,56 +91,77 @@ class Speaker:
         sounds.save(self.first_siren, sounds.siren(echo, count=2))
         sounds.save(self.chime, sounds.chime(echo))
 
-    def synthesize(self, text, path=None):
-        """1文を音声ファイルにする．"""
-        path = path or os.path.join(self._dir.name, f"{next(self._serial)}.wav")
+    def _voice_options(self):
+        # -b: 声の輪郭をはっきりさせる(上げすぎると騒音に弱くなる)  -fm: 高さを少し上げる
+        return ["-x", DICTIONARY, "-m", VOICE, "-b", "0.4", "-fm", "1.5",
+                "-r", "0.85" if self.echo else "0.9"]
+
+    def synthesize(self, text):
+        """1文(または読点までの1区切り)を音声ファイルにする．"""
+        path = os.path.join(self._dir.name, f"{next(self._serial)}.wav")
         if self.echo:
             text = split_phrases(text)
-        # -b: 声の輪郭をはっきりさせる(上げすぎると騒音に弱くなる)  -fm: 高さを少し上げる
-        subprocess.run(["open_jtalk", "-x", DICTIONARY, "-m", VOICE, "-b", "0.4", "-fm", "1.5",
-                        "-r", "0.85" if self.echo else "0.9", "-ow", path],
+        subprocess.run(["open_jtalk", *self._voice_options(), "-ow", path],
                        input=text.encode("utf-8"), check=True, timeout=30,
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
-            sounds.enhance_file(path, self.echo)
+            sounds.enhance_file(path, self.echo, clause=text.endswith("、"))
         except Exception as e:  # 加工できなくても，元の音声で読み上げる
             print(f"⚠️ 音声を強調できませんでした．そのまま読み上げます: {e}")
         return path
 
     def _cache_path(self, sentence):
         """保存先．声や加工の設定を変えたら別の名前になり，自動で作り直される．"""
-        digest = hashlib.sha256(f"{self.echo}|{sentence}".encode())
-        for name in ("outputs.py", "sounds.py"):
-            with open(os.path.join(HERE, name), "rb") as f:
-                digest.update(f.read())
+        digest = hashlib.sha256(self._voice_version + f"|{self.echo}|{sentence}".encode())
         return os.path.join(self.cache_dir, digest.hexdigest()[:20] + ".wav")
 
-    def prepare(self, sentences):
-        """毎回同じ文を先に音声にして保存する．2回目以降の起動では保存済みを使う．"""
+    def prepare(self, sentences, names=(), make_names=True):
+        """毎回同じ文と，地名などの区切りを先に音声にして保存する．
+
+        2回目以降の起動では保存済みを使う．names は数が多いので，鳴らしていない間に作る．"""
         os.makedirs(self.cache_dir, exist_ok=True)
-        wanted = {s: self._cache_path(s) for s in sentences}
+        clauses = dict.fromkeys(c for n in names for c in split_clauses(n, self.echo))
+        wanted = {s: self._cache_path(s) for s in (*sentences, *clauses)}
+        paths = set(wanted.values())
         for name in os.listdir(self.cache_dir):  # 使わなくなった古い音声を消す
             path = os.path.join(self.cache_dir, name)
-            if name.endswith(".wav") and path not in wanted.values():
+            if name.endswith(".wav") and path not in paths:
                 os.remove(path)
-        for sentence, path in wanted.items():
-            if not os.path.exists(path):
-                # 途中で電源が切れても壊れたファイルを残さないよう，完成してから移す
-                shutil.move(self.synthesize(sentence), path + ".part")
-                os.replace(path + ".part", path)
+        self._ready.update({s: p for s, p in wanted.items() if os.path.exists(p)})
+        for sentence in (wanted if make_names else sentences):
+            if sentence in self._ready:
+                continue
+            if sentence in clauses:
+                self._idle.wait()
+            path = wanted[sentence]
+            # 途中で電源が切れても壊れたファイルを残さないよう，書き終えてから名前を変える
+            part = f"{path}.{os.getpid()}.part"
+            try:
+                shutil.move(self.synthesize(sentence), part)
+            except subprocess.SubprocessError as e:  # 1つ失敗しても残りは作る
+                print(f"⚠️ 「{sentence}」の音声を用意できませんでした: {e}")
+                continue
+            with open(part, "rb") as f:
+                os.fsync(f.fileno())
+            os.replace(part, path)
             self._ready[sentence] = path
 
-    def _voices(self, sentences):
-        """各文の音声(Future)を返す．保存済みはすぐ使え，残りは順に裏で作る．"""
+    def _voices(self, text):
+        """読む順に (音声のFuture, 使い終わったら消すか) を返す．
+
+        保存済みはすぐ使え，残りは順に裏で作る．"""
+        pieces = [p for s in split_sentences(text)
+                  for p in ([s] if s in self._ready else split_clauses(s, self.echo))]
         voices = []
-        for sentence in sentences:
-            path = self._ready.get(sentence)
-            if path and os.path.exists(path):
+        for piece in pieces:
+            path = self._ready.get(piece)
+            saved = bool(path) and os.path.exists(path)
+            if saved:
                 future = Future()
                 future.set_result(path)
             else:
-                future = self._synthesizer.submit(self.synthesize, sentence)
-            voices.append(future)
+                future = self._synthesizer.submit(self.synthesize, piece)
+            voices.append((future, not saved))
         return voices
 
     def _start(self, path):
@@ -157,12 +187,19 @@ class Speaker:
         print(f"🔊 {'サイレン' if danger else 'チャイム'}＋音声×{repeat}: {text}")
         if self.dry_run:
             return True
+        self._idle.clear()
+        try:
+            return self._play(text, danger, repeat)
+        finally:
+            self._idle.set()
+
+    def _play(self, text, danger, repeat):
         signal = self.siren if danger else self.chime
-        voices = self._voices(split_sentences(text))
+        voices = self._voices(text)
         for i in range(repeat):
             self._finish(self._start(self.first_siren if danger and i == 0 else signal))
             spoken = False
-            for voice in voices:
+            for voice, _ in voices:
                 if self._stop.is_set():
                     break
                 try:
@@ -174,9 +211,9 @@ class Speaker:
                 spoken = True
             if not spoken:  # 1文も読めないときも，気づけるように警報音は鳴らす
                 self._finish(self._start(signal))
-        for sentence, voice in zip(split_sentences(text), voices):
+        for voice, temporary in voices:
             # その場で作った音声は消す(長く動かしても一時領域を埋めない)
-            if not voice.cancel() and sentence not in self._ready:
+            if temporary and not voice.cancel():
                 voice.add_done_callback(self._discard)
         return not self._stop.is_set()
 
