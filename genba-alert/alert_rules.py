@@ -87,13 +87,19 @@ class Alert:
     clear: bool = False
     training: bool = False
     regions: tuple = ()  # 地域ごとに発表・解除される情報の対象地域
+    state: str = ""      # 段階(津波警報と大津波警報など)．変わったら鳴らし直す
+    issued: str = ""     # 発表時刻
 
     @property
     def keys(self):
         return tuple(self.key + r for r in self.regions) or (self.key,)
 
     def cleared_by(self, clear):
-        return any(k.startswith(c) for k in self.keys for c in clear.keys)
+        return all(k.startswith(clear.keys) for k in self.keys)
+
+    def updates(self, old):
+        """old と同じ地域の，別の段階の情報か．"""
+        return self.state != old.state and not set(self.keys).isdisjoint(old.keys)
 
 
 @dataclass(frozen=True)
@@ -198,12 +204,13 @@ def _intensity(p, site):
     if top < site.min_intensity - 1 or top < INTENSITY_CODES["4"]:
         return []
     label = next((n for n, c in INTENSITY_CODES.items() if c == top), "不明")
-    names = _join(name for raw, _, name in hits if raw == top)
+    names = tuple(dict.fromkeys(name for raw, _, name in hits if raw == top))
     danger = top >= site.min_intensity
     action = "作業を中止し、足場や重機、斜面から離れてください。" if danger else "周囲の安全を確認してください。"
-    return [Alert(f"intensity|{p.get('occurrence_time_of_earthquake')}|{top}",
+    return [Alert(f"intensity|{p.get('occurrence_time_of_earthquake')}|{top}|",
                   DANGER if danger else CAUTION,
-                  f"地震の情報です。{names}で、震度{label}を観測しました。{action}")]
+                  f"地震の情報です。{'、'.join(names)}で、震度{label}を観測しました。{action}",
+                  regions=names)]
 
 
 def _tsunami(p, site):
@@ -214,11 +221,11 @@ def _tsunami(p, site):
         return []
     code = p.get("tsunami_warning_code_raw")
     if code in (1, 2):
-        return [Alert("tsunami|", DANGER, f"津波警報は、解除されました。対象は、{_join(names)}です。", clear=True)]
+        return [Alert("tsunami|", DANGER, f"津波警報は、解除されました。対象は、{_join(names)}です。", clear=True,
+                      regions=tuple(names))]
     label = "大津波警報" if code in (4, 5) else "津波警報" if code == 3 else "津波に関する警報"
-    return [Alert(f"tsunami|{label}|", DANGER,
-                  _order(f"{label}です。", f"対象は、{_join(names)}です。",
-                         "ただちに作業を中止し、高い所へ避難してください。", True), regions=tuple(names))]
+    return [Alert("tsunami|", DANGER, f"{label}です。対象は、{_join(names)}です。"
+                  "ただちに作業を中止し、高い所へ避難してください。", regions=tuple(names), state=label)]
 
 
 def _weather(p, site):
@@ -254,8 +261,9 @@ def _volcano(p, site):
     volcano = p.get("volcano_name", "")
     danger = code in (13, 14, 15, 23, 24, 25, 52, 62)
     action = "作業を中止し、火口や谷筋から離れてください。" if danger else "今後の情報に注意してください。"
-    return [Alert(f"volcano|{volcano}|{code}", DANGER if danger else CAUTION,
-                  _order("火山の情報です。", f"{volcano}、{names}。", action, danger))]
+    return [Alert(f"volcano|{volcano}|", DANGER if danger else CAUTION,
+                  _order("火山の情報です。", f"{volcano}、{names}。", action, danger),
+                  state=str(code))]
 
 
 def _flood(p, site):
@@ -271,9 +279,9 @@ def _flood(p, site):
         else:
             danger = level in (3, 4)
             action = "ただちに川から離れてください。" if danger else "川の増水に注意してください。"
-            alerts.append(Alert(f"flood|{river}|{level}", DANGER if danger else CAUTION,
+            alerts.append(Alert(f"flood|{river}|", DANGER if danger else CAUTION,
                                 _order("洪水の情報です。", f"{river}に、{label}が発表されました。",
-                                       action, danger)))
+                                       action, danger), state=str(level)))
     return alerts
 
 
@@ -359,6 +367,7 @@ def classify(p, category, site, now=None, position=None):
                 alerts = [replace(a, text="先ほどの情報は、取り消されました。", clear=True) for a in alerts]
     else:
         return []
+    alerts = [replace(a, issued=str(p.get("report_time") or "")) for a in alerts]
     if is_training(p):
         alerts = [replace(a, key="training|" + a.key, training=True,
                           text=f"これは訓練です。{a.text}これは訓練です。") for a in alerts]
@@ -370,17 +379,31 @@ class AlertHistory:
     KEEP_SEC = 6 * 3600  # 最後に受信してからこの時間で忘れる
 
     def __init__(self):
-        self._seen = {}
+        self._now = {}  # キー -> (段階．解除後はNone, 発表時刻, 最後に受信した時刻)
 
     def accept(self, alert, now):
-        self._seen = {k: t for k, t in self._seen.items() if now - t < self.KEEP_SEC}
+        """鳴らすべき新しい情報なら True．段階が変わったときと，地域が増えたときも True．
+
+        切り替わりの前後は新旧の電文が混ざって届くため，前に受け取ったものより
+        発表が新しくない限り，段階の変化とはみなさない．"""
+        self._now = {k: v for k, v in self._now.items() if now - v[2] < self.KEEP_SEC}
         if alert.clear:
-            active = [k for k in self._seen if k.startswith(alert.keys)]
-            for k in active:
-                del self._seen[k]
+            active = [k for k, (state, issued, _) in self._now.items()
+                      if state is not None and k.startswith(alert.keys)
+                      and not (alert.issued and issued and alert.issued < issued)]
+            self._now.update({k: (None, alert.issued, now) for k in active})
             return bool(active)
-        is_new = any(k not in self._seen for k in alert.keys)
-        self._seen.update(dict.fromkeys(alert.keys, now))
+        is_new = False
+        for key in alert.keys:
+            if key in self._now:
+                state, issued, _ = self._now[key]
+                if state != alert.state and alert.issued and issued and alert.issued <= issued:
+                    continue  # 遅れて届いた古い情報
+                is_new |= state != alert.state
+                issued = max(issued, alert.issued)
+            else:
+                is_new, issued = True, alert.issued
+            self._now[key] = (alert.state, issued, now)
         return is_new
 
 

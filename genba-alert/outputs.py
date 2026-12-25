@@ -256,6 +256,7 @@ class Announcer:
         self._queue = collections.deque()
         self._cond = threading.Condition()
         self._playing = None  # (danger, text, alert)．alertは災害以外のお知らせならNone
+        self._drop_playing = False  # 読み上げ中の情報が古くなり，読み直さない
         self._light_until = 0.0
         self._light_kind = None
         self._closed = False
@@ -275,15 +276,27 @@ class Announcer:
                 # 解除された情報を，あとから読み上げない
                 self._queue = collections.deque(
                     i for i in self._queue if not (i[2] and i[2].cleared_by(alert)))
+            else:
+                # 段階が変わったら，古い段階は読まない(ほかの地域も含むものは残す)
+                self._queue = collections.deque(
+                    i for i in self._queue if not self._replaced(i, alert))
             item = (danger, alert.text, alert)
+            playing = self._playing
+            updated = bool(playing and playing[2] and alert.updates(playing[2]))
             if danger:
-                position = sum(1 for i in self._queue if i[0])
+                position = 0 if updated else sum(1 for i in self._queue if i[0])
                 self._queue.insert(position, item)
-                if self._playing and not self._playing[0]:
+                if playing and (updated or not playing[0]):
+                    self._drop_playing = self._replaced(playing, alert)
                     self.speaker.interrupt()
             else:
                 self._queue.append(item)
             self._cond.notify_all()
+
+    @staticmethod
+    def _replaced(item, alert):
+        old = item[2]
+        return bool(old and alert.updates(old) and set(old.keys) <= set(alert.keys))
 
     def say(self, text):
         """受信状態など，災害以外のお知らせ．"""
@@ -313,6 +326,7 @@ class Announcer:
                 self._cond.wait_for(lambda: self._queue)
                 item = self._queue.popleft()
                 self._playing = item
+                self._drop_playing = False
                 self.speaker.reset()  # ロック中に行い，直後の割り込みを取りこぼさない
             danger, text, alert = item
             finished = True
@@ -324,7 +338,7 @@ class Announcer:
             finally:
                 with self._cond:
                     self._playing = None
-                    if not finished and not self._closed:
+                    if not finished and not self._closed and not self._drop_playing:
                         self._queue.append(item)  # 割り込まれた情報は，緊急の後で読み直す
                     more = bool(self._queue)
                     self._cond.notify_all()

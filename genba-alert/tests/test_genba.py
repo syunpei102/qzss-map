@@ -408,6 +408,63 @@ class IntensityOrder(unittest.TestCase):
                          "作業を中止し、足場や重機、斜面から離れてください。")
 
 
+class Updates(unittest.TestCase):
+    def tsunami(self, code, minute, names=("岩手県",)):
+        return classify({"tsunami_warning_code_raw": code, "tsunami_forecast_regions": list(names),
+                         "report_time": f"2026-12-25T10:{minute:02}:00"}, 5, Site())[0]
+
+    def test_tsunami_reads_region_before_action(self):
+        self.assertEqual(self.tsunami(4, 0).text, "大津波警報です。対象は、岩手県です。"
+                         "ただちに作業を中止し、高い所へ避難してください。")
+
+    def test_tsunami_level_changes_both_ways(self):
+        h = AlertHistory()
+        steps = [(3, 0, True), (3, 0, False), (4, 5, True), (3, 0, False), (4, 5, False),
+                 (3, 30, True), (4, 5, False), (3, 40, False), (2, 50, True), (2, 50, False),
+                 (3, 40, False), (3, 55, True)]
+        for i, (code, minute, sounds_now) in enumerate(steps):
+            self.assertEqual(h.accept(self.tsunami(code, minute), i), sounds_now, steps[i])
+
+    def test_added_region_and_partial_clear(self):
+        h = AlertHistory()
+        self.assertTrue(h.accept(self.tsunami(3, 0), 0))
+        self.assertTrue(h.accept(self.tsunami(3, 5, ("岩手県", "宮城県")), 1))
+        self.assertTrue(h.accept(self.tsunami(2, 9, ("岩手県",)), 2))
+        self.assertFalse(h.accept(self.tsunami(3, 9, ("宮城県",)), 3))
+        self.assertTrue(h.accept(self.tsunami(2, 20, ("宮城県",)), 4))
+
+    def test_added_prefecture_of_same_intensity(self):
+        h = AlertHistory()
+        for prefs, expected in ((["大分県"], True), (["大分県"], False), (["大分県", "宮崎県"], True)):
+            a = classify({"seismic_intensities_raw": [4] * len(prefs), "prefectures": prefs,
+                          "prefectures_raw": [44, 45][:len(prefs)]}, 3, Site())[0]
+            self.assertEqual(h.accept(a, 0), expected)
+
+    def test_upgrade_replaces_what_is_being_read(self):
+        for names, expected in ((("岩手県",), ["津波", "大津波"]),
+                                (("岩手県", "宮城県"), ["津波", "大津波", "津波"])):
+            read, stop = [], threading.Event()
+
+            class FakeSpeaker:
+                def play(self, text, danger, repeat):
+                    read.append(text.split("警報")[0])
+                    return not (len(read) == 1 and stop.wait(2))
+
+                def interrupt(self):
+                    stop.set()
+
+                def reset(self):
+                    pass
+            off = type("R", (), {"set": lambda *_: None})()
+            announcer = Announcer(FakeSpeaker(), off, off)
+            announcer.submit(self.tsunami(3, 0, names))
+            while not read:
+                time.sleep(0.01)
+            announcer.submit(self.tsunami(4, 5))
+            announcer.wait_idle()
+            self.assertEqual(read, expected)
+
+
 class NotForConstructionSites(unittest.TestCase):
     def test_marine_typhoon_and_ash_never_make_voice(self):
         got = []
