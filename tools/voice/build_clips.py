@@ -21,7 +21,7 @@ import urllib.request
 import wave
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SET_NAME = 'nemo-3'
+SET_NAME = 'nemo-4'
 SPEAKER = 10005  # VOICEVOX Nemo 女声1(ノーマル)
 SPEED = 1.1
 CREDIT = 'VOICEVOX Nemo'
@@ -64,6 +64,8 @@ HAZARD = {
     'Attack with nuclear weapons': '核攻撃情報。', 'Earthquake': '地震情報。',
     'Tsunami': '津波情報。', 'Volcano eruption': '火山の噴火情報。',
 }
+# かっこや見出しを含み，そのままでは読みにくいお知らせ．
+NOTICE = {211: '大津波警報、津波警報、あるいは津波注意報を、発表中です。'}
 # エンジンが読み違える語．語だけを置き換え，ほかの部分の抑揚を保つ．長い語から順に当てる．
 READING = {'上中下越': 'ジョウチュウカエツ', '上中越': 'ジョウチュウエツ', '三八上北': 'サンパチカミキタ', '宮古島': 'ミヤコジマ',
            '苫小牧': 'トマコマイ', '淡路島': 'アワジシマ', '平野部': 'ヘイヤブ', '山沿い': 'ヤマゾイ', '後志': 'シリベシ', '渡島': 'オシマ',
@@ -109,6 +111,11 @@ def vocabulary():
         clips['height:' + key] = (f'予想される津波の高さ、{text}。', None)
     for key, text in HAZARD.items():
         clips['hazard:' + key] = (text, None)
+    # 地図の「お知らせ」に出る文．津波警報の長い呼びかけは，津波の読み上げで別に伝えている．
+    for code, text in definition('qzss_dcr_jma_notification_on_disaster_prevention').items():
+        if code not in (0, 121, 122, 123, 124, 131, 500):
+            spoken = NOTICE.get(code, text).replace('大津波', 'オオツナミ').replace('・', '、').replace('日本', 'ニホン').replace('等を', 'などを')
+            clips['notice:' + text] = (spoken, None)
     library = definition('qzss_dcx_camf_a11_japanese_library', 'qzss_dcx_camf_a11_japanese_library_ja')
     for text in set(library.values()):
         if text:

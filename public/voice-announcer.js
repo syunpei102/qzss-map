@@ -6,7 +6,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.VoiceAnnouncer = api;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const CLIP_BASE = './voice/nemo-3/';
+  const CLIP_BASE = './voice/nemo-4/';
   const MAX_AREAS = 8;
   const URGENT_DELAY_MS = 150;   // 緊急地震速報・Jアラート
   const SETTLE_MS = 1500;        // 分割して届く津波・震度の電文がそろうのを待つ
@@ -81,7 +81,9 @@
         intensity: event.phase === 'intensity' && maximumIntensity(r.seismic_intensities)
           ? 'intensity:' + maximumIntensity(r.seismic_intensities) : null,
         reportTime: r.report_time || null, local: event.phase === 'intensity' ? localIntensities(r) : {},
-        areas: eew ? (r.eew_forecast_regions || []).map(areaName) : [] };
+        areas: eew ? (r.eew_forecast_regions || []).map(areaName) : [],
+        // 地図の「お知らせ」と同じ文(「この地震による津波の心配はありません。」など)
+        notices: [...new Set(r.notifications_on_disaster_prevention || [])].map(text => 'notice:' + text) };
     }
     if (event.kind === 'tsunami') {
       if (r.disaster_category_no !== 5) return null; // 北西太平洋津波情報は読まない
@@ -129,15 +131,19 @@
       .flatMap(([level, names]) => { const clips = areaClips(names, has); return clips.length ? ['at:' + level, ...clips] : []; });
   }
 
+  const newNotices = (now, before) => (now.notices || []).filter(key => !(before?.notices || []).includes(key));
+
   function earthquakeBody(now, before, has) {
+    const notices = newNotices(now, before).filter(has);
     const eew = now.phase === 'eew';
     // 震度の発表後は，観測した震度を先に伝える．
     if (!eew) return [...changedClips(now, before, ['intensity'], has), ...localClips(now, before, has),
-      ...changedClips(now, before, ['epicenter', 'magnitude', 'depth'], has)];
+      ...changedClips(now, before, ['epicenter', 'magnitude', 'depth'], has), ...notices];
     const body = changedClips(now, before, ['epicenter', 'magnitude', 'depth', 'predicted'], has);
     // 地域を先に伝え，詳細はその後に続ける．続報では，新しく加わった地域だけを読む．
     const areas = before ? now.areas.filter(a => !(before.areas || []).includes(a)) : now.areas;
-    return [...cautionClips(areas, has), ...body];
+    const caution = cautionClips(areas, has);
+    return [...caution, ...body, ...notices.filter(key => !(now.areas.length && key === STRONG_SHAKING))]; // 警戒の呼びかけは地域と一緒に読んでいる
   }
 
   function jalertBody(now, before, has) {
@@ -191,6 +197,7 @@
   function heardPart({ now, before }, heard, clips) {
     const done = new Set(heard);
     const part = { ...now, areas: before?.areas || [], local: { ...before?.local } };
+    if (now.notices) part.notices = now.notices.filter(key => done.has(key) || before?.notices?.includes(key));
     for (const key of SPOKEN_ITEMS) part[key] = done.has(now[key]) ? now[key] : before?.[key] ?? null;
     if (heard.some(key => key.startsWith('caution')) || (now.kind === 'jalert' && heard.length > clips.lastIndexOf('target') && done.has('target')
       && now.areas.slice(0, MAX_AREAS).every(name => done.has('area:' + name)))) part.areas = now.areas;
@@ -210,6 +217,7 @@
     return ['chime', ...label, kind === 'jalert' ? 'jalert-cancelled' : phase === 'eew' ? 'eew-cancelled' : 'quake-cancelled'];
   }
 
+  const STRONG_SHAKING = 'notice:強い揺れに警戒してください。';
   const SPOKEN_ITEMS = ['epicenter', 'magnitude', 'depth', 'predicted', 'intensity', 'height', 'message', 'hazard'];
   const isUrgent = s => s.kind === 'jalert' || s.phase === 'eew';
   const priority = s => (s.scope === 'live' ? 100 : 0)
@@ -267,6 +275,7 @@
         if (!snap) continue;
         // 読めない値(震央「未設定」など)は「ない」として扱い，更新とみなさない．
         for (const key of SPOKEN_ITEMS) if (snap[key] && !this.has(snap[key])) snap[key] = null;
+        if (snap.notices) snap.notices = snap.notices.filter(key => this.has(key));
         mergeIntensities(snap, this.latest.get(event.id)?.snap || this.spoken.get(event.id));
         // 同じ電文の繰り返しでは待ち直さないよう，内容が変わった時刻だけを覚える．
         const content = JSON.stringify(snap);
@@ -314,6 +323,7 @@
         if (now.kind === 'earthquake') {
           if (now.phase !== 'eew' && before?.areas) merged.areas = before.areas;
           merged.local = { ...before?.local, ...now.local };
+          if (!now.notices?.length && before?.notices) merged.notices = before.notices;
         }
         this.spoken.set(id, merged);
         this.resumed.delete(id);
@@ -407,7 +417,7 @@
         const manifest = await response.json();
         this.credit = manifest.credit; this.clips = new Map(Object.entries(manifest.clips));
         // 緊急時にすぐ話せるよう，決まり文句と震度を先に読み込む．
-        const core = [...this.clips.keys()].filter(key => !/^(area|caution|epicenter|magnitude|depth|message):/.test(key));
+        const core = [...this.clips.keys()].filter(key => !/^(area|caution|epicenter|magnitude|depth|message|notice):/.test(key));
         Promise.all(core.map(key => this.load(key))).catch(() => {});
       }
     }

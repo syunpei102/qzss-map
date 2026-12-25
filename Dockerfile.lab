@@ -1,0 +1,12 @@
+# テスト操作画面(tools/local-lab)の公開用．本番の地図サーバーとは別のコンテナで動かす．
+FROM node:24-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY notification-backend.js push-transport.js server.js report-state.js persist-queue.js request-guards.js device-commands.js device-status.js ash-notification.js reception-live.js region_groups.json VERSION ./
+COPY public ./public
+COPY tools/local-lab ./tools/local-lab
+ENV LAB_HOST=0.0.0.0 LAB_STATE_DIR=/tmp/qzss-lab/state
+EXPOSE 18100
+USER node
+CMD ["node", "tools/local-lab/server.js"]

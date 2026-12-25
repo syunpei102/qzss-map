@@ -1,5 +1,7 @@
 // ローカル検証ラボ．本番と同じ server.js と public/ を手元で起動し，
 // 合成データを選んで流す．127.0.0.1だけで待ち受け，本番へは送信しない．
+// LAB_PUBLIC_ORIGIN(https://…)を渡すと公開用になる．操作画面を/lab，地図を/に置き，
+// 1つのアドレスで動かす．通報を送り込む窓口は外から届かない．
 'use strict';
 const http = require('node:http');
 const fs = require('node:fs');
@@ -17,7 +19,9 @@ const appPort = Number(process.env.LAB_APP_PORT || 18101);
 const stateDir = process.env.LAB_STATE_DIR || path.join(os.tmpdir(), 'qzss-local-lab');
 const PRODUCTION = 'https://eq.shum10.com';
 const app = `http://127.0.0.1:${appPort}`;
-const origin = `http://127.0.0.1:${port}`;
+const publicOrigin = process.env.LAB_PUBLIC_ORIGIN ? new URL(process.env.LAB_PUBLIC_ORIGIN).origin : null;
+const origin = publicOrigin || `http://127.0.0.1:${port}`;
+const BANNER = '<div style="position:fixed;z-index:2147483647;top:0;left:50%;transform:translateX(-50%);padding:2px 14px;border-radius:0 0 8px 8px;background:#7a4fd1;color:#fff;font:700 13px/1.6 sans-serif;pointer-events:none;white-space:nowrap">テスト画面：実際の災害情報ではありません</div>';
 const token = crypto.randomBytes(24).toString('hex');
 // 本番の初期設定(起動時に本番の /config を読めれば，その値を使う)
 const settings = { training: false, lalertEnabled: true, weatherEnabled: false, volcanoEnabled: false };
@@ -165,21 +169,71 @@ async function productionCheck() {
   } catch { return { local: version, production: null, different: [] }; }
 }
 
+// 公開用：地図の画面とデータの読み出しだけを，内側の地図サーバーへ渡す．
+function proxy(req, res) {
+  const pathname = new URL(req.url, origin).pathname;
+  if (req.method === 'POST' && pathname === '/client-timing') { req.resume(); res.writeHead(204); return res.end(); }
+  if (!['GET', 'HEAD'].includes(req.method) || /^\/(admin|device-admin|local-sync|monitoring|ingest)(\/|$)/.test(pathname)) {
+    req.resume(); res.writeHead(403); return res.end();
+  }
+  const page = pathname === '/' || pathname === '/index.html';
+  const headers = { ...req.headers, host: `127.0.0.1:${appPort}` };
+  if (page) for (const key of ['accept-encoding', 'if-none-match', 'if-modified-since']) delete headers[key];
+  const upstream = http.request({ host: '127.0.0.1', port: appPort, path: req.url, method: req.method, headers }, reply => {
+    const out = { ...reply.headers, 'x-robots-tag': 'noindex, nofollow' };
+    if (!page || req.method === 'HEAD') { res.writeHead(reply.statusCode, out); return reply.pipe(res); }
+    const chunks = [];
+    reply.on('data', chunk => chunks.push(chunk)).on('end', () => {
+      const body = Buffer.concat(chunks).toString('utf8').replace('</body>', BANNER + '</body>');
+      for (const key of ['content-length', 'transfer-encoding', 'etag', 'last-modified']) delete out[key];
+      res.writeHead(reply.statusCode, { ...out, 'content-length': Buffer.byteLength(body), 'cache-control': 'no-store' });
+      res.end(body);
+    });
+  });
+  upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+  res.on('close', () => upstream.destroy());
+  upstream.end();
+}
+function upgrade(req, socket, head) {
+  socket.on('error', () => {});
+  if (!publicOrigin || req.headers.host !== new URL(origin).host || req.headers.origin !== origin) return socket.destroy();
+  const upstream = http.request({ host: '127.0.0.1', port: appPort, path: '/', headers: { ...req.headers, host: `127.0.0.1:${appPort}` } });
+  upstream.on('upgrade', (reply, inner, first) => {
+    const lines = Object.entries(reply.headers).map(([key, value]) => `${key}: ${value}`);
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join('\r\n')}\r\n\r\n`);
+    if (first.length) socket.write(first);
+    if (head.length) inner.write(head);
+    inner.on('error', () => socket.destroy()).on('close', () => socket.destroy());
+    socket.on('close', () => inner.destroy());
+    inner.pipe(socket).pipe(inner);
+  });
+  upstream.on('response', () => socket.destroy()).on('error', () => socket.destroy());
+  upstream.end();
+}
+
 const server = http.createServer(async (req, res) => {
   const json = (status, value) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(value));
   };
-  if (req.method === 'GET' && req.url === '/' && req.headers.host === `localhost:${port}`) {
+  if (!publicOrigin && req.method === 'GET' && req.url === '/' && req.headers.host === `localhost:${port}`) {
     res.writeHead(302, { Location: `${origin}/` });
     return res.end();
   }
-  if (req.headers.host !== `127.0.0.1:${port}`) return json(403, { error: `${origin} で開いてください．` });
+  if (req.headers.host !== new URL(origin).host) return json(403, { error: `${origin} で開いてください．` });
+  if (publicOrigin) {
+    if (req.url === '/lab/') { res.writeHead(302, { Location: '/lab' }); return res.end(); }
+    if (req.url !== '/lab' && !req.url.startsWith('/lab/')) return proxy(req, res);
+    req.url = req.url.slice(4) || '/';
+  }
   try {
     if (req.method === 'GET') {
       if (req.url === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replaceAll('__APP_URL__', app));
+        return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8')
+          .replaceAll('__APP_URL__', publicOrigin || app).replaceAll('__BASE__', publicOrigin ? '/lab' : '')
+          .replace('__NOTE__', publicOrigin ? 'テスト専用．本番には何も送りません．開いている人全員に同じ内容が流れます．' : 'ローカル専用．本番には何も送りません．')
+          .replace('(ローカル)', publicOrigin ? '' : '(ローカル)'));
       }
       if (req.url === '/api/cases') {
         return json(200, cases.map(({ steps, ...entry }) => ({ ...entry, steps: steps.length,
@@ -223,7 +277,8 @@ async function main() {
       weatherEnabled: !!config.weatherEnabled, volcanoEnabled: !!config.volcanoEnabled };
   } catch { console.warn('本番の設定を読めないため，既定値を使います．'); }
   await reset();
-  server.listen(port, '127.0.0.1', () => console.log(`テスト操作画面: ${origin}/\n地図(公開Webと同じ表示): ${app}/?web-preview=1&renderer=native`));
+  server.on('upgrade', upgrade);
+  server.listen(port, process.env.LAB_HOST || '127.0.0.1', () => console.log(`テスト操作画面: ${origin}/${publicOrigin ? 'lab' : ''}\n地図(公開Webと同じ表示): ${publicOrigin || app}/?web-preview=1&renderer=native`));
 }
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => { server.close(); stop().finally(() => process.exit(0)); });

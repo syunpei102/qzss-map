@@ -7,7 +7,7 @@ const { EventStore } = require('../public/display-events.js');
 const EewDisplay = require('../public/eew-display.js');
 const Voice = require('../public/voice-announcer.js');
 
-const DIR = path.join(__dirname, '../public/voice/nemo-3');
+const DIR = path.join(__dirname, '../public/voice/nemo-4');
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json')));
 const clips = new Map(Object.entries(manifest.clips));
 
@@ -284,4 +284,29 @@ test('サイトでも，古い緊急地震速報は読まない．配信では�
   site.allow(); await site.advance(20000); assert.deepEqual(site.keys(), []);
   const stream = lab({ ready: false }); stream.receive(hypocenter()); await stream.advance(420000);
   stream.allow(); await stream.advance(20000); assert.deepEqual(stream.keys(), []);
+});
+
+test('地震のお知らせ文を最後に読み，続報では変わった文だけを読む', async () => {
+  const t = lab(), calm = 'この地震による津波の心配はありません。', watch = '今後の情報に注意してください。';
+  t.receive(hypocenter({ notifications_on_disaster_prevention: [calm] })); await t.advance(30000);
+  assert.deepEqual(t.keys()[0], ['chime', 'quake', 'epicenter:宮城県沖', 'magnitude:7.2', 'depth:40', 'notice:' + calm]);
+  t.receive(intensity(['4'], { notifications_on_disaster_prevention: [calm] })); await t.advance(30000);
+  assert.ok(!t.keys()[1].includes('notice:' + calm), '同じ文は読み直さない');
+  t.receive(intensity(['4'], { notifications_on_disaster_prevention: [calm, watch] })); await t.advance(30000);
+  assert.deepEqual(t.keys()[2], ['chime', 'updated', 'notice:' + watch]);
+});
+
+test('緊急地震速報では，警戒の呼びかけを二重に読まない．「なし」や未知の文は読まない', async () => {
+  const t = lab(); t.receive(eew({ notifications_on_disaster_prevention: ['強い揺れに警戒してください。', 'なし', '未知の文'] })); await t.advance(30000);
+  assert.deepEqual(t.keys(), [['chime', 'eew', 'area:宮城', 'caution:岩手', 'epicenter:宮城県沖', 'magnitude:7.2', 'depth:40', 'predicted:5強']]);
+});
+
+test('お知らせ文の途中で更新されたら，聞き終えていない文も読む', async () => {
+  const t = lab(), a = 'この地震による津波の心配はありません。', b = '今後の情報に注意してください。';
+  t.receive(hypocenter({ notifications_on_disaster_prevention: [a, b] }));
+  for (let i = 0; i < 100 && !t.said.length; i++) await t.advance(100);
+  assert.equal(t.keys()[0].length, 7);
+  await t.advance(5200); // 更新は1.5秒待ってから割り込むので，b を読んでいる途中になる
+  t.receive(hypocenter({ magnitude: '7.4', magnitude_raw: 74, notifications_on_disaster_prevention: [a, b] })); await t.advance(30000);
+  assert.deepEqual(t.keys()[1], ['updated', 'magnitude:7.4', 'notice:' + b]);
 });

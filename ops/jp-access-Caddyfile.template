@@ -47,10 +47,22 @@ eq.shum10.com, oracle-review.eq.shum10.com, info.shum10.com {
     }
 }
 
-replay.shum10.com {
+# lab.… is the public test console (tools/local-lab). It shares this block so
+# that the large JP allowlist is not loaded a fourth time.
+replay.shum10.com, lab.168-138-208-223.sslip.io {
     @outside_jp not remote_ip JP_IPS
     respond @outside_jp "Access is limited to Japan" 403
-    import ops_proxy
+    @lab host lab.168-138-208-223.sslip.io
+    handle @lab {
+        reverse_proxy 127.0.0.1:18100 {
+            transport http {
+                keepalive 4s
+            }
+        }
+    }
+    handle {
+        import ops_proxy
+    }
 }
 
 status.shum10.com {

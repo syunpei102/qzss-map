@@ -40,7 +40,7 @@
 <aside>
   <section>
     <h1>QZSS テスト操作画面</h1>
-    <div class="sub">ローカル専用．本番には何も送りません．</div>
+    <div class="sub">__NOTE__</div>
     <div class="sub" id="production">本番との一致を確認中…</div>
     <div class="row">
       <button class="danger" id="reset">リセット(通報・TTLをすべて消去)</button>
@@ -88,7 +88,7 @@
   <div id="stage"><iframe id="map" title="地図" allow="autoplay"></iframe></div>
 </main>
 <script>
-const APP = '__APP_URL__';
+const APP = '__APP_URL__', BASE = '__BASE__';
 const $ = id => document.getElementById(id);
 const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
 const VIEWS = {
@@ -104,7 +104,7 @@ function loadMap() {
 }
 async function call(route, body) {
   $('error').textContent = '';
-  const res = await fetch(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const res = await fetch(BASE + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   if (!res.ok) { $('error').textContent = (await res.json()).error; throw Error('request failed'); }
   await refresh();
 }
@@ -125,7 +125,7 @@ function render() {
 }
 const duration = s => s >= 3600 ? `${Math.floor(s / 3600)}時間${Math.floor(s % 3600 / 60)}分` : `${Math.floor(s / 60)}分${s % 60}秒`;
 async function refresh() {
-  const state = await (await fetch('/api/state')).json();
+  const state = await (await fetch(BASE + '/api/state')).json();
   for (const box of document.querySelectorAll('[data-setting]')) box.checked = state.settings[box.dataset.setting];
   const run = state.run;
   $('status').innerHTML = `${run ? `<div>投入 ${run.done}/${run.total}${run.finished ? ' 完了' : ' 実行中'}${run.error ? ` <span id="error">${escape(run.error)}</span>` : ''}</div>` : ''}
@@ -157,14 +157,14 @@ $('settings').addEventListener('change', e => call('/api/settings', { [e.target.
 $('view').onchange = loadMap;
 $('reload').onclick = loadMap;
 (async () => {
-  cases = await (await fetch('/api/cases')).json();
+  cases = await (await fetch(BASE + '/api/cases')).json();
   render();
   loadMap();
   await refresh();
   setInterval(() => refresh().catch(() => {}), 1500);
-  const p = await (await fetch('/api/production')).json();
-  $('production').textContent = !p.production ? `ローカル v${p.local}(本番に接続できず未確認)`
-    : p.different.length ? `ローカル v${p.local} / 本番 v${p.production}：違いあり(${p.different.join(', ')})`
+  const p = await (await fetch(BASE + '/api/production')).json();
+  $('production').textContent = !p.production ? `この画面 v${p.local}(本番に接続できず未確認)`
+    : p.different.length ? `この画面 v${p.local} / 本番 v${p.production}：違いあり(${p.different.join(', ')})`
     : `本番 v${p.production} と同じコードで動作中`;
 })();
 </script>
