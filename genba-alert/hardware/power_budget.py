@@ -38,6 +38,14 @@ def terminal_day(work_cycle, rest_cycle, work_beat_min, rest_beat_min,
     }
 
 
+def alarm_minutes(limit_min=10, steady_s=30, on_s=5, every_s=30):
+    """ボタンが押されないまま鳴り終えたときの，1回分の鳴動時間(分)．
+
+    はじめの30秒は鳴らし続け，その後は30秒ごとに5秒だけ鳴らし，10分で止める．
+    """
+    return (steady_s + (limit_min * 60 - steady_s) / every_s * on_s) / 60
+
+
 def days(use, capacity=1000):
     return capacity * USABLE / (sum(use.values()) + capacity * SELF_DISCHARGE)
 
@@ -64,6 +72,16 @@ def main():
         use = terminal_day(**case)
         print(f"{name}: 1日{sum(use.values()):.1f}mAh → 1000mAhで約{days(use):.0f}日")
         print("   " + "，".join(f"{k}{v:.1f}" for k, v in use.items()))
+    once = alarm_minutes()
+    print(f"\n警報1回(押されず10分続いたとき)の鳴動は{once:.1f}分")
+    for capacity in (1000, 1500):
+        for scale in (1, 2):
+            row = []
+            for times in (1, 3, 5):
+                use = terminal_day(**dict(AFTER, alarm_min=0))
+                use["警報"] = sum(ALARM_MA.values()) * scale * once * times / 60
+                row.append(f"1日{times}回 約{days(use, capacity):.0f}日")
+            print(f"{capacity}mAh，警報の電流が想定の{scale}倍: " + "，".join(row))
     for watt in (4, 5, 6):
         print(f"基地局 {watt}W: 停電後 約{base_hours(watt):.0f}時間")
 
