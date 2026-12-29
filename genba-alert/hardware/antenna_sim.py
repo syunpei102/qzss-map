@@ -49,7 +49,7 @@ def solve(antenna, others, reactance):
     field = text[text.index("ANTENNA INPUT PARAMETERS"):].splitlines()[3].split()
     rows = [r.split() for r in text[text.index("RADIATION PATTERNS"):].splitlines()[5:]]
     return complex(float(field[6]), float(field[7])), [
-        [float(v) for v in r[:4]] for r in rows if len(r) >= 8]
+        [float(v) for v in r[:4]] for r in rows if len(r) >= 8 and r[0] != "DATA"]
 
 
 def linear(db):
