@@ -2,6 +2,7 @@
 
 みちびきの災危通報を受信し，**ラズパイ1台**で回転灯とスピーカーを動かす．
 インターネット，SIM，パソコン，ディスプレイは使わない(導入作業のときだけネットが必要)．
+作業員が身につける端末と中継機も使える([設計と手順](hardware/README.md))．端末がなくても動く．
 
 ```text
 空 ─ アンテナ ─ 受信機 ─USB─ ラズパイ ─┬─ リレー基板 CH1 ─ 回転灯
@@ -196,7 +197,12 @@ sudo systemctl start genba-alert
 | `voice_names.py` | 先に音声を作っておく地名などの一覧 |
 | `sounds.py` | サイレンとチャイムの作成，読み上げの強調 |
 | `safety_check.py` | 端末の返事から，退避の状況と場所の目安をまとめる |
-| `dashboard.py` `dashboard.html` | 退避の状況を見る画面．今はデモだけ([説明](hardware/README.md#ダッシュボード)) |
+| `dashboard.py` `dashboard.html` | 退避の状況を見る画面([説明](hardware/README.md#ダッシュボード)) |
+| `protocol.py` `base_link.py` `site_radio.py` | 端末と中継機への無線とLANのやりとり |
+| `register.py` | 鍵を作り，端末と中継機に番号を書き込む |
+| `office.py` | ネットがある現場で，本社からも状況を見る |
+| `firmware/` | 端末と中継機のソフト(ESP-IDF) |
+| `hardware/` | [端末と中継機の設計，基板，測定手順](hardware/README.md) |
 | `main.py` | 全体の起動，受信機の自動検出，受信断の監視 |
 | `hazard_names.json` | 災害名の日本語訳(`public/main.js` からのコピー) |
 

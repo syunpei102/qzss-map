@@ -26,8 +26,13 @@ def wor_ua(cycle_s):
 
 
 def heartbeat_mah():
-    """つながり確認1回分: 起動0.6秒，送信0.1秒，返事待ち0.5秒．"""
-    return (MCU_MA * 0.6 + TX_MA * 0.1 + RX_MA * 0.5) / 3600
+    """つながり確認1回分: 起動0.6秒，送信0.1秒，返事待ち1.5秒(ソフトは最長3.5秒待つ)．"""
+    return (MCU_MA * 0.6 + TX_MA * 0.1 + RX_MA * 1.5) / 3600
+
+
+def after_alarm_mah(minutes=30):
+    """警報1回のあと，全員の確認がそろうまで受信し続ける分．30分は仮定で，ソフトの上限は2時間．"""
+    return RX_MA * minutes / 60
 
 
 def terminal_day(work_cycle, rest_cycle, work_beat_min, rest_beat_min,
@@ -76,16 +81,18 @@ def base_hours(watt, battery_wh=12.8 * 6, depth=0.8, efficiency=0.85):
 # 改良前: 評価用マイコン基板(44uA)＋その他，いつも0.5秒周期，5分ごとの確認，最長10分鳴り続ける
 BEFORE = dict(work_cycle=0.5, rest_cycle=0.5, work_beat_min=5, rest_beat_min=5,
               sleep_ua=60, blink_ua=20, alarm_min=10)
-# 改良後: 単体マイコン，作業中1秒・動きがない間3秒周期，鳴動は区切る
-AFTER = dict(work_cycle=1, rest_cycle=3, work_beat_min=10, rest_beat_min=30,
-             sleep_ua=25, blink_ua=5, alarm_min=2)
+# 今のソフト: 単体マイコン，いつも1秒周期，鳴動は区切る．
+# 眠っている回路は，ESP32-C6のlight sleep 約180uA＋電源，動きセンサーなど約20uAの仮定
+AFTER = dict(work_cycle=1, rest_cycle=1, work_beat_min=10, rest_beat_min=30,
+             sleep_ua=200, blink_ua=5, alarm_min=2)
+# 周辺回路も眠らせられたとき(実験的な設定．今は使っていない)
+DEEPER = dict(AFTER, sleep_ua=55)
 
 
 def main():
-    cases = [("改良前", BEFORE), ("改良後", AFTER),
-             ("改良後，毎日10分鳴った場合", dict(AFTER, alarm_min=10)),
-             ("改良後，動きの判定が働かない場合",
-              dict(AFTER, rest_cycle=1, rest_beat_min=10))]
+    cases = [("改良前", BEFORE), ("今のソフト", AFTER), ("もっと深く眠らせられたとき", DEEPER),
+             ("今のソフト，毎日10分鳴った場合", dict(AFTER, alarm_min=10)),
+             ("今のソフト，動きの判定が働かない場合", dict(AFTER, rest_beat_min=10))]
     for name, case in cases:
         use = terminal_day(**case)
         print(f"{name}: 1日{sum(use.values()):.1f}mAh → 1000mAhで約{days(use):.0f}日")
@@ -98,8 +105,11 @@ def main():
             for times in (1, 3, 5):
                 use = terminal_day(**dict(AFTER, alarm_min=0))
                 use["警報"] = sum(ALARM_MA.values()) * scale * once * times / 60
+                use["警報後の受信"] = after_alarm_mah() * times
                 row.append(f"1日{times}回 約{days(use, capacity):.0f}日")
             print(f"{capacity}mAh，警報の電流が想定の{scale}倍: " + "，".join(row))
+    use = dict(terminal_day(**dict(AFTER, alarm_min=0)))
+    print(f"警報が1回もない日が続くとき 約{days(use):.0f}日")
     print("\n中継機(6800mAh，LANにつないだまま)")
     for name, wifi, scale in [("マイコンを眠らせない", WIFI_AWAKE_MA, 1),
                               *[(f"眠らせる({k})", v, 1) for k, v in WIFI_SLEEP_MA.items()],
