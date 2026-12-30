@@ -1,0 +1,239 @@
+"""基地局の無線機(E220)，構内LAN，画面を動かし，base_link.py につなぐ．
+
+config.toml の [terminals] を設定したときだけ使う．無線機が動かなくても，放送と回転灯は止めない．
+"""
+import collections
+import os
+import socket
+import sys
+import threading
+import time
+
+import protocol as p
+from base_link import BaseLink, Counter
+from dashboard import Hub, make_server
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LAN_PORT = 47100
+NORMAL, WOR_SEND, CONFIG = 0, 1, 3     # E220のM1，M0の組み合わせ
+GAP_S = 0.012                          # この時間途切れたら，1つの電文の終わり
+
+
+class E220:
+    """E220-900T22S(JP)．設定は firmware/common/device/e220.c と同じ．"""
+
+    def __init__(self, port, pins, channel=0, serial_=None, clock=time.monotonic, sleep=time.sleep):
+        self.pins, self.channel, self.clock, self.sleep = pins, channel, clock, sleep
+        if serial_ is None:
+            import serial
+            serial_ = serial.Serial(port, 9600, timeout=0)
+        self.serial, self.mode, self.data, self.at = serial_, None, b"", 0
+        self.queue = collections.deque()
+
+    def _ready(self, seconds):
+        until = self.clock() + seconds
+        while not self.pins.idle():
+            if self.clock() > until:
+                return False
+            self.sleep(.002)
+        return True
+
+    def _set_mode(self, mode):
+        if mode != self.mode:
+            self._ready(1.5)
+            self.sleep(.003)
+            self.pins.mode(mode & 1, mode >> 1)
+            self.sleep(.005)
+            self._ready(1.5)
+            self.mode = mode
+
+    def _command(self, data, size):
+        self.serial.reset_input_buffer()
+        self.serial.write(data)
+        got, until = b"", self.clock() + .5
+        while len(got) < size and self.clock() < until:
+            got += self.serial.read(size - len(got))
+            self.sleep(.005)
+        return got
+
+    def start(self):
+        """設定を読み，違うときだけ書く(書ける回数に限りがあるため)．"""
+        want = bytes((0xFF, 0xFF, 0x70, 0x01, self.channel, 0x81))
+        self._set_mode(CONFIG)
+        for _ in range(3):
+            got = self._command(b"\xc1\x00\x06", 9)
+            if len(got) == 9 and got[0] == 0xC1 and got[3:] != want:
+                got = self._command(b"\xc0\x00\x06" + want, 9)
+            if got[3:] == want:
+                self._set_mode(NORMAL)
+                self.serial.reset_input_buffer()
+                return
+        raise OSError("無線機から答えがありません．配線とUARTの設定を確かめてください")
+
+    def send(self, frame, wor):
+        self.queue.append((frame, wor))
+
+    def step(self):
+        """届いた電文があれば(電文，強さ)を返す．なければ，待っている送信を1つ行う．"""
+        chunk = self.serial.read(256)
+        if chunk:
+            self.data, self.at = self.data + chunk, self.clock()
+        if self.data:
+            if self.clock() - self.at < GAP_S:
+                return None
+            data, self.data = self.data, b""
+            return data[:-1], data[-1] - 256
+        if self.queue and self.pins.idle():
+            frame, wor = self.queue.popleft()
+            self._set_mode(WOR_SEND if wor else NORMAL)
+            self.serial.write(frame)
+            self.serial.flush()
+            self.sleep(.01)
+            self._ready(4)
+            self._set_mode(NORMAL)
+        return None
+
+
+class Pins:
+    def __init__(self, m0, m1, aux):
+        from gpiozero import DigitalInputDevice, DigitalOutputDevice
+        self.m0, self.m1 = DigitalOutputDevice(m0), DigitalOutputDevice(m1)
+        self.aux = DigitalInputDevice(aux, pull_up=True)
+
+    def mode(self, m0, m1):
+        self.m0.value, self.m1.value = m0, m1
+
+    def idle(self):
+        return not self.aux.is_active       # pull_up=True では，Highのとき is_active が False
+
+
+class Lan:
+    """構内LAN．中継機のアドレスは，正しい電文が届いたときに覚える．それまでは全体へ送る．"""
+
+    def __init__(self, port=LAN_PORT, host="0.0.0.0", everyone="255.255.255.255"):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        self.sock.bind((host, port))
+        self.known, self.everyone = {}, (everyone, port)
+
+    def send(self, frame, relay):
+        try:
+            self.sock.sendto(frame, self.known.get(relay, self.everyone))
+        except OSError:
+            pass                             # LANがなくても，LoRaで届ける
+
+    def receive_forever(self, link):
+        while True:
+            try:
+                data, source = self.sock.recvfrom(512)
+            except OSError:
+                if self.sock.fileno() < 0:
+                    return
+                time.sleep(1)
+                continue
+            relay = data[2] - p.RELAY if len(data) > 2 else 0
+            if link.receive(data, relay=relay):
+                self.known[relay] = source
+
+
+def read_key(path):
+    with open(path, encoding="ascii") as f:
+        key = bytes.fromhex(f.read().strip())
+    if len(key) != 16:
+        raise ValueError(f"{path} の鍵の長さが違います")
+    return key
+
+
+class SiteSystem:
+    """[terminals] の設定から，無線，LAN，画面，本社への知らせをまとめて動かす．"""
+
+    def __init__(self, config, radio=None, lan=None, folder=HERE):
+        c = config["terminals"]
+        names = {int(k): str(v) for k, v in c["names"].items()}
+        places = {c.get("base_name", "基地局"): tuple(c.get("base_place", (50, 50)))}
+        for relay in c.get("relays", []):
+            places[relay["name"]] = tuple(relay.get("place", (50, 50)))
+        if len(places) != 1 + len(c.get("relays", [])):
+            raise ValueError("中継機の名前が重なっています")
+        if not 1 <= c.get("site", 1) <= 255 or not 0 <= c.get("channel", 0) <= 14:
+            raise ValueError("siteは1〜255，channelは0〜14です")
+        pin = str(c.get("pin", ""))
+        if c.get("screen_lan", False) and not (pin.isdigit() and len(pin) >= 6):
+            raise ValueError("画面をLANで見るには，6桁以上の数字の pin が必要です")
+        self.settings, self.hub = c, Hub(names, places, time.monotonic)
+        self.radio = radio or _Later(c)
+        self.lan = lan or Lan()
+        os.makedirs(os.path.join(folder, "state"), exist_ok=True)
+        self.link = BaseLink(self.hub, self.radio, self.lan, read_key(os.path.join(folder, c.get("key_file", "radio.key"))),
+                             c.get("site", 1), Counter(os.path.join(folder, "state", "radio.json")), time.monotonic)
+        self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
+                                  c.get("screen_port", 8090), pin or None)
+        self.office = None
+        if "office" in config:
+            from office import Uploader
+            self.office = Uploader(self.hub, config["office"], folder)
+
+    def start(self):
+        jobs = [self._radio_forever, self._tick_forever, self.server.serve_forever, lambda: self.lan.receive_forever(self.link)]
+        if self.office:
+            jobs.append(self.office.run_forever)
+        for job in jobs:
+            threading.Thread(target=job, daemon=True).start()
+        print(f"📟 端末{len(self.hub.names)}台，中継機{self.link.relays}台．画面: http://127.0.0.1:{self.server.server_port}/")
+
+    def on_alert(self, alert):
+        """放送を止めないよう，ここで起きた異常は記録だけする．"""
+        try:
+            self.link.on_alert(alert)
+        except Exception as e:
+            print(f"❌ 端末へ送れませんでした: {e!r}", file=sys.stderr)
+
+    def _radio_forever(self):
+        base = self.link.names[0]
+        while True:
+            try:
+                self.radio.start()
+                print("✅ 端末用の無線機とつながりました")
+                while True:
+                    got = self.radio.step()
+                    self.hub.receiver_seen(base, "LAN")
+                    if got:
+                        self.link.receive(*got)
+                    else:
+                        time.sleep(.004)
+            except Exception as e:
+                print(f"⚠️ 端末用の無線機が使えません．端末には直接届きません: {e}", file=sys.stderr)
+                time.sleep(10)
+
+    def _tick_forever(self):
+        while True:
+            try:
+                self.link.tick()
+            except Exception as e:
+                print(f"❌ 無線の処理で異常: {e!r}", file=sys.stderr)
+                time.sleep(1)
+            time.sleep(.02)
+
+
+class _Later:
+    """無線機を，使えるようになるまで何度でも開き直す．開けない間の送信は，古くなるので捨てる．"""
+
+    def __init__(self, c):
+        self.c, self.real, self.pins = c, None, None
+
+    def start(self):
+        if self.pins is None:
+            self.pins = Pins(self.c.get("m0_gpio", 22), self.c.get("m1_gpio", 27), self.c.get("aux_gpio", 17))
+        old, self.real = self.real, None
+        if old:
+            old.serial.close()
+        radio = E220(self.c.get("port", "/dev/serial0"), self.pins, self.c.get("channel", 0))
+        radio.start()
+        self.real = radio
+
+    def send(self, frame, wor):
+        if self.real:
+            self.real.send(frame, wor)
+
+    def step(self):
+        return self.real.step()

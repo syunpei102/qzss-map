@@ -62,7 +62,7 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 <ul id="sum" aria-live="polite"></ul>
 <div class="cols">
 <section><h2>どこから探し始めるか</h2><div id="map"></div>
-<p class="note">返事を最も強く受けた中継機からの推定で，外れることがあります．返事を受けた時刻の場所で，今いる場所ではありません．声・無線・点呼と合わせ，探しに入るかは現場の責任者が決めてください．</p></section>
+<p class="note">返事を受けた電波の強さやWi-Fiからの推定で，外れることがあります．返事を受けた時刻の場所で，今いる場所ではありません．声・無線・点呼と合わせ，探しに入るかは現場の責任者が決めてください．</p></section>
 <section><h2 id="lh">退避を確認できない人</h2><ul id="list"></ul>
 <details><summary id="dh">確認できた人</summary><ul id="done"></ul></details></section>
 </div>
@@ -105,9 +105,9 @@ function draw(){
   $('lh').textContent=a?(left.length?`退避を確認できない人 ${left.length}人`:'全員の退避を確認しました'):'登録している人';
   $('list').replaceChildren(...(a?left:P).map(p=>{const l=el('li'),d=el('div'),t=el('strong','',p.name);d.append(t);
     if(p.code){d.append(el('span','tag '+p.code,p.status));const q=el('p');
-      if(p.place){q.append(`${p.place.receivers.join('か')}の近く(推定)・`,el('span',p.place.old?'old':'',ago(p.place.age)+(p.place.old?'．古い':'')))}else q.append('場所の手がかりなし');
+      if(p.place){q.append(`${p.place.receivers.join('か')}${p.place.metres==null?'の近く':`から約${Math.max(10,Math.round(p.place.metres/10)*10)}m`}(${p.place.by}で推定)・`,el('span',p.place.old?'old':'',ago(p.place.age)+(p.place.old?'．古い':'')))}else q.append('場所の手がかりなし');
       if(p.moving!=null)q.append('・動き'+(p.moving?'あり':'なし'));d.append(q);
-    }l.append(d);return l}));
+    }else{const q=el('p','',p.seen==null?'端末からまだ連絡がありません':`端末の連絡 ${ago(p.seen)}・電池${p.battery}%`);if(p.seen==null||p.seen>5400||p.battery<=20)q.className='old';d.append(q)}l.append(d);return l}));
   $('dh').textContent=`確認できた人 ${ok.length}人`;
   $('done').replaceChildren(...ok.map(p=>el('li','',p.name)));
   $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,e.text);return l}));
@@ -121,8 +121,9 @@ async function call(){
 async function poll(){
   if(busy||($('pin').hidden===false&&!pin))return;busy=true;
   try{await call()}catch{}busy=false;
-  const s=Math.round((Date.now()-last)/1000),bad=last?s>=6:true;$('lost').hidden=!bad;
-  if(bad)$('lost').textContent=last?`基地局と通信できません．下の表示は${span(s)}前のものです．無線と点呼で確かめてください`:'基地局と通信できません'}
+  const s=Math.round((Date.now()-last)/1000),far=S&&S.office,late=far&&(far.age==null||far.age>=60),bad=last?s>=6||late:true;$('lost').hidden=!bad;
+  if(bad&&last&&s<6)$('lost').textContent=far.age==null?'現場からまだ届いていません':`現場から${span(far.age)}届いていません．下の表示はその時のものです．電話などで現場に確かめてください`;
+  else if(bad)$('lost').textContent=last?`基地局と通信できません．下の表示は${span(s)}前のものです．無線と点呼で確かめてください`:'基地局と通信できません'}
 $('pin').addEventListener('submit',e=>{e.preventDefault();pin=$('code').value;$('code').value='';$('pinmsg').textContent='';poll()});
 if(FRAMES){demo();setInterval(()=>{frame=(frame+1)%FRAMES.length;demo()},1500)}
 else{poll();setInterval(poll,2000)}

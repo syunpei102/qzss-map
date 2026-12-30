@@ -63,12 +63,13 @@ def sfrbx_enable_command(key):
 
 
 class App:
-    def __init__(self, config, announcer, clock=time.monotonic):
+    def __init__(self, config, announcer, clock=time.monotonic, terminals=None):
         self.site = Site.from_config(config)
         self.training = bool(config.get("alarm", {}).get("training", False))
         self.lost_seconds = config.get("receiver", {}).get("lost_seconds", 300)
         self.announce_lost = config.get("receiver", {}).get("announce_lost", False)
         self.announcer = announcer
+        self.terminals = terminals       # 作業員の端末へ送る(site_radio.SiteSystem)．使わなければNone
         self.clock = clock
         self.history = AlertHistory()
         self._time = None       # (衛星の時刻, その時の単調時計)
@@ -119,6 +120,8 @@ class App:
         for alert in alerts:
             if self.history.accept(alert, self.clock()):
                 self.announcer.submit(alert)
+                if self.terminals:
+                    self.terminals.on_alert(alert)
                 print(f"🛰️ {name}: {sentence}")
 
     def _on_signal(self):
@@ -298,6 +301,14 @@ def main():
     if args.prepare:
         prepare()
         return
+    terminals = None
+    if config.get("terminals", {}).get("enabled") and not args.dry_run:
+        try:
+            from site_radio import SiteSystem
+            terminals = SiteSystem(config)
+            terminals.start()
+        except Exception as e:  # 端末が使えなくても，放送は動かす
+            print(f"❌ 端末への送信を始められません．放送だけ動かします: {e}")
     announcer = Announcer(
         speaker,
         Relay("回転灯", output.get("light_gpio", 26), active_low, args.dry_run),
@@ -324,9 +335,15 @@ def main():
                 print(f"▶️ {TEST_NAMES[name]}({name})")
                 for alert in test_alerts(name, args.real_voice):
                     announcer.submit(alert)
+                    if terminals:
+                        terminals.on_alert(alert)       # 端末でも「これは訓練です」と鳴る
                 announcer.wait_idle()
+            if terminals:
+                input("端末の返事を画面で確かめ，終わったらEnterを押してください: ")
+                terminals.link.end()
+                time.sleep(3 * (terminals.link.relays + 1) + 2)   # 終わりの合図が届くまで待つ
             return
-        app = App(config, announcer)
+        app = App(config, announcer, terminals=terminals)
         names = config.get("site", {}).get("prefectures") or ["全国"]
         print(f"📍 対象: {'、'.join(names)}")
 

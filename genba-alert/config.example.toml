@@ -43,3 +43,41 @@ broadcast_gpio = 20
 relay_active_low = true
 # 音声の出力先．"default" で鳴らない場合は aplay -L で確認する
 audio_device = "default"
+
+# ---- 作業員の端末を使うとき．使わなければ enabled = false のまま
+[terminals]
+enabled = false
+# 現場の番号(1〜255)と，LoRaのチャンネル(0〜14)．近くの別の現場と違う値にする
+site = 1
+channel = 0
+# 中継機が警報の間だけ出すWi-Fiのチャンネル．現場のWi-Fiの親機と同じにする
+wifi_channel = 1
+# 鍵は python3 register.py keys で作る
+key_file = "radio.key"
+# 無線機E220のつなぎ先．GPIOはBCM番号(配線は hardware/README.md)
+port = "/dev/serial0"
+m0_gpio = 22
+m1_gpio = 27
+aux_gpio = 17
+# 退避の状況の画面．screen_lan = true で，同じLANのタブレットからも見る(6桁以上の pin が必要)
+screen_port = 8090
+screen_lan = false
+pin = ""
+# 図の中の位置．左上が[0, 0]，右下が[100, 100]
+base_name = "事務所"
+base_place = [16, 74]
+
+[terminals.names]
+1 = "作業員1"
+2 = "作業員2"
+
+# 中継機．上から順に1番，2番…になる(8台まで)
+# [[terminals.relays]]
+# name = "資材置場"
+# place = [40, 30]
+
+# ---- 離れた本社でも見るとき(スターリンクなど，ネットがある現場だけ)．office.py を参照
+# [office]
+# url = "https://example.com/api/report"
+# key_file = "office.key"
+# names = true        # false なら，名前と記録を現場の外へ送らない

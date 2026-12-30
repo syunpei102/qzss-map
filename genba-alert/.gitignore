@@ -2,3 +2,9 @@ venv/
 config.toml
 __pycache__/
 voice_cache/
+radio.key
+office.key
+state/
+firmware/*/build/
+firmware/*/sdkconfig
+firmware/*/sdkconfig.old

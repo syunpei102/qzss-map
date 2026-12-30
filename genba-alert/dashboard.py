@@ -5,7 +5,7 @@
   python3 dashboard.py --demo --lan --pin 123456   同じLANのタブレットからも見る
 
 ブラウザで http://127.0.0.1:8090/ を開く．インターネットは使わない．
-無線の受信部はまだないので，今はデモだけ．受信部ができたら Hub に返事を渡す．
+本番は，config.toml の [terminals] を設定すると main.py がこの画面を動かす．
 """
 import argparse
 import hmac
@@ -210,8 +210,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None):
-    handler = type("SiteHandler", (Handler,), dict(hub=hub, pin=pin, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -246,7 +246,7 @@ def main():
             out.write(text.replace("/*DEMO*/null", frames, 1))
         return
     if not args.demo:
-        parser.error("無線の受信部がまだないので，今は --demo だけ使えます")
+        parser.error("本番の画面は，config.toml の [terminals] を設定すると main.py が動かします．ここでは --demo だけ使えます")
     if args.pin is not None and not (args.pin.isdigit() and len(args.pin) >= 6):
         parser.error("--pin は6桁以上の数字にしてください")
     if args.lan and not args.pin:

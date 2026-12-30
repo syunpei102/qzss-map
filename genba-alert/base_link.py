@@ -74,7 +74,6 @@ class BaseLink:
         self.windows, self.jobs = {}, []              # jobs: (時刻, 関数)
         self.lan_wait = {}                            # (中継機, 番号) -> [電文, 次に送る時刻, 残り回数]
         self.active = None                            # 今の警報: dict
-        self.key_active = None
         self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
 
     # ---- 送る
@@ -107,13 +106,13 @@ class BaseLink:
             self._at(zero + p.send_at(self.relays, turn, 0), on_air)
         self._run()
 
-    def start(self, kind, title, training=False, key=None):
+    def start(self, kind, title, training=False, alert=None):
         with self.lock:
             now = self.clock()
             self.jobs.clear()
             self.said.clear()
             self.active = dict(number=self.counter.next_alert(), kind=kind, training=training, round=0,
-                               started=now, all_safe=None, ack_due=False, key=key)
+                               started=now, all_safe=None, ack_due=False, alert=alert)
             self.hub.start_alert(self.active["number"], title)
             self._broadcast(list(self.hub.names))
 
@@ -130,10 +129,21 @@ class BaseLink:
     def on_alert(self, alert):
         """放送する通報を受け取る．急を要するものだけを端末へ送る．"""
         if alert.clear:
-            if self.active and self.active["key"] and any(k.startswith(alert.keys) for k in self.active["key"]):
+            if self.active and self.active["alert"] and self.active["alert"].cleared_by(alert):
                 self.end()
-        elif alert.level >= 2:
-            self.start(terminal_kind(alert), alert.text, alert.training, alert.keys)
+        elif alert.level >= 2 and self._worth_ringing(alert):
+            self.start(terminal_kind(alert), alert.text, alert.training, alert)
+
+    def _worth_ringing(self, alert):
+        """端末は1つの指示しか出せない．今の指示より大事なときだけ鳴らし直す(放送は全部流れる)．"""
+        a = self.active
+        if not a or a["training"] and not alert.training:
+            return True
+        if a["kind"] == p.HIGH_GROUND:                    # 津波の避難中は，ほかの指示で上書きしない
+            return terminal_kind(alert) == p.HIGH_GROUND
+        # 緊急地震速報のすぐ後に来る震度の情報で，退避の確認をやり直させない
+        follow_up = alert.key.removeprefix("training|").startswith("intensity")
+        return not (follow_up and a["kind"] == p.QUAKE and self.clock() - a["started"] < 600)
 
     def _ack(self):
         a = self.active
