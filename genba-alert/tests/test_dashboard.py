@@ -55,19 +55,17 @@ class DashboardTest(unittest.TestCase):
         self.now += dashboard.LINK_LOST_S + 1
         self.assertEqual(self.hub.state()["receivers"][1]["link"], "切断")
 
-    def test_voice_confirmation_and_undo_over_http(self):
+    def test_screen_cannot_mark_anyone_safe(self):
         self.serve()
-        code, text = self.ask("/api/confirm", {"id": 1, "on": True}, X_Genba="1")
-        self.assertEqual((code, json.loads(text)["people"][0]["code"]), (200, "voice"))
-        code, text = self.ask("/api/confirm", {"id": 1, "on": False}, X_Genba="1")
-        self.assertEqual(json.loads(text)["people"][0]["code"], "silent")
+        self.assertEqual(self.ask("/api/confirm", {"id": 1, "on": True})[0], 501)
+        self.assertEqual(json.loads(self.ask("/api/state")[1])["people"][0]["code"], "silent")
 
-    def test_bad_writes_are_refused(self):
+    def test_only_listed_fonts_are_served(self):
         self.serve()
-        self.assertEqual(self.ask("/api/confirm", {"id": 1, "on": True})[0], 404)
-        for body in (b"x", b"[]", {"id": "1", "on": True}, {"id": 1}, {"id": True, "on": True}, b"9" * 300):
-            self.assertEqual(self.ask("/api/confirm", body, X_Genba="1")[0], 400, body)
-        self.assertEqual(self.ask("/api/confirm", {"id": 9, "on": True}, X_Genba="1")[0], 409)
+        for path in ("/fonts/../dashboard.py", "/fonts/OFL.txt", "/dashboard.py"):
+            self.assertEqual(self.ask(path)[0], 404)
+        for path in dashboard.FONTS:
+            self.assertTrue(os.path.getsize(os.path.dirname(dashboard.PAGE) + path) > 1000)
 
     def test_pin_guards_names_and_blocks_guessing(self):
         self.serve(pin="123456")

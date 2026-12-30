@@ -2,13 +2,19 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>退避の状況</title>
-<meta name="claude:search" content="工事現場で警報を送ったあと，作業員の受信と退避の状況を見る画面．未確認の人が，どの中継機の近くにいそうかを現場の図と一覧で示し，声で確認した人を記録できる．作り物のデータで動くデモを含む．安否確認ダッシュボード．">
+<meta name="claude:search" content="工事現場で警報を送ったあと，作業員の受信と退避の状況を見る画面．未確認の人が，どの中継機の近くにいそうかを現場の図と一覧で示し．作り物のデータで動くデモを含む．安否確認ダッシュボード．">
 <style>
+/*FONT*/
+@font-face{font-family:Roboto;font-weight:400;font-display:swap;src:url(/fonts/Roboto-400.woff2)}
+@font-face{font-family:Roboto;font-weight:700;font-display:swap;src:url(/fonts/Roboto-700.woff2)}
+@font-face{font-family:"Noto Sans JP";font-weight:400;font-display:swap;src:url(/fonts/NotoSansJP-400.woff2)}
+@font-face{font-family:"Noto Sans JP";font-weight:700;font-display:swap;src:url(/fonts/NotoSansJP-700.woff2)}
+/*FONT-END*/
 :root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#16181b,#f3f4f5);--dim:light-dark(#555b63,#aeb4bc);--line:light-dark(#d5d8dc,#3a3f46);--soft:light-dark(#f2f3f4,#202327);
 --red:light-dark(#c4161c,#ff6b66);--redbg:light-dark(#ffe9e7,#4a1a1a);--org:light-dark(#8f4700,#ffb35c);--orgbg:light-dark(#fff0d9,#442c0c);--ok:light-dark(#0b6b3a,#6fd79c);--band:#b3141a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,"Noto Sans JP",sans-serif;overflow-x:clip}
 header,main,#lost,#demo{padding-inline:max(16px,3vw)}
 header{background:var(--band);color:#fff;padding-block:14px 18px}header.calm{background:#24452f}
 h1{font-size:clamp(22px,3.6vw,36px);line-height:1.2;margin:0}header p{margin:2px 0 0;font-size:15px}
@@ -32,7 +38,7 @@ h2{font-size:19px;margin:0 0 8px}
 .who.waiting{background:var(--orgbg);color:var(--org)}.who.silent{background:var(--redbg);color:var(--red)}
 .note{font-size:14px;color:var(--dim);margin:8px 0 0}
 #list{list-style:none;margin:0;padding:0}
-#list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+#list li{padding:12px 0;border-top:1px solid var(--line)}
 #list strong{font-size:18px}#list p{margin:0;font-size:15px}
 .tag{font-size:14px;font-weight:700;padding:2px 8px;border-radius:4px;margin-inline-start:6px;display:inline-block}
 .tag.silent{background:var(--redbg);color:var(--red)}.tag.waiting{background:var(--orgbg);color:var(--org)}
@@ -40,11 +46,8 @@ h2{font-size:19px;margin:0 0 8px}
 button,input{font:inherit;min-height:44px;border-radius:6px;padding:6px 14px}
 button{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-weight:700;cursor:pointer}
 button.go{background:var(--ink);color:var(--bg)}button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
-.ask{display:flex;flex-wrap:wrap;gap:8px;justify-content:end}
-.quiet{border-width:1px;font-weight:400}
 details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;min-height:36px;font-weight:700}
 #done li,#log li{padding:5px 0}#done,#log{list-style:none;margin:0;padding:0;font-size:15px}
-#done li{display:flex;justify-content:space-between;align-items:center;gap:10px}
 #log time{display:inline-block;width:7.5em;color:var(--dim)}
 #pin{max-width:360px;margin:40px auto;display:grid;gap:10px}#pin input{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-size:20px}
 @media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.cols>section:first-child{order:2}}
@@ -70,9 +73,8 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 const FRAMES=/*DEMO*/null;                // デモ用に書き出したときだけ入る．本番では必ずnull
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ago=s=>s<60?`${s}秒前`:`${Math.floor(s/60)}分${s%60}秒前`,span=s=>s<60?`${s}秒`:`${Math.floor(s/60)}分${s%60}秒`;
-let S=null,asking=null,pin='',last=0,busy=false,voiced=new Set(),frame=0;
+let S=null,pin='',last=0,busy=false,frame=0;
 const open=p=>p.code==='waiting'||p.code==='silent';
-const button=(text,cls,act,id)=>{const b=el('button',cls,text);b.type='button';b.dataset.act=act;b.dataset.id=id;return b};
 
 function tidy(nodes){                    // 札を図の中に収め，重なったら下へずらす
   const box=$('map');box.style.minHeight='';if(!nodes.length||getComputedStyle(nodes[0]).position!=='absolute')return;
@@ -82,7 +84,7 @@ function tidy(nodes){                    // 札を図の中に収め，重なっ
     n.style.cssText=`left:${x}px;top:${y}px;transform:none`;done.push({x,y,w,h});bottom=Math.max(bottom,y+h+12)}
   box.style.minHeight=bottom+'px'}
 function draw(){
-  const focus=document.activeElement?.dataset,keep=focus?.act&&[focus.act,focus.id],a=S.alert;
+  const a=S.alert;
   $('pin').hidden=true;$('view').hidden=false;$('demo').hidden=!S.demo;
   $('top').className=a?'':'calm';$('title').textContent=a?a.title:'待機中．警報は出ていません';
   $('sub').textContent=a?`警報から${span(a.elapsed)}`:`登録${S.people.length}人`;
@@ -105,32 +107,24 @@ function draw(){
     if(p.code){d.append(el('span','tag '+p.code,p.status));const q=el('p');
       if(p.place){q.append(`${p.place.receivers.join('か')}の近く(推定)・`,el('span',p.place.old?'old':'',ago(p.place.age)+(p.place.old?'．古い':'')))}else q.append('場所の手がかりなし');
       if(p.moving!=null)q.append('・動き'+(p.moving?'あり':'なし'));d.append(q);
-      const c=el('div','ask');if(asking===p.id)c.append(button('確認した','go','yes',p.id),button('戻る','','no',p.id));else c.append(button('声で確認','','ask',p.id));l.append(d,c)}else l.append(d);return l}));
+    }l.append(d);return l}));
   $('dh').textContent=`確認できた人 ${ok.length}人`;
-  $('done').replaceChildren(...ok.map(p=>{const l=el('li','',`${p.name}　${p.status}`);if(p.code==='voice')l.append(button('取り消す','quiet','undo',p.id));return l}));
+  $('done').replaceChildren(...ok.map(p=>el('li','',p.name)));
   $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,e.text);return l}));
-  if(keep)document.querySelector(`button[data-act="${keep[0]}"][data-id="${keep[1]}"]`)?.focus();
 }
-function demo(){                          // 書き出したデモ．声の確認は画面の中だけで反映する
-  S=structuredClone(FRAMES[frame]);for(const p of S.people)if(voiced.has(p.id)&&open(p)){p.code='voice';p.status='声で確認';delete p.place}
-  draw()}
-async function call(path,body){
-  const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Pin':pin,...(body&&{'X-Genba':'1','Content-Type':'application/json'})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(4000)});
+function demo(){S=FRAMES[frame];draw()}   // 書き出したデモ
+async function call(){
+  const r=await fetch('/api/state',{headers:{'X-Pin':pin},signal:AbortSignal.timeout(4000)});
   if(r.status===401||r.status===429){$('view').hidden=true;$('pin').hidden=false;$('title').textContent='退避の状況';$('sub').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;pin='';last=Date.now();return}
-  if(!r.ok&&r.status!==409)throw Error(r.status);
+  if(!r.ok)throw Error(r.status);
   S=await r.json();last=Date.now();draw()}
 async function poll(){
   if(busy||($('pin').hidden===false&&!pin))return;busy=true;
-  try{await call('/api/state')}catch{}busy=false;
+  try{await call()}catch{}busy=false;
   const s=Math.round((Date.now()-last)/1000),bad=last?s>=6:true;$('lost').hidden=!bad;
   if(bad)$('lost').textContent=last?`基地局と通信できません．下の表示は${span(s)}前のものです．無線と点呼で確かめてください`:'基地局と通信できません'}
-document.addEventListener('click',async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const id=+b.dataset.id,act=b.dataset.act;
-  if(act==='ask'){asking=id;draw();document.querySelector(`button[data-act="yes"]`)?.focus();return}
-  asking=null;if(act==='no')return draw();const on=act==='yes';
-  if(FRAMES){on?voiced.add(id):voiced.delete(id);return demo()}
-  try{await call('/api/confirm',{id,on})}catch{$('lost').hidden=false;$('lost').textContent='記録できませんでした．もう一度押してください';draw()}});
 $('pin').addEventListener('submit',e=>{e.preventDefault();pin=$('code').value;$('code').value='';$('pinmsg').textContent='';poll()});
-if(FRAMES){demo();setInterval(()=>{frame=(frame+1)%FRAMES.length;if(!frame)voiced.clear();demo()},1500)}
+if(FRAMES){demo();setInterval(()=>{frame=(frame+1)%FRAMES.length;demo()},1500)}
 else{poll();setInterval(poll,2000)}
 addEventListener('resize',()=>{if(S)draw()});
 }

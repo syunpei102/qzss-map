@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from safety_check import BY_VOICE, NO_BUTTON, NO_REPLY, SAFE, SLOT_S, Heard, SafetyCheck
+from safety_check import NO_BUTTON, NO_REPLY, SAFE, SLOT_S, Heard, SafetyCheck
 
 
 def heard(terminal=1, at=10, receiver="坑口", rssi=-80, alert=7, **kw):
@@ -25,16 +25,6 @@ class SafetyCheckTest(unittest.TestCase):
         self.check.add(heard(safe=True, at=20))
         self.check.add(heard(at=30))
         self.assertEqual(self.check.status(1), SAFE)
-
-    def test_voice_confirmation_stops_calls_and_can_be_undone(self):
-        self.assertTrue(self.check.confirm_by_voice(3, 50))
-        self.assertFalse(self.check.confirm_by_voice(99, 50))
-        self.check.add(heard(3))
-        self.assertEqual(self.check.status(3), BY_VOICE)
-        self.assertEqual(self.check.unconfirmed(), [1, 2])
-        self.assertNotIn(3, self.check.due_call(1000))
-        self.check.confirm_by_voice(3, None)
-        self.assertEqual(self.check.status(3), NO_BUTTON)
 
     def test_other_alerts_and_unknown_terminals_are_ignored(self):
         self.assertFalse(self.check.add(heard(alert=6, safe=True)))

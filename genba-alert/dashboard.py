@@ -17,10 +17,13 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import log10
 
-from safety_check import BY_VOICE, NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
+from safety_check import NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
-CODES = {SAFE: "safe", BY_VOICE: "voice", NO_BUTTON: "waiting", NO_REPLY: "silent"}
+FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
+CODES = {SAFE: "safe", NO_BUTTON: "waiting", NO_REPLY: "silent"}
+WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
+             "family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap\">\n")
 LINK_LOST_S = 180    # つながり確認は1分ごと．3回続けてなければ切断とみなす
 LOG_MAX = 50
 
@@ -78,13 +81,6 @@ class Hub:
             if spot["link"] not in (None, link):
                 self._note(f"{name}: {spot['link']}から{link}へ切り替え")
             spot.update(link=link, seen=self.clock(), battery=battery)
-
-    def confirm(self, terminal, on):
-        with self.lock:
-            if self.check is None or not self.check.confirm_by_voice(terminal, self.clock() if on else None):
-                return False
-            self._note(f"{self.names[terminal]}: " + ("声で確認" if on else "声の確認を取り消し"))
-            return True
 
     def state(self):
         with self.lock:
@@ -157,13 +153,13 @@ class Handler(BaseHTTPRequestHandler):
     misses, blocked_until = 0, 0.0
     guard = threading.Lock()
 
-    def _send(self, code, body, kind="application/json; charset=utf-8"):
+    def _send(self, code, body, kind="application/json; charset=utf-8", cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
-        for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-store",
+        for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": cache,
                            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                           "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'"}.items():
+                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; base-uri 'none'"}.items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
@@ -192,29 +188,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             with open(PAGE, "rb") as page:
                 self._send(200, page.read(), "text/html; charset=utf-8")
+        elif self.path in FONTS:
+            with open(os.path.dirname(PAGE) + self.path, "rb") as font:
+                self._send(200, font.read(), "font/woff2", "max-age=86400")
         elif self.path == "/api/state":
             if self._allowed():
                 self._send(200, self.hub.state())
         else:
             self._send(404, dict(error="ありません"))
-
-    def do_POST(self):
-        # 別のサイトのページから書き込まれないよう，独自の見出しがある要求だけ受ける
-        if self.path != "/api/confirm" or self.headers.get("X-Genba") != "1":
-            return self._send(404, dict(error="ありません"))
-        if not self._allowed():
-            return None
-        try:
-            size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 200:
-                raise ValueError
-            body = json.loads(self.rfile.read(size))
-            number, on = body["id"], body["on"]
-            if type(number) is not int or type(on) is not bool:
-                raise ValueError
-        except (ValueError, KeyError, TypeError):
-            return self._send(400, dict(error="形式が違います"))
-        return self._send(200 if self.hub.confirm(number, on) else 409, self.hub.state())
 
     def log_message(self, *_):
         pass
@@ -248,6 +229,9 @@ def main():
     if args.export_demo:
         with open(PAGE, encoding="utf-8") as page:
             text = page.read()
+        start, end = text.index("/*FONT*/"), text.index("/*FONT-END*/")   # 書き出した1枚はフォントをネットから読む
+        text = text[:start] + text[end:]
+        text = text.replace("<style>", WEB_FONTS + "<style>", 1)
         frames = json.dumps(demo_frames(), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         with open(args.export_demo, "w", encoding="utf-8") as out:
             out.write(text.replace("/*DEMO*/null", frames, 1))
