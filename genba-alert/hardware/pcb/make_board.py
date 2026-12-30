@@ -16,7 +16,7 @@ from pcbnew import B_Cu, F_Cu, In1_Cu, In2_Cu, VECTOR2I, FromMM
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KICAD = "/usr/share/kicad/footprints"
-OX, OY = 100, 130        # 図面の原点．uは正面から見た右，vは上(どちらもmm，3Dモデルのx=-u，z=v)
+OX, OY = 100, 130        # 図面の原点．uは部品面(ボタンのある面)から見た右，vは上(どちらもmm，3Dモデルのx=u，z=v)
 
 R, C, C8 = "Resistor_SMD:R_0603_1608Metric", "Capacitor_SMD:C_0603_1608Metric", "Capacitor_SMD:C_0805_2012Metric"
 SOT3, SOT5, SOT6 = (f"Package_TO_SOT_SMD:SOT-23{s}" for s in ("", "-5", "-6"))
@@ -79,7 +79,7 @@ def common(at):
 
 def usb_pins(u, v, side):
     """端末の主基板と充電口の小基板を重ねて，ピンか線で上下につなぐ6つの穴．"""
-    nets = (("CC1", "VBUS", "GND"), ("CC2", "USB_DM", "USB_DP"))
+    nets = (("CC1", "CC2", "GND"), ("VBUS", "USB_DM", "USB_DP"))
     return [(f"J{11 + i}", "主基板と小基板をつなぐ穴", "φ0.6mmのすずめっき線を通してはんだ付け", "genba:WIRE_1x03_P1.9mm",
              {str(k + 1): net for k, net in enumerate(row)}, u, v + (6.7, -6.7)[i], 0, side) for i, row in enumerate(nets)]
 
@@ -95,8 +95,8 @@ def usb():
 
 def terminal():
     F, B = "F", "B"
-    at = dict(U1=(13.2, 60.9, 0, B), U2=(-13, 63.2, 180, B), U3=(19.2, 54.6, 0, F), U4=(24.6, 45.9, 0, F), U5=(24, 60.4, 90, F),
-              F1=(25.6, 50.2, 90, F), C1=(20, 58.4, 0, F), C2=(20, 50.6, 0, F), C3=(20, 45.2, 0, F), C4=(20, 47.6, 0, F),
+    at = dict(U1=(13.2, 60.9, 0, B), U2=(-13, 63.2, 180, B), U3=(19.2, 54.6, 0, F), U4=(24.6, 45.9, 0, F), U5=(24, 60.4, 270, F),
+              F1=(25.6, 50.2, 270, F), C1=(20, 58.4, 0, F), C2=(20, 50.6, 0, F), C3=(20, 45.2, 0, F), C4=(20, 47.6, 0, F),
               C5=(16.2, 48.9, 90, F), C6=(13.6, 45.6, 90, F), C7=(-24.6, 71, 0, F), C8=(-24.6, 68.6, 0, F), C9=(-24.6, 66.6, 0, F),
               C10=(9.6, 40.6, 0, F), C11=(-10, 38.8, 0, F), C12=(8.5, 26, 0, F), R3=(9.6, 42.6, 0, F), R4=(14.6, 41.6, 0, F),
               R5=(-10, 42.4, 0, F), R6=(-10, 40.6, 0, F), R7=(8.5, 30, 0, F), R8=(19.6, 42.6, 0, F), R9=(-24.6, 64.6, 0, F), R10=(-24.6, 62.8, 0, F),
@@ -104,7 +104,16 @@ def terminal():
     parts = common(at)
     parts[0] = (*parts[0][:4], mcu({"6": "ACC_INT", "9": "LED_B", "10": "I2S_DIN", "15": "LED_G", "16": "SCL", "22": "SDA", "19": "I2S_LRCLK",
                                     "20": "LED_R", "31": "AMP_SD", "28": "I2S_BCLK", "29": "MOTOR"}), *parts[0][5:])
+    # USB-Cと充電スタンドのどちらからも充電できるように，2つのダイオードで合わせる．
+    # つながっていない方の端子へ電気が戻らず，外に出ている金属端子に電池の電圧が出ない
+    parts = [(*p[:4], two("VBUS", "VFUSE"), *p[5:]) if p[0] == "F1" else p for p in parts]
+    parts = [(*p[:4], {**p[4], "5": "VBUS"}, *p[5:]) if p[0] == "U5" else p for p in parts]
+    schottky = ("1N5819W", "ショットキー 40V 1A SOD-123", "Diode_SMD:D_SOD-123")
     parts += usb_pins(24.6, 60.9, B) + [
+        ("D5", *schottky, two("VUSB", "VFUSE"), 24.6, 41.2, 0, F), ("D6", *schottky, two("VUSB", "DOCK"), 24.6, 32.6, 0, F),
+        ("D7", "SMF5.0A", "TVS 5V 200W SOD-123F", "Diode_SMD:D_SOD-123F", two("DOCK", "GND"), -8.6, 7.5, 0, F),
+        ("J7", "スタンド＋", "底の金属端子へ．電線をはんだ付け", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "DOCK"}, -10.1, 7.5, 0, B),
+        ("J8", "スタンド－", "", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "GND"}, -7.1, 7.5, 0, B),
         ("R1", "5.1k 1%", "", R, two("CC1", "GND"), 18.2, 62.2, 0, F), ("R2", "5.1k 1%", "", R, two("CC2", "GND"), 18.2, 60.4, 0, F),
         ("R11", "1.1k 1%", "", R, two("ISET", "GND"), 16.2, 54.4, 90, F),
         ("J2", "電池 3P", "JST SM03B-GHS-TB", "Connector_JST:JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal",
@@ -145,6 +154,21 @@ def terminal():
                 note="Thickness 1.6 mm, 4 layers")
 
 
+def dock():
+    """充電スタンドの基板．上へ出たばねピン2本が，端末の底の金属端子に当たる．uはスタンドの左右，vは奥行き．"""
+    B = "B"
+    wiring = {**{k: "GND" for k in ("A1", "A12", "B1", "B12", "S1")}, **{k: "VBUS" for k in ("A4", "A9", "B4", "B9")}, "A5": "CC1", "B5": "CC2"}
+    pin = ("基板用のばねピン 1A以上，出ている長さ7.5mm，縮み2mm以上，40〜60gf", "genba:POGO_D2.0")
+    return dict(title="Genba Alert DOCK v0.1", size=(34, 29), center=4.5, corner=1.5, layers=2, wide=300, label=None, keepouts=[],
+                holes=[(u, v, 2.2) for u in (-14.5, 14.5) for v in (-7.5, 16)],
+                parts=[("P1", "ばねピン－", *pin, {"1": "GND"}, -7, -5.6, 0, "F"), ("P2", "ばねピン＋", *pin, {"1": "DOCK"}, 6, -5.6, 0, "F"),
+                       ("J1", "USB-C 16P", "HRO TYPE-C-31-M-12", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12", wiring, 0, 16.7, 180, B),
+                       ("R1", "5.1k 1%", "", R, two("CC1", "GND"), -6, 8, 90, B), ("R2", "5.1k 1%", "", R, two("CC2", "GND"), 6, 8, 90, B),
+                       ("F1", "0.75A PTC", "Littelfuse 1206L075相当", "Fuse:Fuse_1206_3216Metric", two("VBUS", "DOCK"), 0, 5, 0, B),
+                       ("C1", "10uF 16V", "", C8, two("DOCK", "GND"), 0, 0, 0, B),
+                       ("D1", "SMF5.0A", "TVS 5V 200W SOD-123F", "Diode_SMD:D_SOD-123F", two("DOCK", "GND"), 0, -4, 0, B)])
+
+
 def relay():
     F = "F"
     at = dict(U1=(10, 82, 0, F), U2=(-10, 82, 180, F), U3=(-26, 23, 0, F), U4=(25, 27, 0, F), U5=(-10, 21, 0, F), F1=(-19.5, 17, 0, F),
@@ -178,7 +202,21 @@ def relay():
                 note="Thickness 1.6 mm, 4 layers")
 
 
-BOARDS = dict(terminal=terminal, usb=usb, relay=relay)
+def mirrored(make, side=()):
+    """左右を入れ替える．端末と中継機の部品表は，裏(人の体の側)から見た位置で書いてあるため．部品そのものは裏返さない"""
+    def spec():
+        s = make()
+        # sideの部品は，端子の左右も入れ替わる向きに回す
+        s["parts"] = [(*p[:5], -p[5], p[6], ((180 if p[3].startswith(side) else 0) - p[7]) % 360, p[8]) for p in s["parts"]]
+        s["keepouts"] = [(-k[1], -k[0], *k[2:]) for k in s["keepouts"]]
+        s["holes"] = [(-u, v, d) for u, v, d in s["holes"]]
+        s["label"] = s["label"] and (-s["label"][0], *s["label"][1:])
+        return s
+    return spec
+
+
+SMALL = ("Resistor", "Capacitor", "Diode", "Fuse", "Inductor", "Package_TO", "genba:WIRE")
+BOARDS = dict(terminal=mirrored(terminal, SMALL), usb=mirrored(usb, SMALL), relay=mirrored(relay), dock=dock)
 
 
 # ---- E220のフットプリント(説明書の推奨ランドから)
@@ -203,6 +241,17 @@ def e220_footprint():
         f.write(text + "\n")
 
 
+def pogo_footprint():
+    text = """(footprint "POGO_D2.0" (version 20221018) (generator genba) (layer "F.Cu") (attr through_hole)
+  (fp_text reference "REF**" (at 0 -2.2) (layer "F.SilkS") hide (effects (font (size 0.8 0.8) (thickness 0.12))))
+  (fp_text value "POGO" (at 0 2.2) (layer "F.Fab") (effects (font (size 0.8 0.8) (thickness 0.12))))
+  (fp_circle (center 0 0) (end 1.6 0) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd"))
+  (pad "1" thru_hole circle (at 0 0) (size 2.4 2.4) (drill 1.1) (layers "*.Cu" "*.Mask")))
+"""
+    with open(os.path.join(HERE, "genba.pretty", "POGO_D2.0.kicad_mod"), "w") as f:
+        f.write(text)
+
+
 def wire_footprint():
     rows = [f'  (pad "{i + 1}" thru_hole circle (at {1.9 * (i - 1):.1f} 0) (size 1.5 1.5) (drill 0.8) (layers "*.Cu" "*.Mask"))' for i in range(3)]
     text = "\n".join(['(footprint "WIRE_1x03_P1.9mm" (version 20221018) (generator genba) (layer "F.Cu") (attr through_hole)',
@@ -217,7 +266,7 @@ def at(u, v):
     return VECTOR2I(FromMM(OX + u), FromMM(OY - v))
 
 
-POWER = ("VBUS", "VUSB", "VBAT", "+3V3", "GND", "SPK_A", "SPK_B", "SPK_P", "SPK_N", "MOTOR_N")
+POWER = ("VBUS", "VUSB", "VBAT", "+3V3", "GND", "SPK_A", "SPK_B", "SPK_P", "SPK_N", "MOTOR_N", "DOCK", "VFUSE")
 
 
 def place(spec, path):
@@ -403,7 +452,7 @@ def area(board, points, where, pour):
     zone.SetDoNotAllowTracks(True), zone.SetDoNotAllowVias(True), zone.SetDoNotAllowCopperPour(pour)
     zone.SetDoNotAllowPads(False), zone.SetDoNotAllowFootprints(False)
     layers = pcbnew.LSET()
-    for layer in (F_Cu, In1_Cu, In2_Cu, B_Cu) if where == "all" else ((F_Cu,) if where == "F" else (B_Cu,)):
+    for layer in [n for n in (F_Cu, In1_Cu, In2_Cu, B_Cu) if board.IsLayerEnabled(n)] if where == "all" else ((F_Cu,) if where == "F" else (B_Cu,)):
         layers.AddLayer(layer)
     zone.SetLayerSet(layers)
     polygon(zone, points)
@@ -455,7 +504,7 @@ PIN_NAMES = {   # 回路図に出す端子の名前(各社の資料から)
     "MAX98357A": pins("1=DIN 4=SD_MODE 7=VDD 8=VDD 9=OUTP 10=OUTN 14=LRCLK 16=BCLK 17=EP"),
     "LIS2DH12": pins("1=SCL 2=CS 3=SA0 4=SDA 5=RES 9=VDD 10=VDD_IO 12=INT1"), "AO3400A": pins("1=G 2=S 3=D"), "RGB LED": pins("1=A 2=B 3=G 4=R"),
 }
-SECTIONS = (("電源と充電", "J1 J11 J12 J2 F1 U5 U3 U4 R1 R2 R11 C1 C2 C3 C4 TP3 TP4 TP5"), ("マイコン", "U1 C5 C6 C10 C11 R3 R4 R5 R6 R7 R8 C12 SW1 TP1 TP2"),
+SECTIONS = (("電源と充電", "J1 J11 J12 J2 J7 J8 D7 F1 D5 D6 P1 P2 U5 U3 U4 R1 R2 R11 C1 C2 C3 C4 TP3 TP4 TP5"), ("マイコン", "U1 C5 C6 C10 C11 R3 R4 R5 R6 R7 R8 C12 SW1 TP1 TP2"),
             ("LoRa無線", "U2 C7 C8 C9 R9 R10"), ("音と振動", "U6 C13 C14 R12 FB1 FB2 C16 C17 J3 J4 Q4 R15 D4 J5 J6"), ("動きセンサー", "U7 C15 R13 R14"))
 
 
@@ -601,7 +650,7 @@ def main():
     folder = os.path.join(HERE, name)
     os.makedirs(folder, exist_ok=True)
     if step == "place":
-        e220_footprint(), wire_footprint()
+        e220_footprint(), wire_footprint(), pogo_footprint()
         path = os.path.join(folder, f"{name}.kicad_pcb")
         board = place(spec, path)
         dsn = os.path.join(folder, f"{name}.dsn")

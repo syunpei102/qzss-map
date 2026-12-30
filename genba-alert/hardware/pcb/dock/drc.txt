@@ -1,0 +1,54 @@
+** Drc report for /home/user/qzss-map/genba-alert/hardware/pcb/dock/dock.kicad_pcb **
+** Created on 2026-12-30 18:27:21 **
+
+** Found 14 DRC violations **
+[lib_footprint_issues]: The current configuration does not include the library 'genba'.
+    Local override; Severity: warning
+    @(106.0000 mm, 135.6000 mm): Footprint P2
+[lib_footprint_issues]: The current configuration does not include the library ''.
+    Local override; Severity: warning
+    @(114.5000 mm, 137.5000 mm): Footprint H3
+[lib_footprint_issues]: The current configuration does not include the library ''.
+    Local override; Severity: warning
+    @(85.5000 mm, 137.5000 mm): Footprint H1
+[lib_footprint_issues]: The current configuration does not include the library ''.
+    Local override; Severity: warning
+    @(114.5000 mm, 114.0000 mm): Footprint H4
+[lib_footprint_issues]: The current configuration does not include the library 'genba'.
+    Local override; Severity: warning
+    @(93.0000 mm, 135.6000 mm): Footprint P1
+[lib_footprint_issues]: The current configuration does not include the library ''.
+    Local override; Severity: warning
+    @(85.5000 mm, 114.0000 mm): Footprint H2
+[lib_footprint_issues]: The current configuration does not include the library 'Resistor_SMD'.
+    Local override; Severity: warning
+    @(94.0000 mm, 122.0000 mm): Footprint R1
+[lib_footprint_issues]: The current configuration does not include the library 'Diode_SMD'.
+    Local override; Severity: warning
+    @(100.0000 mm, 134.0000 mm): Footprint D1
+[lib_footprint_issues]: The current configuration does not include the library 'Capacitor_SMD'.
+    Local override; Severity: warning
+    @(100.0000 mm, 130.0000 mm): Footprint C1
+[lib_footprint_issues]: The current configuration does not include the library 'Resistor_SMD'.
+    Local override; Severity: warning
+    @(106.0000 mm, 122.0000 mm): Footprint R2
+[lib_footprint_issues]: The current configuration does not include the library 'Fuse'.
+    Local override; Severity: warning
+    @(100.0000 mm, 125.0000 mm): Footprint F1
+[lib_footprint_issues]: The current configuration does not include the library 'Connector_USB'.
+    Local override; Severity: warning
+    @(100.0000 mm, 113.3000 mm): Footprint J1
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; Severity: warning
+    @(84.5000 mm, 111.0000 mm): Line on Edge.Cuts
+    @(95.3000 mm, 111.3000 mm): Line on B.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; Severity: warning
+    @(84.5000 mm, 111.0000 mm): Line on Edge.Cuts
+    @(104.7000 mm, 111.3000 mm): Line on B.Silkscreen
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** End of Report **

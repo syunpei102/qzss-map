@@ -16,6 +16,10 @@ R5 R6,2,1M 1%,,R_0603_1608Metric
 R7 R8 R12 R15 R16 R17 R18,7,100k,,R_0603_1608Metric
 R9 R10,2,1M,,R_0603_1608Metric
 J11 J12,2,主基板と小基板をつなぐ穴,φ0.6mmのすずめっき線を通してはんだ付け,WIRE_1x03_P1.9mm
+D5 D6 D4,3,1N5819W,ショットキー 40V 1A SOD-123,D_SOD-123
+D7,1,SMF5.0A,TVS 5V 200W SOD-123F,D_SOD-123F
+J7,1,スタンド＋,底の金属端子へ．電線をはんだ付け,TestPoint_Pad_2.0x2.0mm
+J8,1,スタンド－,,TestPoint_Pad_2.0x2.0mm
 R1 R2,2,5.1k 1%,,R_0603_1608Metric
 R11,1,1.1k 1%,,R_0603_1608Metric
 J2,1,電池 3P,JST SM03B-GHS-TB,JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal
@@ -29,7 +33,6 @@ J4,1,スピーカー－,,TestPoint_Pad_2.0x2.0mm
 J5,1,モーター＋,直径10mm コイン形 3V(電線をはんだ付け),TestPoint_Pad_2.0x2.0mm
 J6,1,モーター－,,TestPoint_Pad_2.0x2.0mm
 Q4 Q1 Q2 Q3,4,AO3400A,AOS AO3400A,SOT-23
-D4,1,1N5819W,ショットキー 40V 1A SOD-123,D_SOD-123
 SW1,1,退避ボタン,C&K PTS645SM43SMTR92相当(6mm角),SW_SPST_PTS645
 R19 R20 R21,3,150,,R_0603_1608Metric
 R22 R23 R24 R25 R26 R27,6,82,,R_0603_1608Metric
