@@ -7,9 +7,13 @@ import json
 import os
 import random
 import struct
+import sys
 import threading
+import time
+from dataclasses import asdict
 
 import protocol as p
+from alert_rules import Alert
 from safety_check import Heard
 
 ACK_WAIT_S, LAN_RETRY_S, LAN_TRIES = 0.5, 0.5, 4
@@ -28,24 +32,56 @@ def terminal_kind(alert):
     return p.ASK
 
 
+def first_number(now=None):
+    """記録がないときに始める電文の番号．前に使った番号より必ず大きくなるよう，時刻から作る(1秒に1つ)．"""
+    return max(0, int((time.time() if now is None else now) - 1735689600))      # 2025年1月1日から
+
+
+def write_state(path, data):
+    """書けなくてもTrue/Falseを返すだけにし，警報を送る処理を止めない．"""
+    try:
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(path + ".new", path)
+        return True
+    except OSError as e:
+        print(f"⚠️ 記録を保存できません．警報は送り続けます: {e}", file=sys.stderr)
+        return False
+
+
+def read_state(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 class Counter:
     """電源を切っても戻らない番号．端末は，前より小さい番号の電文を受けない．"""
 
     def __init__(self, path=None):
-        self.path, saved = path, {}
-        if path and os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                saved = json.load(f)
-        self.ctr = self.reserved = saved.get("ctr", 0)
-        self.alert = saved.get("alert", 0)
+        self.path, self.ok = path, True
+        saved = read_state(path) if path else {}
+        start = first_number() if path else 0
+        # SDカードを替えたり，前に保存できなかったりしても，端末が覚えている番号より大きくする
+        self.ctr = self.reserved = max(int(saved.get("ctr", 0)), start)
+        self.alert = int(saved.get("alert", start // 10800 % 65535))        # 1日に8つ進む数
 
     def _save(self):
         if self.path:
-            with open(self.path + ".new", "w", encoding="utf-8") as f:
-                json.dump(dict(ctr=self.reserved, alert=self.alert), f)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(self.path + ".new", self.path)
+            self.ok = write_state(self.path, dict(ctr=self.reserved, alert=self.alert))
+
+    def ahead(self, alert):
+        """端末のほうが先の番号を覚えていたら，それに合わせる．合わせたらTrue．"""
+        if not 0 < (alert - self.alert) % 65536 < 32768:
+            return False
+        self.alert = alert
+        self._save()
+        return True
 
     def next(self):
         self.ctr += 1
@@ -61,7 +97,7 @@ class Counter:
 
 
 class BaseLink:
-    def __init__(self, hub, radio, lan, key, site, counter, clock, rng=None):
+    def __init__(self, hub, radio, lan, key, site, counter, clock, rng=None, path=None):
         self.hub, self.radio, self.lan, self.clock = hub, radio, lan, clock
         self.key, self.site, self.counter = key, site, counter
         self.names = list(hub.receivers)              # [基地局, 中継機1, 中継機2, …]
@@ -74,6 +110,7 @@ class BaseLink:
         self.windows, self.jobs = {}, []              # jobs: (時刻, 関数)
         self.lan_wait = {}                            # (中継機, 番号) -> [電文, 次に送る時刻, 残り回数]
         self.active = None                            # 今の警報: dict
+        self.path = path                              # 今の警報を残すファイル
         self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
 
     # ---- 送る
@@ -105,6 +142,49 @@ class BaseLink:
         for turn in range(p.passes(self.relays)):
             self._at(zero + p.send_at(self.relays, turn, 0), on_air)
         self._run()
+        lan = all(self.hub.receivers[name]["link"] == "LAN" for name in self.names[1:])
+        self.hub.check.at_least = 0 if lan else p.round_seconds(self.relays, len(called))
+        self._keep()
+
+    # ---- 途中で電源が切れても，警報と確認の結果を失わない
+    def _keep(self):
+        a = self.active
+        if self.path and a and not a.get("ending"):
+            check = self.hub.check
+            write_state(self.path, dict(
+                number=a["number"], kind=a["kind"], training=a["training"], round=a["round"], title=self.hub.title,
+                at=time.time(), elapsed=self.clock() - a["started"], alert=a["alert"] and asdict(a["alert"]),
+                safe=[n for n in self.hub.names if n not in check.unconfirmed()]))
+
+    def _forget(self):
+        if self.path:
+            try:
+                os.remove(self.path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                print(f"⚠️ 終わった警報の記録を消せません: {e}", file=sys.stderr)
+
+    def resume(self):
+        """警報の途中で再起動したとき，続きから始める．続けたらTrue．"""
+        s = read_state(self.path) if self.path else {}
+        with self.lock:
+            try:
+                elapsed = s["elapsed"] + max(0, time.time() - s["at"])      # 時計が戻っていても，続ける側に倒す
+                if elapsed > END_S:
+                    self._forget()
+                    return False
+                alert = s["alert"] and Alert(**{**s["alert"], "regions": tuple(s["alert"]["regions"])})
+                active = dict(number=int(s["number"]), kind=int(s["kind"]), training=bool(s["training"]),
+                              round=int(s["round"]), started=self.clock() - elapsed, all_safe=None, ack_due=False,
+                              alert=alert, zero=self.clock(), called=0)
+                self.hub.resume_alert(active["number"], str(s["title"]), active["started"], s["safe"])
+            except (KeyError, TypeError, ValueError):
+                return False
+            self.active = active
+            self.counter.ahead(active["number"])
+            print("🔁 警報の途中で再起動したので，続きから始めます")
+            return True
 
     def start(self, kind, title, training=False, alert=None):
         with self.lock:
@@ -121,6 +201,8 @@ class BaseLink:
             if self.active:
                 self.jobs.clear()
                 self.active["round"] = 255
+                self.active["ending"] = True
+                self._forget()
                 self._broadcast([], p.END)
                 self.active = None
                 self.said.clear()
@@ -131,16 +213,21 @@ class BaseLink:
         if alert.clear:
             if self.active and self.active["alert"] and self.active["alert"].cleared_by(alert):
                 self.end()
-        elif alert.level >= 2 and self._worth_ringing(alert):
+        elif alert.level >= 2 and not self._same(alert) and self._worth_ringing(alert):
             self.start(terminal_kind(alert), alert.text, alert.training, alert)
+
+    def _same(self, alert):
+        """再起動のあとに，今の警報と同じ通報をもう一度受けた．退避の確認をやり直させない．"""
+        old = self.active and self.active["alert"]
+        return bool(old) and alert.state == old.state and set(alert.keys) <= set(old.keys)
 
     def _worth_ringing(self, alert):
         """端末は1つの指示しか出せない．今の指示より大事なときだけ鳴らし直す(放送は全部流れる)．"""
         a = self.active
         if not a or a["training"] and not alert.training:
             return True
-        if a["kind"] == p.HIGH_GROUND:                    # 津波の避難中は，ほかの指示で上書きしない
-            return terminal_kind(alert) == p.HIGH_GROUND
+        if a["kind"] == p.HIGH_GROUND:                    # 津波の避難中は，Jアラートのほかは上書きしない
+            return terminal_kind(alert) == p.HIGH_GROUND or alert.key.removeprefix("training|").startswith("jalert")
         # 緊急地震速報のすぐ後に来る震度の情報で，退避の確認をやり直させない
         follow_up = alert.key.removeprefix("training|").startswith("intensity")
         return not (follow_up and a["kind"] == p.QUAKE and self.clock() - a["started"] < 600)
@@ -182,7 +269,17 @@ class BaseLink:
             elif frame.type == p.BEAT and len(frame.body) >= 2:
                 self.hub.terminal_seen(frame.sender, frame.body[0], frame.body[1])
                 self._at(self.clock() + 0.2, lambda: self._beatack(frame.sender))
+                if len(frame.body) >= 4:
+                    self._number_seen(struct.unpack_from("<H", frame.body, 2)[0])
             return True
+
+    def _number_seen(self, number):
+        """端末のほうが先の番号を覚えていると，警報を古いとみなして鳴らない．番号を合わせ，警報中なら出し直す．"""
+        if self.counter.ahead(number):
+            print(f"⚠️ 警報の番号が端末より古かったので，{number}に合わせました", file=sys.stderr)
+            a = self.active
+            if a:
+                self.start(a["kind"], self.hub.title, a["training"], a["alert"])
 
     def _beatack(self, terminal):
         a = self.active
@@ -220,6 +317,7 @@ class BaseLink:
             a["ack_due"] = True
             quiet = a["zero"] + p.reply_at(self.relays) + a["called"] * p.REPLY_SLOT + 0.05
             self._at(max(now + ACK_WAIT_S, quiet), self._ack)
+            self._keep()
 
     # ---- 時間を進める
     def _run(self):

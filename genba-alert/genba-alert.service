@@ -11,6 +11,9 @@ Environment=PYTHONUNBUFFERED=1
 ExecStart=@DIR@/venv/bin/python3 main.py
 Restart=always
 RestartSec=5
+# 受信か端末への送信の処理が2分固まったら，起動し直す
+NotifyAccess=main
+WatchdogSec=120
 
 [Install]
 WantedBy=multi-user.target

@@ -26,6 +26,7 @@ WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?
              "family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap\">\n")
 LINK_LOST_S = {"LAN": 180, "LoRa": 1500}   # 知らせはLANで1分ごと，LoRaで10分ごと．続けてなければ切断とみなす
 LOG_MAX = 50
+SATELLITE_LOST_S = 300
 
 
 class Hub:
@@ -39,6 +40,8 @@ class Hub:
         self.clock, self.demo = clock, demo
         self.lock = threading.RLock()
         self.check = self.title = self.next_call = None
+        self.satellite_at, self.satellite_lost_s = None, SATELLITE_LOST_S   # 衛星を最後に受信した時刻
+        self.troubles = {}                       # 直るまで画面に出す故障 {場所: 説明}
         self.log = []
 
     def _note(self, text):
@@ -49,6 +52,16 @@ class Hub:
             self.check, self.title = SafetyCheck(number, self.names, self.clock()), title
             self.log = []
             self._note(f"警報を送信: {title}")
+
+    def resume_alert(self, number, title, started_at, safe):
+        """再起動の前の警報を続ける．場所の手がかりは残していない．"""
+        with self.lock:
+            self.check, self.title = SafetyCheck(number, self.names, started_at), title
+            for terminal in safe:
+                if terminal in self.names:
+                    self.check.people[terminal].safe_at = started_at
+            self.check.call_now()
+            self._note("基地局が再起動しました．警報を続けています")
 
     def finish_alert(self):
         """対応の終わり．場所の記録も一緒に捨てる．"""
@@ -66,6 +79,9 @@ class Hub:
             if before != SAFE and self.check.status(heard.terminal) == SAFE:
                 self._note(f"{self.names[heard.terminal]}: 退避ボタン")
             return True
+
+    def satellite_seen(self):
+        self.satellite_at = self.clock()
 
     def terminal_seen(self, terminal, battery, flags=0):
         with self.lock:
@@ -107,7 +123,9 @@ class Hub:
             spots = [dict(name=name, x=s["x"], y=s["y"], battery=s["battery"],
                           link=s["link"] if s["seen"] is not None and now - s["seen"] <= LINK_LOST_S[s["link"]] else "切断")
                      for name, s in self.receivers.items()]
-            return dict(demo=self.demo, now=now, people=people, receivers=spots,
+            quiet = None if self.satellite_at is None else int(now - self.satellite_at)
+            return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join(self.troubles.values()) or None,
+                        demo=self.demo, now=now, people=people, receivers=spots,
                         log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],
                         alert=dict(title=self.title, elapsed=int(now - self.check.started_at)) if self.check else None)
 
@@ -140,6 +158,7 @@ class Demo:
         """1秒ごとに進める．"""
         now = self.hub.clock()
         t = now - self.start
+        self.hub.satellite_seen()
         for name in self.PLACES:
             self.hub.receiver_seen(name, "LoRa" if name == "沢側" and t > 90 else "LAN",
                                    None if "基地局" in name else 82)
@@ -159,7 +178,7 @@ class Demo:
 
 class Handler(BaseHTTPRequestHandler):
     hub, pin = None, None
-    misses, blocked_until = 0, 0.0
+    missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
     guard = threading.Lock()
 
     def _send(self, code, body, kind="application/json; charset=utf-8", cache="no-store"):
@@ -174,22 +193,24 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _allowed(self):
-        """暗証番号を確かめる．5回続けて間違えたら30秒受け付けない．"""
+        """暗証番号を確かめる．5回続けて間違えた送り元は，30秒受け付けない．"""
         cls = type(self)
         if cls.pin is None:
             return True
+        source = self.client_address[0]
         with cls.guard:
-            if time.monotonic() < cls.blocked_until:
+            misses, until = cls.missed.get(source, (0, 0.0))
+            if time.monotonic() < until:
                 self._send(429, dict(error="しばらく待ってから入れ直してください"))
                 return False
             given = self.headers.get("X-Pin", "")
             if hmac.compare_digest(given.encode("utf-8", "replace"), cls.pin.encode()):
-                cls.misses = 0
+                cls.missed.pop(source, None)
                 return True
             if given:
-                cls.misses += 1
-                if cls.misses >= 5:
-                    cls.misses, cls.blocked_until = 0, time.monotonic() + 30
+                if len(cls.missed) > 500:
+                    cls.missed.clear()
+                cls.missed[source] = (0, time.monotonic() + 30) if misses >= 4 else (misses + 1, 0.0)
         self._send(401, dict(error="暗証番号が必要です"))
         return False
 
@@ -211,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, guard=threading.Lock()))
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 

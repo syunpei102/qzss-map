@@ -5,14 +5,19 @@
 enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_WORK_MS = 600000, BEAT_REST_MS = 1800000,
        BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, SAFE_TRIES = 6 };
 
+// 退避が届くまでは，警報の番号を1つ前として残す．途中で再起動しても，次の呼びかけで鳴り直すため
+static void keep(terminal *t) {
+  t->io.save(t->io.ctx, t->ctr_saved, t->active && t->state != TM_SAFE_OK ? (uint16_t)(t->alert - 1) : t->alert);
+}
 static void emit(terminal *t, uint8_t type, const uint8_t *body, size_t len, bool wor) {
   uint8_t out[GA_MAX];
-  if (++t->ctr >= t->ctr_saved) { t->ctr_saved = t->ctr + 256; t->io.save(t->io.ctx, t->ctr_saved, t->alert); }
+  if (++t->ctr >= t->ctr_saved) { t->ctr_saved = t->ctr + 256; keep(t); }
   t->io.send(t->io.ctx, out, ga_seal(out, t->key, type, t->site, t->id, t->ctr, body, len), wor);
 }
 static void set(terminal *t, tm_state s) {
   t->state = s; t->io.show(t->io.ctx, s, t->kind, t->flags & GA_F_TRAINING);
 }
+static void settle(terminal *t, tm_state s) { set(t, s); keep(t); }
 static void listen(terminal *t, bool on) {
   if (on != t->listening) { t->listening = on; t->io.listen(t->io.ctx, on); }
 }
@@ -29,14 +34,14 @@ static void learn(terminal *t, uint16_t alert, uint8_t kind, uint8_t fl, uint32_
   t->alert = alert; t->kind = kind; t->flags = fl; t->active = true; t->alarm_at = now;
   t->reply_due = t->safe_due = false; t->round = 0; t->window_end = now;
   memset(t->near, GA_NONE, sizeof t->near);
-  t->io.save(t->io.ctx, t->ctr_saved, alert);     // 音より先に残し，古い警報のまねを防ぐ
+  t->state = TM_ALARM; keep(t);                    // 音より先に残し，古い警報のまねを防ぐ
   set(t, TM_ALARM);
   t->io.look_near(t->io.ctx);
 }
 static void finish(terminal *t) {
   t->active = t->reply_due = t->safe_due = false;
   memset(t->near, GA_NONE, sizeof t->near);
-  set(t, TM_IDLE); listen(t, false);
+  settle(t, TM_IDLE); listen(t, false);
 }
 
 void tm_init(terminal *t, tm_io io, const uint8_t key[GA_KEY], uint8_t site, uint8_t id, uint32_t ctr, uint16_t alert, uint32_t now) {
@@ -56,11 +61,11 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
   int who = f.sender == 0 ? 0 : f.sender > GA_RELAY && f.sender <= GA_RELAY + GA_RELAYS ? f.sender - GA_RELAY : -1;
   if (who < 0 || !ga_fresh(&t->from[who], f.ctr)) return;
   if (f.type == GA_ALERT && ga_read_alert(&a, &f)) {
-    int16_t newer = a.alert - t->alert;
+    int16_t newer = t->alert ? (int16_t)(a.alert - t->alert) : 1;   // 0は，まだ何も受けていない
     if (newer < 0) return;
     if (a.flags & GA_F_END) {
-      if (newer > 0) { t->alert = a.alert; t->io.save(t->io.ctx, t->ctr_saved, a.alert); }
-      if (t->active) finish(t);
+      if (newer > 0) t->alert = a.alert;
+      if (t->active) finish(t); else if (newer > 0) keep(t);
       return;
     }
     if (newer > 0) learn(t, a.alert, a.kind, a.flags, now);
@@ -69,20 +74,21 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     t->window_end = now + ga_reply_at(a.relays) + (ga_count(a.map, a.map_len) + 2) * GA_REPLY_SLOT
                     + a.relays * GA_ACK_SLOT - a.elapsed * 10u;
     int rank = ga_rank(a.map, a.map_len, t->id);
-    if (rank < 0 && t->state == TM_SAFE_WAIT) { t->safe_due = false; set(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
+    if (rank < 0 && newer > 0 && a.round) settle(t, TM_SAFE_OK);   // 退避が届いたあとに再起動した
+    if (rank < 0 && t->state == TM_SAFE_WAIT) { t->safe_due = false; settle(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
     if (rank >= 0) {
-      if (t->state == TM_SAFE_OK) set(t, TM_SAFE_WAIT);   // 届いていなかった
+      if (t->state == TM_SAFE_OK) settle(t, TM_SAFE_WAIT);   // 届いていなかった
       t->reply_due = true; t->round = a.round;
       t->reply_at = now + ga_reply_at(a.relays) + rank * GA_REPLY_SLOT - a.elapsed * 10u;
     }
     t->quiet_at = now + QUIET_MS; listen(t, true);
   } else if (f.type == GA_ACK && f.len >= 3 && t->active && ga_u16(f.body) == t->alert) {
-    if (t->state == TM_SAFE_WAIT && ga_bit(f.body + 2, f.len - 2, t->id)) { t->safe_due = false; set(t, TM_SAFE_OK); }
+    if (t->state == TM_SAFE_WAIT && ga_bit(f.body + 2, f.len - 2, t->id)) { t->safe_due = false; settle(t, TM_SAFE_OK); }
   } else if (f.type == GA_BEATACK && f.len >= 5 && f.body[0] == t->id) {
     t->beat_wait = 0; t->link_ok = true;
     if (!t->active) listen(t, false);
     uint16_t alert = ga_u16(f.body + 1);           // 警報を聞き逃していたら，ここで鳴らす
-    if (alert && (int16_t)(alert - t->alert) > 0 && f.body[3] >= 1 && f.body[3] <= 4) {
+    if (alert && (!t->alert || (int16_t)(alert - t->alert) > 0) && f.body[3] >= 1 && f.body[3] <= 4) {
       learn(t, alert, f.body[3], f.body[4], now);
       t->reply_due = true; t->reply_at = now + 1500 + t->io.random(t->io.ctx) % 3000;
       t->quiet_at = now + QUIET_MS; listen(t, true);

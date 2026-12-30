@@ -17,7 +17,7 @@ WIFI_AWAKE_MA = 27.48   # つないだまま，マイコンを眠らせないと
 MCU_MA = 25          # マイコン動作中
 USABLE = 0.64        # 寒さ0.8 x 劣化0.8
 SELF_DISCHARGE = 0.03 / 30
-ALARM_MA = {"スピーカー": 150, "振動": 40, "ライト": 20, "マイコン": MCU_MA}
+ALARM_MA = {"スピーカー": 150, "振動": 80, "ライト": 20, "マイコン": MCU_MA}
 
 
 def wor_ua(cycle_s):
@@ -33,6 +33,11 @@ def heartbeat_mah():
 def after_alarm_mah(minutes=30):
     """警報1回のあと，全員の確認がそろうまで受信し続ける分．30分は仮定で，ソフトの上限は2時間．"""
     return RX_MA * minutes / 60
+
+
+def after_sound_light_mah():
+    """音の合間も10分までは赤く点滅する(半分の時間，20mAの仮定)．その後は3秒に0.06秒だけ光る．"""
+    return 20 * 0.5 * 10 / 60 + 20 * 0.02 * 20 / 60
 
 
 def terminal_day(work_cycle, rest_cycle, work_beat_min, rest_beat_min,
@@ -106,6 +111,7 @@ def main():
                 use = terminal_day(**dict(AFTER, alarm_min=0))
                 use["警報"] = sum(ALARM_MA.values()) * scale * once * times / 60
                 use["警報後の受信"] = after_alarm_mah() * times
+                use["警報中の光"] = after_sound_light_mah() * times
                 row.append(f"1日{times}回 約{days(use, capacity):.0f}日")
             print(f"{capacity}mAh，警報の電流が想定の{scale}倍: " + "，".join(row))
     use = dict(terminal_day(**dict(AFTER, alarm_min=0)))

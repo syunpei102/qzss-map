@@ -1,16 +1,16 @@
-** Drc report for /tmp/claude-0/s/509606119216/scratchpad/var4/usb/usb.kicad_pcb **
-** Created on 2026-12-30 18:38:04 **
+** Drc report for /home/user/qzss-map/genba-alert/hardware/pcb/usb/usb.kicad_pcb **
+** Created on 2026-12-30 18:51:27 **
 
 ** Found 5 DRC violations **
 [lib_footprint_issues]: The current configuration does not include the library 'genba'.
     Local override; Severity: warning
-    @(99.8000 mm, 136.7000 mm): Footprint J12
+    @(99.8000 mm, 123.3000 mm): Footprint J11
 [lib_footprint_issues]: The current configuration does not include the library 'Connector_USB'.
     Local override; Severity: warning
     @(98.6000 mm, 130.0000 mm): Footprint J1
 [lib_footprint_issues]: The current configuration does not include the library 'genba'.
     Local override; Severity: warning
-    @(99.8000 mm, 123.3000 mm): Footprint J11
+    @(99.8000 mm, 136.7000 mm): Footprint J12
 [silk_edge_clearance]: Silkscreen clipped by board edge
     Rule: board setup constraints silk; Severity: warning
     @(96.3000 mm, 137.2000 mm): Line on Edge.Cuts

@@ -7,6 +7,7 @@
 #include "nvs_flash.h"
 
 static nvs_handle_t nvs;
+static bool rewritten;       // 登録し直した．再起動するまで，前の番号で上書きしない
 static uint8_t number(const char *name, uint8_t otherwise) { uint8_t v = otherwise; nvs_get_u8(nvs, name, &v); return v; }
 
 void settings_load(settings_t *s) {
@@ -22,11 +23,17 @@ void settings_load(settings_t *s) {
   usb_serial_jtag_driver_install(&c);
 }
 void settings_state(uint32_t *ctr, uint16_t *alert) { *ctr = 0; *alert = 0; nvs_get_u32(nvs, "ctr", ctr); nvs_get_u16(nvs, "alert", alert); }
-void settings_save_state(uint32_t ctr, uint16_t alert) { nvs_set_u32(nvs, "ctr", ctr); nvs_set_u16(nvs, "alert", alert); nvs_commit(nvs); }
+void settings_save_state(uint32_t ctr, uint16_t alert) { if (rewritten) return; nvs_set_u32(nvs, "ctr", ctr); nvs_set_u16(nvs, "alert", alert); nvs_commit(nvs); }
 bool usb_host(void) { return usb_serial_jtag_is_connected(); }
 
 static void say(const char *text) { usb_serial_jtag_write_bytes(text, strlen(text), pdMS_TO_TICKS(100)); usb_serial_jtag_write_bytes("\r\n", 2, 0); }
 static bool set(const char *name, const char *value) {
+  // 別の現場へ移したとき，前の現場の警報の番号が残ると，新しい警報を古いとみなしてしまう
+  if (!strcmp(name, "key") || !strcmp(name, "site")) { rewritten = true; nvs_set_u16(nvs, "alert", 0); }
+  if (!strcmp(name, "ctr")) {                    // 電文の番号．代わりの端末が，前の端末より大きい番号から始めるため
+    char *stop; uint32_t was = 0, v = strtoul(value, &stop, 10); if (!*value || *stop) return false;
+    nvs_get_u32(nvs, "ctr", &was); rewritten = true; return v <= was || nvs_set_u32(nvs, "ctr", v) == ESP_OK;
+  }
   if (!strcmp(name, "key")) {
     uint8_t key[GA_KEY]; if (strlen(value) != 2 * GA_KEY) return false;
     for (int i = 0; i < GA_KEY; i++) { char h[3] = {value[2*i], value[2*i+1]}, *end; key[i] = strtoul(h, &end, 16); if (*end) return false; }
@@ -56,7 +63,7 @@ bool settings_console(settings_t *s) {
     } else if (!strcmp(line, "set") && value) { bool ok = set(name, value); nvs_commit(nvs); say(ok ? "ok" : "error"); }
     else if (!strcmp(line, "restart")) { say("ok"); vTaskDelay(pdMS_TO_TICKS(100)); esp_restart(); }
     else if (!strcmp(line, "test")) { say("ok"); return true; }
-    else say("show | set <site|id|channel|wifi_channel|key|ssid|password> <value> | test | restart");
+    else say("show | set <site|id|channel|wifi_channel|ctr|key|ssid|password> <value> | test | restart");
   }
   return false;
 }

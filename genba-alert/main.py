@@ -15,6 +15,7 @@ import getpass
 import glob
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -26,7 +27,7 @@ import serial
 
 import read_legacy_dual as receiver
 from alert_rules import FIXED_SENTENCES, AlertHistory, Site, classify, is_training, parse_rmc
-from outputs import Announcer, Relay, Speaker, check_environment
+from outputs import Announcer, Mute, Relay, Speaker, check_environment
 from samples import SAMPLES
 from voice_names import name_sentences
 
@@ -35,6 +36,8 @@ BAUDRATES = (9600, 38400, 115200)
 PROBE_SEC = 6
 IDLE_TIMEOUT_SEC = 20
 RECONNECT_WAIT_SEC = 5
+SETTING_RETRY_SEC = 60   # L1Sがこの時間届かなければ，受信機の設定を送り直す
+HUNG_SEC = 90
 SFRBX_KEY_UART1 = 0x20910232
 SFRBX_KEY_USB = 0x20910234
 # UBX-RXM-SFRBX / QZSS / 9ワード = L1S信号
@@ -78,6 +81,7 @@ class App:
         self.last_signal = clock()
         self.lost = False
         self.ever_received = False
+        self.moved_at = clock()  # 受信の処理が最後に進んだ時刻．地図用のログを読むときはNone
 
     def now(self):
         """衛星から得た現在時刻(UTC)．まだ得ていなければ None．"""
@@ -126,6 +130,8 @@ class App:
 
     def _on_signal(self):
         self.last_signal = self.clock()
+        if self.terminals:
+            self.terminals.hub.satellite_seen()
         if not self.ever_received:
             self.ever_received = True
             self.lost = False
@@ -145,10 +151,29 @@ class App:
                 self.announcer.say("衛星を受信できていません。アンテナと、受信機の接続を確認してください。")
 
 
+    def alive(self):
+        """受信と，端末への送信の処理が固まっていないか．"""
+        return (self.moved_at is None or self.clock() - self.moved_at < HUNG_SEC) and \
+            (not self.terminals or self.terminals.alive())
+
+
+def tell_systemd(text):
+    """systemdに生きていることを知らせる．systemdから起動していなければ何もしない．"""
+    path = os.environ.get("NOTIFY_SOCKET")
+    if path:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(text.encode(), "\0" + path[1:] if path.startswith("@") else path)
+
+
 def candidate_ports(setting):
     if setting != "auto":
         return [setting]
     return sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
+
+
+def send_settings(ser):
+    for key in (SFRBX_KEY_UART1, SFRBX_KEY_USB):
+        ser.write(sfrbx_enable_command(key))
 
 
 def open_receiver(port, baudrate):
@@ -156,8 +181,7 @@ def open_receiver(port, baudrate):
     ser = serial.Serial(port, baudrate, timeout=1)
     try:
         time.sleep(0.2)
-        for key in (SFRBX_KEY_UART1, SFRBX_KEY_USB):
-            ser.write(sfrbx_enable_command(key))
+        send_settings(ser)
         framer = receiver.StreamFramer()
         deadline = time.monotonic() + PROBE_SEC
         while time.monotonic() < deadline:
@@ -180,6 +204,7 @@ def receive_forever(app, port_setting, baud_setting):
             print("⚠️ 受信機が見つかりません．USBの接続を確認してください．")
         for port in ports:
             for baud in bauds:
+                app.moved_at = app.clock()
                 try:
                     opened = open_receiver(port, baud)
                     if opened is None:
@@ -187,13 +212,18 @@ def receive_forever(app, port_setting, baud_setting):
                     ser, framer, frames = opened
                     print(f"✅ 受信機: {port} ({baud}bps)")
                     with ser:
-                        last = time.monotonic()
+                        last = sent = time.monotonic()
                         while time.monotonic() - last < IDLE_TIMEOUT_SEC:
                             for kind, frame in frames:
                                 try:
                                     app.on_frame(kind, frame)
                                 except Exception as e:  # 1件の異常で受信を止めない
                                     print(f"❌ 電文を処理できませんでした: {e!r}")
+                            app.moved_at = app.clock()
+                            # 受信機だけが瞬断で再起動すると，設定が消えて災危通報を出さなくなる
+                            if min(app.clock() - app.last_signal, time.monotonic() - sent) > SETTING_RETRY_SEC:
+                                sent = time.monotonic()
+                                send_settings(ser)
                             chunk = ser.read(max(1, ser.in_waiting))
                             if chunk:
                                 last = time.monotonic()
@@ -201,6 +231,7 @@ def receive_forever(app, port_setting, baud_setting):
                     print(f"⚠️ {IDLE_TIMEOUT_SEC}秒間データが届きません．つなぎ直します．")
                 except (serial.SerialException, OSError) as e:
                     print(f"⚠️ 受信機との通信が切れました: {e}")
+        app.moved_at = app.clock()
         time.sleep(RECONNECT_WAIT_SEC)
 
 
@@ -221,6 +252,7 @@ def follow_decoder_forever(app, unit):
 
     受信機は1つのプログラムしか使えないため，受信機は開かず，地図の受信に影響を与えない．"""
     app.use_system_clock = True
+    app.moved_at = None      # 電文がない間は，待つのが正しい
     print(f"🔗 地図用の受信プログラム({unit})の電文を読みます．受信機は開きません．")
     while True:
         process = subprocess.Popen(
@@ -290,7 +322,11 @@ def main():
 
     output, alarm = config.get("output", {}), config.get("alarm", {})
     active_low = output.get("relay_active_low", True)
-    speaker = Speaker(output.get("audio_device", "default"), args.dry_run, alarm.get("echo", True))
+    try:
+        speaker = Speaker(output.get("audio_device", "default"), args.dry_run, alarm.get("echo", True))
+    except Exception as e:  # ディスクがいっぱいなどで音を用意できなくても，回転灯と端末は動かす
+        print(f"❌ 放送の音を用意できません．回転灯と端末だけ動かします: {e!r}")
+        speaker = Mute()
 
     def prepare(names=False):
         try:
@@ -306,7 +342,9 @@ def main():
         try:
             from site_radio import SiteSystem
             terminals = SiteSystem(config)
-            terminals.start()
+            terminals.start(resume=not args.test)
+            if isinstance(speaker, Mute):
+                terminals.hub.troubles["放送"] = "放送の音を出せません"
         except Exception as e:  # 端末が使えなくても，放送は動かす
             print(f"❌ 端末への送信を始められません．放送だけ動かします: {e}")
     announcer = Announcer(
@@ -350,6 +388,8 @@ def main():
         def watch():
             while True:
                 app.check_signal()
+                if app.alive():
+                    tell_systemd("WATCHDOG=1")
                 time.sleep(5)
         threading.Thread(target=watch, daemon=True).start()
         settings = config.get("receiver", {})

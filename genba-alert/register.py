@@ -11,6 +11,7 @@ import secrets
 import time
 
 import main as alarm
+from base_link import first_number
 from protocol import MAX_RELAYS, MAX_TERMINALS
 from site_radio import read_key
 
@@ -61,7 +62,7 @@ def main():
         parser.error(f"番号は1〜{highest}です")
     c = alarm.load_config(args.config)["terminals"]
     values = dict(site=c.get("site", 1), id=args.number, channel=c.get("channel", 0), wifi_channel=c.get("wifi_channel", 1),
-                  key=read_key(os.path.join(HERE, c.get("key_file", "radio.key"))).hex())
+                  key=read_key(os.path.join(HERE, c.get("key_file", "radio.key"))).hex(), ctr=first_number())
     if args.ssid:
         values.update(ssid=args.ssid, password=getpass.getpass("Wi-Fiの合言葉: "))
     import serial

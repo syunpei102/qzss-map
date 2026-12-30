@@ -86,8 +86,9 @@ function tidy(nodes){                    // 札を図の中に収め，重なっ
 function draw(){
   const a=S.alert;
   $('pin').hidden=true;$('view').hidden=false;$('demo').hidden=!S.demo;
-  $('top').className=a?'':'calm';$('title').textContent=a?a.title:'待機中．警報は出ていません';
-  $('sub').textContent=a?`警報から${span(a.elapsed)}`:`登録${S.people.length}人`;
+  const sat=S.satellite,deaf=sat&&sat.lost,why=[deaf?(sat.age==null?'衛星をまだ受信していません':`衛星を${span(sat.age)}受信していません`)+'．通報が来ても鳴りません．アンテナと受信機を確かめてください':'',S.trouble||''].filter(Boolean).join('　');
+  $('top').className=a||why?'':'calm';$('title').textContent=a?a.title:deaf?'見守りが止まっています':why?'故障があります':'待機中．警報は出ていません';
+  $('sub').textContent=[a?`警報から${span(a.elapsed)}`:`登録${S.people.length}人`,why].filter(Boolean).join('．');
   const rank={silent:0,waiting:1},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
   const n=c=>P.filter(p=>p.code===c).length;
   $('sum').replaceChildren(...[['silent','受信を確認できない',n('silent')],['waiting','受信したが退避未確認',n('waiting')],['safe','退避を確認',ok.length]].map(([c,t,k])=>{const l=el('li',c+(k?' on':''),t),b=el('b','',a?k:'－');l.prepend(b);return l}));

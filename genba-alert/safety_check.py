@@ -58,6 +58,7 @@ class SafetyCheck:
         self.alert, self.started_at = alert, started_at
         self.people = {number: _Person() for number in terminals}
         self._called_at = started_at
+        self.at_least = 0        # 返事が全部届くのにかかる秒数．これより短い間隔では呼ばない
 
     def reply_delay(self, terminal, asked=None):
         """返事がぶつからないよう，端末ごとに送る時刻をずらす(秒)．"""
@@ -92,9 +93,14 @@ class SafetyCheck:
     def unconfirmed(self):
         return [number for number in self.people if self.status(number) != SAFE]
 
+    def call_now(self):
+        """次の due_call で，すぐ呼びかける．"""
+        self._called_at = float("-inf")
+
     def due_call(self, now):
         """呼びかける時刻なら，相手の番号を返す．まだなら空．"""
         every = CALL_EVERY_S if now - self.started_at < CALL_FAST_S else CALL_SLOW_S
+        every = max(every, self.at_least)
         if now - self._called_at < every:
             return []
         self._called_at = now

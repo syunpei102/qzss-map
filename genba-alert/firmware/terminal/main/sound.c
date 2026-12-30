@@ -2,6 +2,7 @@
 #include "app.h"
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -11,6 +12,7 @@ static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}
 enum { STEADY_MS = 30000, EVERY_MS = 30000, LIMIT_MS = 600000 };
 static i2s_chan_handle_t out;
 static TaskHandle_t task;
+static int gain = 240;
 static volatile uint8_t want;
 static volatile bool drill, once, playing;
 static volatile uint32_t began, next_at, serial;
@@ -19,7 +21,7 @@ static bool play(int c, uint32_t mine) {
   int16_t buf[256]; size_t done;
   for (const uint8_t *p = clips[c][0]; p < clips[c][1];) {
     if (mine != serial) return false;             // 止められたか，新しい警報が来た
-    int n = 0; for (; n < 256 && p < clips[c][1]; n++) buf[n] = (*p++ - 128) * 240;
+    int n = 0; for (; n < 256 && p < clips[c][1]; n++) buf[n] = (*p++ - 128) * gain;
     i2s_channel_write(out, buf, n * 2, &done, portMAX_DELAY);
   }
   return true;
@@ -41,6 +43,7 @@ static void run(void *arg) {
   }
 }
 void sound_start(void) {
+  if (esp_reset_reason() == ESP_RST_BROWNOUT) gain = 120;   // 電圧が落ちて止まったあとは，小さめに鳴らして止まりにくくする
   gpio_config_t g = {.pin_bit_mask = 1ULL << PIN_AMP | 1ULL << PIN_MOTOR, .mode = GPIO_MODE_OUTPUT};
   gpio_set_level(PIN_AMP, 0); gpio_set_level(PIN_MOTOR, 0); gpio_config(&g);
   i2s_chan_config_t c = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER); c.auto_clear = true;

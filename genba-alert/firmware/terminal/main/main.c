@@ -25,18 +25,21 @@ static void light(bool red, bool green, bool blue) {
   gpio_set_level(PIN_RED, red); gpio_set_level(PIN_GREEN, green); gpio_set_level(PIN_BLUE, blue);
 }
 // 光り方．次に変えるまでのmsを返す
-static uint32_t lights(uint32_t now, bool charging, bool trouble) {
+static uint32_t lights(uint32_t now, bool charging, bool full, bool trouble) {
   uint32_t t = now - shown_at;
   switch (me.state) {
-    case TM_ALARM: light(t / 250 % 2 == 0, false, false); return 250 - t % 250;
+    case TM_ALARM: if (t > 600000) { light(t % 3000 < 60, false, false); return t % 3000 < 60 ? 60 - t % 3000 : 3000 - t % 3000; }  // 音が止まったら，光も節約する
+      light(t / 250 % 2 == 0, false, false); return 250 - t % 250;
     case TM_SAFE_WAIT: light(false, t / 250 % 2 == 0, false); return 250 - t % 250;            // 送っている途中
     case TM_SAFE_OK: if (t < 10000) { light(false, true, false); return 10000 - t; }           // 届いた
       light(false, t % 3000 < 60, false); return t % 3000 < 60 ? 60 - t % 3000 : 3000 - t % 3000;
     default: break;
   }
-  if (charging) { light(false, now % 2000 < 1000, false); return 1000 - now % 1000; }
+  if (full) { light(false, true, false); return 1000; }
+  if (charging) { light(false, now % 2000 < 1000, trouble && now % 2000 >= 1000); return 1000 - now % 1000; }   // つながらなければ青と交互
   uint32_t every = 30000, at = now % every;            // 待っている間は，30秒に1回だけ短く光る
-  light(false, at < 15 && !trouble, at < 15 && trouble);
+  bool low = me.battery <= 20;                         // 赤=電池が少ない，青=つながらない，緑=正常
+  light(at < 15 && low, at < 15 && !trouble && !low, at < 15 && trouble);
   return at < 15 ? 15 - at : every - at;
 }
 static void nap(uint32_t ms) {
@@ -61,6 +64,7 @@ void app_main(void) {
   }
   gpio_wakeup_enable(PIN_AUX, GPIO_INTR_LOW_LEVEL); gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL);
   esp_sleep_enable_gpio_wakeup(); esp_task_wdt_add(NULL);
+  uint32_t full_until = 0; bool was_charging = false, stuck = false;
   uint32_t pressed = 0, sensed = 0, awake_until = now_ms() + 3000; bool held = false;
   for (;;) {
     uint32_t now = now_ms(); uint8_t frame[GA_MAX]; int rssi; size_t n; ga_near near[2];
@@ -74,17 +78,24 @@ void app_main(void) {
     if (looking && near_result(near)) { looking = false; tm_near_found(&me, near); }
     bool charging = !gpio_get_level(PIN_CHARGING);
     if (!sensed || now - sensed > 60000) { sensed = now | 1; tm_sense(&me, battery_percent(), motion_recent(now), charging); }
+    if (was_charging && !charging) full_until = battery_percent() >= 90 ? (now + 600000) | 1 : 0;   // 充電が終わったら10分だけ緑をつけておく
+    was_charging = charging; if (full_until && (int32_t)(now - full_until) >= 0) full_until = 0;
     if (!gpio_get_level(PIN_BUTTON)) {                  // 退避ボタンは2秒の長押し
       if (!pressed) { pressed = now | 1; held = false; }
       if (!held && now - pressed >= 2000) {
         held = true; tm_sense(&me, battery_percent(), true, charging);
         if (me.active) tm_hold(&me, now); else sound_once(5);   // 警報がないときは，音の確認
       }
-    } else pressed = 0;
-    uint32_t next = tm_tick(&me, now_ms()), other = lights(now_ms(), charging, me.beat_tries && !me.link_ok && !me.beat_wait);
+      if (now - pressed > 15000 && !stuck) { stuck = true; gpio_wakeup_disable(PIN_BUTTON); }   // 押されたままなら，眠って電池を守る
+    } else {
+      if (pressed && !held && now - pressed > 50 && me.active && me.state != TM_ALARM) sound_once(me.kind);   // 短押しで聞き直す
+      if (stuck) { stuck = false; gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL); }
+      pressed = 0;
+    }
+    uint32_t next = tm_tick(&me, now_ms()), other = lights(now_ms(), charging, full_until, me.beat_tries && !me.link_ok && !me.beat_wait);
     if (other < next) next = other;
     other = sound_next(now_ms()); if (other < next) next = other;
-    bool stay = pressed || usb_host() || sound_playing() || near_busy() || e220_busy() || (int32_t)(awake_until - now_ms()) > 0;
+    bool stay = (pressed && !stuck) || usb_host() || sound_playing() || near_busy() || e220_busy() || (int32_t)(awake_until - now_ms()) > 0;
     if (stay || next < 20) vTaskDelay(pdMS_TO_TICKS(next < 5 ? 1 : 5)); else nap(next > 60000 ? 60000 : next);
   }
 }

@@ -185,7 +185,7 @@ def relay():
         ("J2", "電池 3P", "JST S3B-PH-SM4-TB", "Connector_JST:JST_PH_S3B-PH-SM4-TB_1x03-1MP_P2.00mm_Horizontal",
          {"1": "VBAT", "2": "NTC", "3": "GND", "MP": "GND"}, 12, 13, 0, F),
         ("R11", "680 1%", "", R, two("ISET", "GND"), -30, 23, 90, F),
-        ("R1", "100k", "", R, two("VUSB", "USB_SENSE"), -26, 35, 0, F), ("R2", "100k", "", R, two("USB_SENSE", "GND"), -26, 37, 0, F),
+        ("R1", "68k", "", R, two("VUSB", "USB_SENSE"), -26, 35, 0, F), ("R2", "100k", "", R, two("USB_SENSE", "GND"), -26, 37, 0, F),
         ("SW1", "電波チェック", "C&K PTS125SM73SMTR21M相当(12mm角)", "Button_Switch_SMD:SW_Push_1P1T_NO_CK_PTS125Sx43PSMTR", two("BUTTON", "GND"), 0, 45, 0, F),
     ]
     for i, (color, ohm) in enumerate((("R", "150"), ("G", "82"))):
@@ -275,6 +275,7 @@ def place(spec, path):
     board.SetCopperLayerCount(4 if four else 2)
     board.SetLayerType(In1_Cu, pcbnew.LT_POWER)     # 1枚目の内側は，切れ目のないGNDにする
     rules = board.GetDesignSettings()
+    rules.SetBoardThickness(FromMM(1.2 if spec["title"].startswith("Genba Alert USB") else 1.6))     # 製造データの中の厚さ
     rules.m_TrackMinWidth, rules.m_MinClearance = FromMM(.15), FromMM(.127)
     rules.m_ViasMinSize, rules.m_MinThroughDrill = FromMM(.5), FromMM(.3)
     rules.m_CopperEdgeClearance = FromMM(.2)
@@ -557,6 +558,15 @@ def schematic(spec, path):
                 + "\n".join(placed) + '\n(sheet_instances (path "/" (page "1"))))\n')
 
 
+def generic(value, footprint):
+    """型番を決めない抵抗とコンデンサーに，選ぶときの条件を書く．"""
+    if footprint.startswith("R_"):
+        return "厚膜 ±1% 0.1W以上"
+    if footprint.startswith("C_"):
+        return "X5R/X7R 10V以上" if value.endswith("uF") else "X7R 16V以上" if "V" not in value else "X5R/X7R"
+    return ""
+
+
 def bom(spec, path):
     groups = {}
     for ref, value, model, footprint, *_ in spec["parts"]:
@@ -566,7 +576,7 @@ def bom(spec, path):
         out = csv.writer(f)
         out.writerow(["記号", "数", "値", "型番の例", "フットプリント"])
         for (value, model, footprint), refs in groups.items():
-            out.writerow([" ".join(refs), len(refs), value, model, footprint])
+            out.writerow([" ".join(refs), len(refs), value, model or generic(value, footprint), footprint])
 
 
 def read_session(board, path):

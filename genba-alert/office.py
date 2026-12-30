@@ -70,7 +70,10 @@ class Uploader:
             if ok != self.ok:
                 self.ok = ok
                 print("✅ 本社へ状況を送っています" if ok else f"⚠️ 本社へ送れません．現場の警報と返事には影響ありません: {why}")
-            time.sleep(ALERT_EVERY_S if self.hub.check else IDLE_EVERY_S)
+            for _ in range(IDLE_EVERY_S // ALERT_EVERY_S):     # 警報が始まったら，待たずに送る
+                time.sleep(ALERT_EVERY_S)
+                if self.hub.check:
+                    break
 
 
 class Mirror:
@@ -102,6 +105,8 @@ class Mirror:
                 entry["ago"] += int(age)
             if state["alert"]:
                 state["alert"]["elapsed"] += int(age)
+            if (state.get("satellite") or {}).get("age") is not None:
+                state["satellite"]["age"] += int(age)
             for person in state["people"]:
                 if person.get("place"):
                     person["place"]["age"] += int(age)

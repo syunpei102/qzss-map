@@ -16,6 +16,7 @@ from dashboard import Hub, make_server
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAN_PORT = 47100
 NORMAL, WOR_SEND, CONFIG = 0, 1, 3     # E220のM1，M0の組み合わせ
+CHECK_S, STUCK_S = 600, 10              # 無線機が答えるかを確かめる間隔，忙しいままなら故障とみなす時間
 GAP_S = 0.012                          # この時間途切れたら，1つの電文の終わり
 
 
@@ -29,6 +30,7 @@ class E220:
             serial_ = serial.Serial(port, 9600, timeout=0)
         self.serial, self.mode, self.data, self.at = serial_, None, b"", 0
         self.queue = collections.deque()
+        self.idle_at = self.checked_at = clock()
 
     def _ready(self, seconds):
         until = self.clock() + seconds
@@ -67,6 +69,7 @@ class E220:
             if got[3:] == want:
                 self._set_mode(NORMAL)
                 self.serial.reset_input_buffer()
+                self.idle_at = self.checked_at = self.clock()
                 return
         raise OSError("無線機から答えがありません．配線とUARTの設定を確かめてください")
 
@@ -83,7 +86,14 @@ class E220:
                 return None
             data, self.data = self.data, b""
             return data[:-1], data[-1] - 256
-        if self.queue and self.pins.idle():
+        idle = self.pins.idle()
+        if idle:
+            self.idle_at = self.clock()
+        elif self.clock() - self.idle_at > STUCK_S:
+            raise OSError("無線機が忙しいまま戻りません")
+        if idle and not self.queue and self.clock() - self.checked_at > CHECK_S:
+            self.start()                     # 答えなければ例外になり，画面に故障と出る
+        if self.queue and idle:
             frame, wor = self.queue.popleft()
             self._set_mode(WOR_SEND if wor else NORMAL)
             self.serial.write(frame)
@@ -165,7 +175,10 @@ class SiteSystem:
         self.lan = lan or Lan()
         os.makedirs(os.path.join(folder, "state"), exist_ok=True)
         self.link = BaseLink(self.hub, self.radio, self.lan, read_key(os.path.join(folder, c.get("key_file", "radio.key"))),
-                             c.get("site", 1), Counter(os.path.join(folder, "state", "radio.json")), time.monotonic)
+                             c.get("site", 1), Counter(os.path.join(folder, "state", "radio.json")), time.monotonic,
+                             path=os.path.join(folder, "state", "alert.json"))
+        self.hub.satellite_lost_s = config.get("receiver", {}).get("lost_seconds", 300)
+        self.ticked = time.monotonic()
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
                                   c.get("screen_port", 8090), pin or None)
         self.office = None
@@ -173,13 +186,18 @@ class SiteSystem:
             from office import Uploader
             self.office = Uploader(self.hub, config["office"], folder)
 
-    def start(self):
+    def start(self, resume=True):
+        if resume:
+            self.link.resume()
         jobs = [self._radio_forever, self._tick_forever, self.server.serve_forever, lambda: self.lan.receive_forever(self.link)]
         if self.office:
             jobs.append(self.office.run_forever)
         for job in jobs:
             threading.Thread(target=job, daemon=True).start()
         print(f"📟 端末{len(self.hub.names)}台，中継機{self.link.relays}台．画面: http://127.0.0.1:{self.server.server_port}/")
+
+    def alive(self):
+        return time.monotonic() - self.ticked < 60
 
     def on_alert(self, alert):
         """放送を止めないよう，ここで起きた異常は記録だけする．"""
@@ -194,6 +212,7 @@ class SiteSystem:
             try:
                 self.radio.start()
                 print("✅ 端末用の無線機とつながりました")
+                self.hub.troubles.pop("無線機", None)
                 while True:
                     got = self.radio.step()
                     self.hub.receiver_seen(base, "LAN")
@@ -203,12 +222,18 @@ class SiteSystem:
                         time.sleep(.004)
             except Exception as e:
                 print(f"⚠️ 端末用の無線機が使えません．端末には直接届きません: {e}", file=sys.stderr)
+                self.hub.troubles["無線機"] = "基地局の無線機が動いていません．端末には中継機からしか届きません"
                 time.sleep(10)
 
     def _tick_forever(self):
         while True:
             try:
                 self.link.tick()
+                self.ticked = time.monotonic()
+                if self.link.counter.ok:
+                    self.hub.troubles.pop("保存", None)
+                else:
+                    self.hub.troubles["保存"] = "基地局に記録を保存できません．SDカードを確かめてください"
             except Exception as e:
                 print(f"❌ 無線の処理で異常: {e!r}", file=sys.stderr)
                 time.sleep(1)

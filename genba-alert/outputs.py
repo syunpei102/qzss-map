@@ -237,6 +237,23 @@ class Speaker:
                 self._process.terminate()
 
 
+class Mute:
+    """音の準備ができないときの代わり．回転灯と端末への警報は動かし続ける．"""
+
+    def prepare(self, *_):
+        pass
+
+    def play(self, text, danger, repeat):
+        print(f"🔇 音を出せません: {text}")
+        return True
+
+    def reset(self):
+        pass
+
+    def interrupt(self):
+        pass
+
+
 def check_environment():
     """足りないものの一覧を返す．"""
     missing = [name for name in ("aplay", "open_jtalk") if not shutil.which(name)]

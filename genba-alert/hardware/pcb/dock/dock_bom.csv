@@ -2,7 +2,7 @@
 P1,1,ばねピン－,基板用のばねピン 1A以上，出ている長さ7.5mm，縮み2mm以上，40〜60gf,POGO_D2.0
 P2,1,ばねピン＋,基板用のばねピン 1A以上，出ている長さ7.5mm，縮み2mm以上，40〜60gf,POGO_D2.0
 J1,1,USB-C 16P,HRO TYPE-C-31-M-12,USB_C_Receptacle_HRO_TYPE-C-31-M-12
-R1 R2,2,5.1k 1%,,R_0603_1608Metric
+R1 R2,2,5.1k 1%,厚膜 ±1% 0.1W以上,R_0603_1608Metric
 F1,1,0.75A PTC,Littelfuse 1206L075相当,Fuse_1206_3216Metric
-C1,1,10uF 16V,,C_0805_2012Metric
+C1,1,10uF 16V,X5R/X7R,C_0805_2012Metric
 D1,1,SMF5.0A,TVS 5V 200W SOD-123F,D_SOD-123F

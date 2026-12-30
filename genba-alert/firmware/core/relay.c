@@ -4,8 +4,10 @@
 #define DUE(t, now) ((int32_t)((now) - (t)) >= 0)
 enum { STATUS_MS = 60000, STATUS_LORA_MS = 600000, LAN_RETRY_MS = 500, LAN_GIVE_UP_MS = 2000, GIVE_UP_MS = 7200000 };
 
+// 警報の間は，番号を1つ前として残す．途中で再起動しても，次の回から中継を続けるため
+static void keep(relay *r) { r->io.save(r->io.ctx, r->ctr_saved, r->active ? (uint16_t)(r->known - 1) : r->known); }
 static size_t seal(relay *r, uint8_t *out, uint8_t type, const uint8_t *body, size_t len) {
-  if (++r->ctr >= r->ctr_saved) { r->ctr_saved = r->ctr + 256; r->io.save(r->io.ctx, r->ctr_saved, r->known); }
+  if (++r->ctr >= r->ctr_saved) { r->ctr_saved = r->ctr + 256; keep(r); }
   return ga_seal(out, r->key, type, r->site, GA_RELAY + r->index, r->ctr, body, len);
 }
 static void radio(relay *r, uint8_t type, const uint8_t *body, size_t len, bool wor) {
@@ -30,11 +32,11 @@ void rl_init(relay *r, rl_io io, const uint8_t key[GA_KEY], uint8_t site, uint8_
 void rl_sense(relay *r, uint8_t battery, bool usb) { r->battery = battery; r->usb = usb; listen(r); }
 
 static void take_alert(relay *r, const ga_alert *a, uint32_t now) {
-  int16_t newer = a->alert - r->known;
+  int16_t newer = r->known ? (int16_t)(a->alert - r->known) : 1;
   if (newer < 0 || (newer == 0 && !r->active)) return;
   if (newer == 0 && a->round == r->alert.round && a->flags == r->alert.flags) return;   // もう予定に入れた
   if (newer > 0) {
-    r->known = a->alert; r->io.save(r->io.ctx, r->ctr_saved, a->alert); memset(r->heard, 0, sizeof r->heard);
+    r->known = a->alert; memset(r->heard, 0, sizeof r->heard);
   }
   bool was = r->active;
   r->alert = *a; r->zero = now - a->elapsed * 10u;
@@ -43,6 +45,7 @@ static void take_alert(relay *r, const ga_alert *a, uint32_t now) {
     r->pass_due[p] = r->index <= a->relays && p < ga_passes(a->relays) && (int32_t)(r->pass_at[p] - now) > -200;
   }
   r->active = !(a->flags & GA_F_END);
+  if (newer > 0 || was != r->active) keep(r);
   if (was != r->active) { r->io.beacon(r->io.ctx, r->active); show(r); }
   if (!r->active) memset(r->heard, 0, sizeof r->heard);     // 場所の記録を残さない
   listen(r);
@@ -110,12 +113,13 @@ static void status(relay *r, uint32_t now) {
   if (r->status_ctr && r->lan_miss < 3 && ++r->lan_miss == 3) { lan_state(r, false); r->lora_at = now; }
   r->status_ctr = lan(r, GA_STATUS, b, 2 + n * 4);
   // LANがないときは，LoRaで10分ごとに知らせる．警報の間は，返事のじゃまをしない
+  if (r->lan_ok) r->lora_at = now;       // 長く動かして時計が一回りしても，古い時刻を残さない
   if (!r->lan_ok && !r->active && DUE(r->lora_at, now)) { radio(r, GA_STATUS, b, 2 + n * 4, false); r->lora_at = now + STATUS_LORA_MS; }
   r->status_at = now + STATUS_MS;
 }
 uint32_t rl_tick(relay *r, uint32_t now) {
   uint8_t b[GA_MAX]; uint32_t next = 60000;
-  if (r->active && DUE(r->zero + GIVE_UP_MS, now)) { r->active = false; r->io.beacon(r->io.ctx, false); memset(r->heard, 0, sizeof r->heard); show(r); listen(r); }
+  if (r->active && DUE(r->zero + GIVE_UP_MS, now)) { r->active = false; keep(r); r->io.beacon(r->io.ctx, false); memset(r->heard, 0, sizeof r->heard); show(r); listen(r); }
   for (int p = 0; p < 3; p++) if (r->pass_due[p] && DUE(r->pass_at[p], now)) {
     r->pass_due[p] = false; ga_alert a = r->alert;
     a.elapsed = (now - r->zero + 1000 + ga_airtime(GA_HEAD + GA_TAG + 8 + a.map_len)) / 10;

@@ -15,6 +15,7 @@ QUAKE, HIGH_GROUND, SLOPE_RIVER, ASK = 1, 2, 3, 4      # 端末が鳴らし分�
 RELAY, MAX_RELAYS, MAX_TERMINALS, MAX_FRAME = 200, 8, 96, 197
 WOR_SLOT, REPLY_SLOT, ACK_SLOT = 1.5, 0.3, 0.35
 HEAD, TAG, ENTRY, NONE = 7, 4, 12, 255
+ENTRIES, REPORT_SLOT = 15, 1.1           # LoRaの1電文に入る返事の数，中継機が知らせる1回の時間
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,12 @@ def send_at(relays, turn, index):
 
 def reply_at(relays):
     return send_at(relays, passes(relays), 0) + 0.2
+
+
+def round_seconds(relays, called):
+    """1回の呼びかけで，LANのない中継機からLoRaで返事が全部届くまでの秒数．firmware/core/frame.c と同じ順番．"""
+    each = ((called + ENTRIES - 1) // ENTRIES + 1) * REPORT_SLOT
+    return reply_at(relays) + (called + 2) * REPLY_SLOT + relays * (ACK_SLOT + each) + 2
 
 
 def airtime(length):
