@@ -77,10 +77,26 @@ def common(at):
     return [(r, v, m, f, n, *at[r]) for r, v, m, f, n in rows]
 
 
+def usb_pins(u, v, side):
+    """端末の主基板と充電口の小基板を重ねて，ピンか線で上下につなぐ6つの穴．"""
+    nets = (("CC1", "VBUS", "GND"), ("CC2", "USB_DM", "USB_DP"))
+    return [(f"J{11 + i}", "主基板と小基板をつなぐ穴", "φ0.6mmのすずめっき線を通してはんだ付け", "genba:WIRE_1x03_P1.9mm",
+             {str(k + 1): net for k, net in enumerate(row)}, u, v + (6.7, -6.7)[i], 0, side) for i, row in enumerate(nets)]
+
+
+def usb():
+    """端末の充電口の小基板．主基板の裏に重ねる(直付けすると，口がケースのパッキンの溝に当たるため)．"""
+    wiring = {**{k: "GND" for k in ("A1", "A12", "B1", "B12", "S1")}, **{k: "VBUS" for k in ("A4", "A9", "B4", "B9")},
+              "A5": "CC1", "B5": "CC2", "A6": "USB_DP", "B6": "USB_DP", "A7": "USB_DM", "B7": "USB_DM"}
+    return dict(title="Genba Alert USB v0.1", size=(7.4, 16), center=0, corner=.8, holes=[], keepouts=[], label=None, layers=2, wide=300,
+                parts=[*usb_pins(.2, 0, "B"),
+                       ("J1", "USB-C 16P", "HRO TYPE-C-31-M-12", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12", wiring, 1.4, 0, 90, "B")])
+
+
 def terminal():
     F, B = "F", "B"
-    at = dict(U1=(13.2, 60.9, 0, B), U2=(-13, 63.2, 180, B), U3=(20.5, 54.4, 0, F), U4=(24.6, 45.9, 0, F), U5=(24, 60.4, 90, F),
-              F1=(25.6, 52.6, 90, F), C1=(20.2, 57.8, 0, F), C2=(20.4, 51, 0, F), C3=(24.9, 48.9, 0, F), C4=(20, 47.6, 0, F),
+    at = dict(U1=(13.2, 60.9, 0, B), U2=(-13, 63.2, 180, B), U3=(19.2, 54.6, 0, F), U4=(24.6, 45.9, 0, F), U5=(24, 60.4, 90, F),
+              F1=(25.6, 50.2, 90, F), C1=(20, 58.4, 0, F), C2=(20, 50.6, 0, F), C3=(20, 45.2, 0, F), C4=(20, 47.6, 0, F),
               C5=(16.2, 48.9, 90, F), C6=(13.6, 45.6, 90, F), C7=(-24.6, 71, 0, F), C8=(-24.6, 68.6, 0, F), C9=(-24.6, 66.6, 0, F),
               C10=(9.6, 40.6, 0, F), C11=(-10, 38.8, 0, F), C12=(8.5, 26, 0, F), R3=(9.6, 42.6, 0, F), R4=(14.6, 41.6, 0, F),
               R5=(-10, 42.4, 0, F), R6=(-10, 40.6, 0, F), R7=(8.5, 30, 0, F), R8=(19.6, 42.6, 0, F), R9=(-24.6, 64.6, 0, F), R10=(-24.6, 62.8, 0, F),
@@ -88,12 +104,9 @@ def terminal():
     parts = common(at)
     parts[0] = (*parts[0][:4], mcu({"6": "ACC_INT", "9": "LED_B", "10": "I2S_DIN", "15": "LED_G", "16": "SCL", "22": "SDA", "19": "I2S_LRCLK",
                                     "20": "LED_R", "31": "AMP_SD", "28": "I2S_BCLK", "29": "MOTOR"}), *parts[0][5:])
-    usb = {**{k: "GND" for k in ("A1", "A12", "B1", "B12", "S1")}, **{k: "VBUS" for k in ("A4", "A9", "B4", "B9")},
-           "A5": "CC1", "B5": "CC2", "A6": "USB_DP", "B6": "USB_DP", "A7": "USB_DM", "B7": "USB_DM"}
-    parts += [
-        ("J1", "USB-C 16P", "HRO TYPE-C-31-M-12", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12", usb, 25.8, 60.9, 90, B),
+    parts += usb_pins(24.6, 60.9, B) + [
         ("R1", "5.1k 1%", "", R, two("CC1", "GND"), 18.2, 62.2, 0, F), ("R2", "5.1k 1%", "", R, two("CC2", "GND"), 18.2, 60.4, 0, F),
-        ("R11", "1.1k 1%", "", R, two("ISET", "GND"), 17, 54.4, 90, F),
+        ("R11", "1.1k 1%", "", R, two("ISET", "GND"), 16.2, 54.4, 90, F),
         ("J2", "電池 3P", "JST SM03B-GHS-TB", "Connector_JST:JST_GH_SM03B-GHS-TB_1x03-1MP_P1.25mm_Horizontal",
          {"1": "VBAT", "2": "NTC", "3": "GND", "MP": "GND"}, 0.8, 57.15, 0, B),
         ("U6", "MAX98357A", "ADI MAX98357AETE+", "Package_DFN_QFN:TQFN-16-1EP_3x3mm_P0.5mm_EP1.23x1.23mm",
@@ -107,8 +120,8 @@ def terminal():
         ("FB2", "220Ω 2A", "Murata BLM18KG221SN1相当", "Inductor_SMD:L_0603_1608Metric", two("SPK_B", "SPK_N"), 19.5, 76.2, 0, F),
         ("R12", "100k", "", R, two("AMP_SD", "GND"), 11.6, 74.8, 0, B),
         ("R13", "4.7k", "", R, two("+3V3", "SDA"), 4.75, 75.2, 90, F), ("R14", "4.7k", "", R, two("+3V3", "SCL"), -4.75, 75.2, 90, F),
-        ("J3", "スピーカー＋", "直径28mm 8Ω 1W級(電線をはんだ付け)", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "SPK_P"}, 24.6, 72.4, 0, F),
-        ("J4", "スピーカー－", "", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "SPK_N"}, 24.6, 69.2, 0, F),
+        ("J3", "スピーカー＋", "直径28mm 8Ω 1W級(電線をはんだ付け)", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "SPK_P"}, 24.6, 74, 0, F),
+        ("J4", "スピーカー－", "", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "SPK_N"}, 24.6, 70.9, 0, F),
         ("J5", "モーター＋", "直径10mm コイン形 3V(電線をはんだ付け)", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "+3V3"}, -1.4, 63.6, 0, B),
         ("J6", "モーター－", "", "TestPoint:TestPoint_Pad_2.0x2.0mm", {"1": "MOTOR_N"}, 2.2, 63.6, 0, B),
         ("Q4", "AO3400A", "AOS AO3400A", SOT3, fet("MOTOR", "MOTOR_N"), -18, 47.6, 0, F),
@@ -165,7 +178,7 @@ def relay():
                 note="Thickness 1.6 mm, 4 layers")
 
 
-BOARDS = dict(terminal=terminal, relay=relay)
+BOARDS = dict(terminal=terminal, usb=usb, relay=relay)
 
 
 # ---- E220のフットプリント(説明書の推奨ランドから)
@@ -190,6 +203,16 @@ def e220_footprint():
         f.write(text + "\n")
 
 
+def wire_footprint():
+    rows = [f'  (pad "{i + 1}" thru_hole circle (at {1.9 * (i - 1):.1f} 0) (size 1.5 1.5) (drill 0.8) (layers "*.Cu" "*.Mask"))' for i in range(3)]
+    text = "\n".join(['(footprint "WIRE_1x03_P1.9mm" (version 20221018) (generator genba) (layer "F.Cu") (attr through_hole)',
+                      '  (fp_text reference "REF**" (at 0 -1.6) (layer "F.SilkS") hide (effects (font (size 0.8 0.8) (thickness 0.12))))',
+                      '  (fp_text value "WIRE" (at 0 1.6) (layer "F.Fab") (effects (font (size 0.8 0.8) (thickness 0.12))))',
+                      '  (fp_rect (start -2.8 -0.9) (end 2.8 0.9) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd"))', *rows, ")"])
+    with open(os.path.join(HERE, "genba.pretty", "WIRE_1x03_P1.9mm.kicad_mod"), "w") as f:
+        f.write(text + "\n")
+
+
 def at(u, v):
     return VECTOR2I(FromMM(OX + u), FromMM(OY - v))
 
@@ -199,12 +222,13 @@ POWER = ("VBUS", "VUSB", "VBAT", "+3V3", "GND", "SPK_A", "SPK_B", "SPK_P", "SPK_
 
 def place(spec, path):
     board = pcbnew.NewBoard(path)
-    board.SetCopperLayerCount(4)
+    four = spec.get("layers", 4) == 4
+    board.SetCopperLayerCount(4 if four else 2)
     board.SetLayerType(In1_Cu, pcbnew.LT_POWER)     # 1枚目の内側は，切れ目のないGNDにする
     rules = board.GetDesignSettings()
     rules.m_TrackMinWidth, rules.m_MinClearance = FromMM(.15), FromMM(.127)
     rules.m_ViasMinSize, rules.m_MinThroughDrill = FromMM(.5), FromMM(.3)
-    rules.m_CopperEdgeClearance = FromMM(.3)
+    rules.m_CopperEdgeClearance = FromMM(.2)
     rules.m_HoleClearance = FromMM(.2)
     default = rules.m_NetSettings.m_DefaultNetClass
     default.SetClearance(FromMM(.13)), default.SetTrackWidth(FromMM(.15))
@@ -266,14 +290,16 @@ def place(spec, path):
         area(board, [(u + a * (d / 2 + 1.1), v + b * (d / 2 + 1.1)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], "all", pour=True)   # ねじの頭
     for u0, u1, v0, v1, where in spec["keepouts"]:
         area(board, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], where, pour=where == "all")
-    pour(board, spec, In1_Cu, nets["GND"])
-    fan_out(board, spec)
-    u, v, side = spec["label"]
+    if four:
+        pour(board, spec, In1_Cu, nets["GND"])
+        fan_out(board, spec)
+    u, v, side = spec["label"] or (0, -99, "F")
     for i, line in enumerate((spec["title"], "PROTOTYPE - NOT TESTED")):
         text = pcbnew.PCB_TEXT(board)
         text.SetText(line), text.SetPosition(at(u, v - 1.8 * i)), text.SetLayer(pcbnew.F_SilkS)
         text.SetTextSize(VECTOR2I(FromMM(1), FromMM(1))), text.SetTextThickness(FromMM(.15))
-        board.Add(text)
+        if spec["label"]:
+            board.Add(text)
     pcbnew.SaveBoard(path, board)
     return board
 
@@ -390,6 +416,8 @@ def pour(board, spec, layer, net):
     zone.SetLayer(layer), zone.SetNet(net)
     zone.SetLocalClearance(FromMM(.2)), zone.SetMinThickness(FromMM(.2))
     zone.SetThermalReliefGap(FromMM(.25)), zone.SetThermalReliefSpokeWidth(FromMM(.35))
+    if spec.get("layers", 4) == 2:                   # 小さい基板は，GNDをすき間なくつなぐ
+        zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
     zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
     c, i, j = spec["center"], w / 2 - .5, h / 2 - .5
     k = spec["corner"] * .35
@@ -412,7 +440,7 @@ def widen_dsn(path, spec):
             body = body.replace(f" {form} ", " ", 1).replace(f" {form}\n", "\n", 1)
     close = text.index("\n    )", end)
     old = text[start:close + 6]
-    rule = old[old.index("(circuit"):].replace("(width 150", "(width 350", 1)
+    rule = old[old.index("(circuit"):].replace("(width 150", f"(width {spec.get('wide', 350)}", 1)
     new = "(class power " + " ".join(f'"{n}"' for n in wide) + "\n      " + rule
     text = text[:start] + body + text[end:close + 6] + "\n    " + new + text[close + 6:]
     with open(path, "w") as f:
@@ -427,7 +455,7 @@ PIN_NAMES = {   # 回路図に出す端子の名前(各社の資料から)
     "MAX98357A": pins("1=DIN 4=SD_MODE 7=VDD 8=VDD 9=OUTP 10=OUTN 14=LRCLK 16=BCLK 17=EP"),
     "LIS2DH12": pins("1=SCL 2=CS 3=SA0 4=SDA 5=RES 9=VDD 10=VDD_IO 12=INT1"), "AO3400A": pins("1=G 2=S 3=D"), "RGB LED": pins("1=A 2=B 3=G 4=R"),
 }
-SECTIONS = (("電源と充電", "J1 J2 F1 U5 U3 U4 R1 R2 R11 C1 C2 C3 C4 TP3 TP4 TP5"), ("マイコン", "U1 C5 C6 C10 C11 R3 R4 R5 R6 R7 R8 C12 SW1 TP1 TP2"),
+SECTIONS = (("電源と充電", "J1 J11 J12 J2 F1 U5 U3 U4 R1 R2 R11 C1 C2 C3 C4 TP3 TP4 TP5"), ("マイコン", "U1 C5 C6 C10 C11 R3 R4 R5 R6 R7 R8 C12 SW1 TP1 TP2"),
             ("LoRa無線", "U2 C7 C8 C9 R9 R10"), ("音と振動", "U6 C13 C14 R12 FB1 FB2 C16 C17 J3 J4 Q4 R15 D4 J5 J6"), ("動きセンサー", "U7 C15 R13 R14"))
 
 
@@ -538,7 +566,8 @@ def finish(name, spec):
     gnd = board.FindNet("GND")
     for layer in (F_Cu, B_Cu):
         pour(board, spec, layer, gnd)
-    pour(board, spec, In2_Cu, board.FindNet("+3V3"))
+    if spec.get("layers", 4) == 4:
+        pour(board, spec, In2_Cu, board.FindNet("+3V3"))
     stitch(board, spec, gnd)
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     board.BuildConnectivity()
@@ -572,7 +601,7 @@ def main():
     folder = os.path.join(HERE, name)
     os.makedirs(folder, exist_ok=True)
     if step == "place":
-        e220_footprint()
+        e220_footprint(), wire_footprint()
         path = os.path.join(folder, f"{name}.kicad_pcb")
         board = place(spec, path)
         dsn = os.path.join(folder, f"{name}.dsn")

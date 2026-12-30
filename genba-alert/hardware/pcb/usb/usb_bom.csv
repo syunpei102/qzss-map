@@ -1,0 +1,3 @@
+﻿記号,数,値,型番の例,フットプリント
+J11 J12,2,主基板と小基板をつなぐ穴,φ0.6mmのすずめっき線を通してはんだ付け,WIRE_1x03_P1.9mm
+J1,1,USB-C 16P,HRO TYPE-C-31-M-12,USB_C_Receptacle_HRO_TYPE-C-31-M-12

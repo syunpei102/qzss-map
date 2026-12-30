@@ -11,7 +11,8 @@ python3 make_board.py "$name" finish
 python3 check.py "$name"
 # 製造データ．検査に通ったときだけ作る
 out=$(mktemp -d)
-kicad-cli pcb export gerbers "$name/$name.kicad_pcb" -o "$out/" -l F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts > /dev/null
+layers=F.Cu,In1.Cu,In2.Cu,B.Cu; [ "$name" != usb ] || layers=F.Cu,B.Cu
+kicad-cli pcb export gerbers "$name/$name.kicad_pcb" -o "$out/" -l "$layers",F.Paste,B.Paste,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts > /dev/null
 kicad-cli pcb export drill "$name/$name.kicad_pcb" -o "$out/" --excellon-separate-th > /dev/null
 python3 -m zipfile -c "$name/${name}_gerber.zip" "$out"/*
 kicad-cli pcb export pos "$name/$name.kicad_pcb" -o "$name/${name}_position.csv" --format csv --units mm > /dev/null
