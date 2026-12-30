@@ -1,0 +1,62 @@
+// 基地局，中継機，端末で共通の電文．Python側の protocol.py と同じ形にそろえる．
+// [0x10|種類][現場][送り主][番号4][中身][確認の値4]  数は小さい桁が先．
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define GA_KEY 16
+#define GA_HEAD 7
+#define GA_TAG 4
+#define GA_MAX 197            // E220の1回分(200)から宛先の3を引いた長さ
+#define GA_TERMINALS 96       // 端末の番号は1〜96
+#define GA_MAP 12
+#define GA_RELAY 200          // 中継機の番号iは，送り主200+i (i=1〜8)
+#define GA_RELAYS 8
+#define GA_NONE 255
+
+// 時刻の決めごと(ms)
+#define GA_WOR_SLOT 1500      // 起こす合図つきの送信1回分
+#define GA_REPLY_SLOT 300
+#define GA_ACK_SLOT 350
+#define GA_REPORT_SLOT 1100
+#define GA_ENTRY 12
+#define GA_ENTRIES 15         // LoRaの1電文に入る返事の数
+
+enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS, GA_LANACK };
+enum { GA_F_TRAINING = 1, GA_F_END = 2 };                                       // 警報の印
+enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16 };
+
+typedef struct { uint8_t relay, rssi, dist; } ga_near;                          // distは1m単位．255は不明
+
+typedef struct {
+  uint8_t type, site, sender;
+  uint32_t ctr;
+  const uint8_t *body;
+  size_t len;
+} ga_frame;
+
+typedef struct { uint32_t last, seen; } ga_window;                              // 同じ電文を2度受けない
+
+typedef struct {
+  uint16_t alert, elapsed;                                                      // elapsedは10ms単位
+  uint8_t kind, flags, round, relays, map_len;
+  uint8_t map[GA_MAP];
+} ga_alert;
+
+void ga_hmac(const uint8_t key[GA_KEY], const uint8_t *data, size_t len, uint8_t out[32]);
+size_t ga_seal(uint8_t *out, const uint8_t key[GA_KEY], uint8_t type, uint8_t site, uint8_t sender,
+               uint32_t ctr, const uint8_t *body, size_t len);
+bool ga_open(ga_frame *f, const uint8_t key[GA_KEY], uint8_t site, const uint8_t *data, size_t len);
+bool ga_fresh(ga_window *w, uint32_t ctr);
+bool ga_read_alert(ga_alert *a, const ga_frame *f);
+size_t ga_write_alert(uint8_t *body, const ga_alert *a);
+bool ga_bit(const uint8_t *map, size_t len, uint8_t terminal);
+int ga_rank(const uint8_t *map, size_t len, uint8_t terminal);                  // 何番目に呼ばれたか．-1は対象外
+int ga_count(const uint8_t *map, size_t len);
+int ga_passes(int relays);
+uint32_t ga_send_at(int relays, int pass, int index);                           // 基地局0，中継機1〜の送る時刻
+uint32_t ga_reply_at(int relays);
+uint32_t ga_report_at(int relays, int called, int index);
+uint32_t ga_airtime(size_t len);                                                // SF9，帯域125kHz
+static inline uint16_t ga_u16(const uint8_t *p) { return p[0] | p[1] << 8; }

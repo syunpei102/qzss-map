@@ -1,0 +1,133 @@
+#include "terminal.h"
+#include <string.h>
+
+#define DUE(t, now) ((int32_t)((now) - (t)) >= 0)
+enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_WORK_MS = 600000, BEAT_REST_MS = 1800000,
+       BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, SAFE_TRIES = 6 };
+
+static void emit(terminal *t, uint8_t type, const uint8_t *body, size_t len, bool wor) {
+  uint8_t out[GA_MAX];
+  if (++t->ctr >= t->ctr_saved) { t->ctr_saved = t->ctr + 256; t->io.save(t->io.ctx, t->ctr_saved, t->alert); }
+  t->io.send(t->io.ctx, out, ga_seal(out, t->key, type, t->site, t->id, t->ctr, body, len), wor);
+}
+static void set(terminal *t, tm_state s) {
+  t->state = s; t->io.show(t->io.ctx, s, t->kind, t->flags & GA_F_TRAINING);
+}
+static void listen(terminal *t, bool on) {
+  if (on != t->listening) { t->listening = on; t->io.listen(t->io.ctx, on); }
+}
+static uint8_t flags(const terminal *t) {
+  return (t->state >= TM_SAFE_WAIT ? GA_R_SAFE : 0) | (t->moving ? GA_R_MOVING : 0) |
+         (t->battery <= 20 ? GA_R_LOWBATT : 0) | (t->usb ? GA_R_USB : 0);
+}
+static void reply(terminal *t) {
+  uint8_t b[11] = {t->alert, t->alert >> 8, t->round, flags(t), t->battery};
+  for (int i = 0; i < 2; i++) memcpy(b + 5 + 3 * i, &t->near[i], 3);
+  emit(t, GA_REPLY, b, sizeof b, false);
+}
+static void learn(terminal *t, uint16_t alert, uint8_t kind, uint8_t fl, uint32_t now) {
+  t->alert = alert; t->kind = kind; t->flags = fl; t->active = true; t->alarm_at = now;
+  t->reply_due = t->safe_due = false; t->round = 0; t->window_end = now;
+  memset(t->near, GA_NONE, sizeof t->near);
+  t->io.save(t->io.ctx, t->ctr_saved, alert);     // 音より先に残し，古い警報のまねを防ぐ
+  set(t, TM_ALARM);
+  t->io.look_near(t->io.ctx);
+}
+static void finish(terminal *t) {
+  t->active = t->reply_due = t->safe_due = false;
+  memset(t->near, GA_NONE, sizeof t->near);
+  set(t, TM_IDLE); listen(t, false);
+}
+
+void tm_init(terminal *t, tm_io io, const uint8_t key[GA_KEY], uint8_t site, uint8_t id, uint32_t ctr, uint16_t alert, uint32_t now) {
+  memset(t, 0, sizeof *t);
+  t->io = io; memcpy(t->key, key, GA_KEY); t->site = site; t->id = id; t->alert = alert;
+  t->ctr = ctr; t->ctr_saved = ctr + 256; t->battery = 100; t->listening = true;
+  memset(t->near, GA_NONE, sizeof t->near);
+  io.save(io.ctx, t->ctr_saved, alert);
+  listen(t, false); t->beat_at = now + 1000 + io.random(io.ctx) % 9000;
+}
+void tm_near_found(terminal *t, const ga_near near[2]) { if (t->active) memcpy(t->near, near, sizeof t->near); }
+void tm_sense(terminal *t, uint8_t battery, bool moving, bool usb) { t->battery = battery; t->moving = moving; t->usb = usb; }
+
+void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
+  ga_frame f; ga_alert a;
+  if (!ga_open(&f, t->key, t->site, data, len)) return;
+  int who = f.sender == 0 ? 0 : f.sender > GA_RELAY && f.sender <= GA_RELAY + GA_RELAYS ? f.sender - GA_RELAY : -1;
+  if (who < 0 || !ga_fresh(&t->from[who], f.ctr)) return;
+  if (f.type == GA_ALERT && ga_read_alert(&a, &f)) {
+    int16_t newer = a.alert - t->alert;
+    if (newer < 0) return;
+    if (a.flags & GA_F_END) {
+      if (newer > 0) { t->alert = a.alert; t->io.save(t->io.ctx, t->ctr_saved, a.alert); }
+      if (t->active) finish(t);
+      return;
+    }
+    if (newer > 0) learn(t, a.alert, a.kind, a.flags, now);
+    else if (!t->active) return;                   // 終わった警報は鳴らし直さない
+    else if (a.round != t->round && t->state != TM_SAFE_OK) t->io.look_near(t->io.ctx);
+    t->window_end = now + ga_reply_at(a.relays) + (ga_count(a.map, a.map_len) + 2) * GA_REPLY_SLOT
+                    + a.relays * GA_ACK_SLOT - a.elapsed * 10u;
+    int rank = ga_rank(a.map, a.map_len, t->id);
+    if (rank < 0 && t->state == TM_SAFE_WAIT) { t->safe_due = false; set(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
+    if (rank >= 0) {
+      if (t->state == TM_SAFE_OK) set(t, TM_SAFE_WAIT);   // 届いていなかった
+      t->reply_due = true; t->round = a.round;
+      t->reply_at = now + ga_reply_at(a.relays) + rank * GA_REPLY_SLOT - a.elapsed * 10u;
+    }
+    t->quiet_at = now + QUIET_MS; listen(t, true);
+  } else if (f.type == GA_ACK && f.len >= 3 && t->active && ga_u16(f.body) == t->alert) {
+    if (t->state == TM_SAFE_WAIT && ga_bit(f.body + 2, f.len - 2, t->id)) { t->safe_due = false; set(t, TM_SAFE_OK); }
+  } else if (f.type == GA_BEATACK && f.len >= 5 && f.body[0] == t->id) {
+    t->beat_wait = 0; t->link_ok = true;
+    if (!t->active) listen(t, false);
+    uint16_t alert = ga_u16(f.body + 1);           // 警報を聞き逃していたら，ここで鳴らす
+    if (alert && (int16_t)(alert - t->alert) > 0 && f.body[3] >= 1 && f.body[3] <= 4) {
+      learn(t, alert, f.body[3], f.body[4], now);
+      t->reply_due = true; t->reply_at = now + 1500 + t->io.random(t->io.ctx) % 3000;
+      t->quiet_at = now + QUIET_MS; listen(t, true);
+    }
+  }
+}
+void tm_hold(terminal *t, uint32_t now) {
+  if (!t->active || t->state >= TM_SAFE_WAIT) return;
+  set(t, TM_SAFE_WAIT); t->safe_tries = 0; t->quiet_at = now + QUIET_MS; listen(t, true);
+  // 返事の順番がこれから来るなら，その回に退避の印を載せる．来ないときのため，あとにも1回送る
+  t->safe_due = true;
+  // みんなの返事の順番が終わるまでは，ぶつからないように待つ
+  t->safe_at = DUE(t->window_end, now) ? now + t->io.random(t->io.ctx) % 300 : t->window_end + t->io.random(t->io.ctx) % 4000;
+}
+uint32_t tm_tick(terminal *t, uint32_t now) {
+  if (t->active) {
+    if (DUE(t->alarm_at + GIVE_UP_MS, now)) finish(t);
+    if (t->reply_due && DUE(t->reply_at, now)) { t->reply_due = false; reply(t); }
+    if (t->safe_due && !DUE(t->window_end, now) && DUE(t->safe_at, now)) t->safe_at = t->window_end + t->io.random(t->io.ctx) % 4000;
+    if (t->safe_due && DUE(t->safe_at, now)) {
+      reply(t);
+      t->safe_due = ++t->safe_tries < SAFE_TRIES;
+      t->safe_at = now + 2000 + t->io.random(t->io.ctx) % 3000;
+    }
+    if (t->listening && !t->reply_due && !t->safe_due && DUE(t->quiet_at, now)) listen(t, false);
+  } else {
+    if (t->beat_wait && DUE(t->beat_wait, now)) {   // 答えがない
+      t->beat_wait = 0;
+      if (++t->beat_tries < 3) t->beat_at = now + t->io.random(t->io.ctx) % 1000;
+      else { t->link_ok = false; t->beat_tries = 0; t->beat_at = now + BEAT_RETRY_MS * 5; listen(t, false); }
+    }
+    if (!t->beat_wait && DUE(t->beat_at, now)) {
+      uint8_t b[4] = {t->battery, flags(t), t->alert, t->alert >> 8};
+      if (t->link_ok) t->beat_tries = 0;
+      // 1回目は短く送り，答えがなければ，眠っている中継機を起こす合図をつける
+      listen(t, true); emit(t, GA_BEAT, b, sizeof b, t->beat_tries > 0);
+      t->beat_wait = (now + BEAT_WAIT_MS + (t->beat_tries ? 1100 : 0)) | 1;
+      t->beat_at = now + (t->moving ? BEAT_WORK_MS : BEAT_REST_MS) + t->io.random(t->io.ctx) % 20000;
+      t->link_ok = false;
+    }
+  }
+  uint32_t next = 60000;
+#define SOON(on, at) if (on) { int32_t d = (int32_t)((at) - now); if (d < 1) d = 1; if ((uint32_t)d < next) next = d; }
+  SOON(t->active && t->reply_due, t->reply_at) SOON(t->active && t->safe_due, t->safe_at)
+  SOON(t->active && t->listening, t->quiet_at) SOON(!t->active && t->beat_wait, t->beat_wait)
+  SOON(!t->active && !t->beat_wait, t->beat_at)
+  return next;
+}

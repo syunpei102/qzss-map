@@ -1,0 +1,215 @@
+import os
+import random
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..")]
+
+import protocol as p
+import site_model
+from alert_rules import Alert
+from base_link import Counter, terminal_kind
+from site_model import KEY, SITE, Site
+
+
+class ProtocolTest(unittest.TestCase):
+    def test_changed_or_foreign_frames_are_refused(self):
+        data = p.seal(KEY, p.BEAT, SITE, 3, 9, b"\x50\x00")
+        self.assertEqual(p.unseal(KEY, SITE, data), p.Frame(p.BEAT, 3, 9, b"\x50\x00"))
+        self.assertIsNone(p.unseal(KEY[::-1], SITE, data))
+        self.assertIsNone(p.unseal(KEY, SITE + 1, data))
+        for i in range(len(data)):
+            self.assertIsNone(p.unseal(KEY, SITE, data[:i] + bytes((data[i] ^ 1,)) + data[i + 1:]))
+
+    def test_window_drops_repeats_but_accepts_small_disorder(self):
+        window = p.Window()
+        self.assertEqual([window.fresh(n) for n in (5, 7, 6, 6, 7, 5, 100, 60, 99)],
+                         [True, True, True, False, False, False, True, False, True])
+
+    def test_counter_never_goes_back_after_power_loss(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "state.json")
+            first = Counter(path)
+            last, alert = [first.next() for _ in range(300)][-1], first.next_alert()
+            again = Counter(path)
+            self.assertGreater(again.next(), last)
+            self.assertEqual(again.next_alert(), alert + 1)
+
+    def test_terminal_kinds(self):
+        for key, text, kind in (("eew|1", "", p.QUAKE), ("training|tsunami|", "", p.HIGH_GROUND),
+                                ("flood|川|", "", p.SLOPE_RIVER), ("weather|1|", "斜面や沢から離れてください。", p.SLOPE_RIVER),
+                                ("volcano|x|", "", p.ASK)):
+            self.assertEqual(terminal_kind(Alert(key, 2, text)), kind)
+
+
+@unittest.skipUnless(site_model.core(), "Cコンパイラーがない")
+class SiteTest(unittest.TestCase):
+    """端末と中継機に入れるCのソフトを，作り物の電波で動かす．"""
+
+    def crowd(self, n, spread=250, seed=2):
+        rng = random.Random(seed)
+        return [(rng.uniform(-spread, spread), rng.uniform(-spread, spread)) for _ in range(n)]
+
+    def test_everyone_rings_once_and_replies_without_a_relay(self):
+        site = Site(self.crowd(50))
+        site.run(30)
+        site.link.start(p.QUAKE, "地震")
+        at = site.now
+        site.run(4)
+        self.assertTrue(all(len(site.rang(i)) == 1 and site.rang(i)[0] - at < 2 for i in range(1, 51)))
+        site.run(20)
+        self.assertEqual({site.status(i) for i in range(1, 51)}, {"waiting"})
+        site.run(60)
+        self.assertTrue(all(len(site.rang(i)) == 1 for i in range(1, 51)))
+
+    def test_button_reaches_base_and_terminal_learns_it(self):
+        site = Site([(100, 0), (150, 0), (-90, 20)])
+        site.run(20)
+        site.link.start(p.HIGH_GROUND, "津波")
+        site.run(12)
+        site.hold(2)
+        self.assertEqual(site.status(2), "waiting")
+        site.run(6)
+        self.assertEqual([site.status(i) for i in (1, 2, 3)], ["waiting", "safe", "waiting"])
+        self.assertEqual(site.nodes[2].shown[-1][1:3], (3, p.HIGH_GROUND))   # TM_SAFE_OK
+
+    def test_button_before_the_reply_turn_is_carried_by_it(self):
+        site = Site(self.crowd(40))
+        site.run(20)
+        site.link.start(p.QUAKE, "地震")
+        site.run(3)
+        for i in range(1, 41):
+            site.hold(i)
+        site.run(30)
+        self.assertEqual({site.status(i) for i in range(1, 41)}, {"safe"})
+        self.assertTrue(all(site.nodes[i].shown[-1][1] == 3 for i in range(1, 41)))
+
+    def far(self, **more):
+        """基地局の電波が直接は届かない2人(3，4)と，間に中継機がある現場．"""
+        return Site([(60, 0), (80, 30), (620, 0), (640, 30)], relays=[(330, 0)],
+                    wall={("base", 3): 40, ("base", 4): 40}, **more)
+
+    def test_relay_carries_alert_and_safe_with_lan_and_without(self):
+        for lan in (True, False):
+            with self.subTest(lan=lan):
+                site = self.far(lan=lan)
+                site.run(70)
+                site.link.start(p.QUAKE, "地震")
+                at = site.now
+                site.run(20)
+                self.assertTrue(all(0 < site.rang(i)[0] - at < 4 for i in (1, 2, 3, 4)))
+                self.assertEqual({site.status(i) for i in (1, 2, 3, 4)}, {"waiting"})
+                self.assertEqual(site.hub.check.place(4).receivers, ("中継1",))
+                site.hold(4)
+                site.run(12)
+                self.assertEqual(site.status(4), "safe")
+                self.assertEqual(site.nodes[4].shown[-1][1], 3)
+
+    def test_lan_cut_during_alert_falls_back_to_radio(self):
+        site = self.far()
+        site.run(130)
+        self.assertEqual(site.hub.state()["receivers"][1]["link"], "LAN")
+        site.link.start(p.QUAKE, "地震")
+        site.lan_up = False
+        site.run(25)
+        self.assertEqual(site.status(3), "waiting")
+        self.assertEqual(site.hub.state()["receivers"][1]["link"], "LoRa")
+
+    def test_relay_is_reached_only_by_lan(self):
+        site = self.far()
+        site.wall["base", 201] = 60
+        site.run(70)
+        site.link.start(p.QUAKE, "地震")
+        site.run(20)
+        self.assertEqual({site.status(i) for i in (1, 2, 3, 4)}, {"waiting"})
+
+    def test_four_relays_and_fifty_people_by_radio_only(self):
+        spots = [(250, 0), (-250, 0), (0, 250), (0, -250)]
+        site = Site(self.crowd(50, 350), relays=spots, lan=False)
+        site.run(60)
+        site.link.start(p.QUAKE, "地震")
+        site.run(59)
+        self.assertGreaterEqual(sum(site.status(i) == "waiting" for i in range(1, 51)), 48)
+        site.run(60)
+        self.assertEqual({site.status(i) for i in range(1, 51)}, {"waiting"})
+
+    def test_missed_alert_rings_at_the_next_call(self):
+        site = Site([(100, 0), (120, 0)])
+        site.run(20)
+        site.wall["base", 2] = 90
+        site.link.start(p.QUAKE, "地震")
+        site.run(30)
+        self.assertEqual((site.rang(2), site.status(2)), ([], "silent"))
+        del site.wall["base", 2]
+        site.run(50)
+        self.assertEqual((len(site.rang(2)), site.status(2)), (1, "waiting"))
+
+    def test_wifi_hint_narrows_the_place(self):
+        site = Site([(330, 20), (560, 10)], relays=[(300, 0), (600, 0)], wifi=True)
+        site.run(70)
+        site.link.start(p.QUAKE, "地震")
+        site.run(25)
+        place = site.hub.check.place(1)
+        self.assertEqual((place.receivers, place.by, place.metres), (("中継1",), "Wi-Fi", 36))
+        site.link.end()
+        site.run(12)
+        self.assertFalse(site.nodes[201].wifi)
+
+    def test_end_stops_everyone_and_old_alert_cannot_ring_again(self):
+        site = Site([(100, 0), (120, 0)])
+        site.run(20)
+        sent = []
+        real = site._queue
+        site._queue = lambda who, frame, wor: (sent.append(frame) if who == "base" else None, real(who, frame, wor))
+        site.link.start(p.QUAKE, "地震")
+        site.run(10)
+        site.link.end()
+        site.run(10)
+        self.assertEqual(site.nodes[1].shown[-1][1], 0)
+        for name in (1, 2):
+            site.boot(name)                                # 電池を入れ直した後に，録音した電文を流す
+            for frame in sent:
+                site.lib.receive(site.nodes[name].device, frame, len(frame), -60, 0, int(site.now * 1000))
+            self.assertEqual(len(site.rang(name)), 1)
+
+    def test_new_alert_replaces_the_old_one(self):
+        site = Site([(100, 0)])
+        site.run(20)
+        site.link.on_alert(Alert("eew|1", 2, "緊急地震速報です。"))
+        site.run(10)
+        site.hold(1)
+        site.run(8)
+        site.link.on_alert(Alert("tsunami|", 2, "津波警報です。", regions=("a",)))
+        site.run(8)
+        self.assertEqual((len(site.rang(1)), site.status(1)), (2, "waiting"))
+        site.link.on_alert(Alert("eew|1", 2, "取り消し", clear=True))
+        self.assertIsNotNone(site.link.active)
+        site.link.on_alert(Alert("tsunami|", 2, "解除", clear=True))
+        self.assertIsNone(site.link.active)
+
+    def test_heartbeat_reaches_base_through_a_sleeping_relay(self):
+        site = self.far(lan=False)
+        site.run(700)
+        people = site.hub.state()["people"]
+        self.assertTrue(all("battery" in row for row in people), people)
+
+    def test_garbage_does_not_break_anything(self):
+        site = Site([(100, 0)], relays=[(50, 0)])
+        rng = random.Random(3)
+        site.link.start(p.QUAKE, "地震")
+        site.run(3)
+        for _ in range(3000):
+            kind, sender = rng.randrange(1, 10), rng.choice((0, 1, 201))
+            data = p.seal(KEY, kind, SITE, sender, rng.randrange(1 << 32), rng.randbytes(rng.randrange(0, 180)))
+            if rng.random() < .3:
+                data = data[:rng.randrange(len(data))]
+            for name in (1, 201):
+                site.lib.receive(site.nodes[name].device, data, len(data), -90, rng.randrange(2), int(site.now * 1000))
+            site.link.receive(data, -90, rng.choice((None, 1)))
+        site.run(2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,38 @@
+// 端末の動きの判断．音，光，無線は外から渡す関数で動かし，ここでは時刻と電文だけを扱う．
+#pragma once
+#include "frame.h"
+
+typedef enum { TM_IDLE, TM_ALARM, TM_SAFE_WAIT, TM_SAFE_OK } tm_state;
+
+typedef struct {
+  void *ctx;
+  void (*send)(void *, const uint8_t *, size_t, bool wor);   // worは，眠っている相手を起こす合図つき
+  void (*listen)(void *, bool always);                       // falseなら1秒ごとに確かめる
+  void (*show)(void *, tm_state, uint8_t kind, bool training); // 状態が変わったとき
+  void (*look_near)(void *);                                 // 近くの中継機のWi-Fiを探す．結果はtm_near_foundへ
+  void (*save)(void *, uint32_t ctr, uint16_t alert);        // 電源を切っても残す
+  uint32_t (*random)(void *);
+} tm_io;
+
+typedef struct {
+  tm_io io;
+  uint8_t key[GA_KEY], site, id;
+  uint32_t ctr, ctr_saved;
+  uint16_t alert;                   // 最後に知った警報の番号
+  uint8_t kind, flags, round;
+  tm_state state;
+  bool active, moving, usb, link_ok;
+  uint8_t battery;
+  ga_window from[1 + GA_RELAYS];
+  ga_near near[2];
+  uint32_t alarm_at, reply_at, safe_at, window_end, quiet_at, beat_at, beat_wait;
+  uint8_t safe_tries, beat_tries;
+  bool reply_due, safe_due, listening;
+} terminal;
+
+void tm_init(terminal *, tm_io, const uint8_t key[GA_KEY], uint8_t site, uint8_t id, uint32_t ctr, uint16_t alert, uint32_t now);
+void tm_receive(terminal *, const uint8_t *, size_t, uint32_t now);
+void tm_near_found(terminal *, const ga_near near[2]);
+void tm_hold(terminal *, uint32_t now);                      // 退避ボタンの2秒長押し
+void tm_sense(terminal *, uint8_t battery, bool moving, bool usb);
+uint32_t tm_tick(terminal *, uint32_t now);                  // 次に呼んでほしいまでのms

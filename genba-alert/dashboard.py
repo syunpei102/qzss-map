@@ -24,7 +24,7 @@ FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") fo
 CODES = {SAFE: "safe", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
              "family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap\">\n")
-LINK_LOST_S = 180    # つながり確認は1分ごと．3回続けてなければ切断とみなす
+LINK_LOST_S = {"LAN": 180, "LoRa": 1500}   # 知らせはLANで1分ごと，LoRaで10分ごと．続けてなければ切断とみなす
 LOG_MAX = 50
 
 
@@ -33,6 +33,7 @@ class Hub:
 
     def __init__(self, names, receivers, clock=time.time, demo=False):
         self.names = dict(names)                 # {端末の番号: 名前}
+        self.terminals = {}                      # {端末の番号: (最後に聞こえた時刻, 電池%)}
         self.receivers = {name: dict(x=x, y=y, link=None, seen=None, battery=None)
                           for name, (x, y) in receivers.items()}   # x, yは画面の中の位置(0〜100)
         self.clock, self.demo = clock, demo
@@ -66,6 +67,10 @@ class Hub:
                 self._note(f"{self.names[heard.terminal]}: 退避ボタン")
             return True
 
+    def terminal_seen(self, terminal, battery, flags=0):
+        with self.lock:
+            self.terminals[terminal] = (self.clock(), battery)
+
     def call_due(self):
         """呼びかける相手を返す．受信部が1秒ごとに呼び，返った番号へ送る．"""
         with self.lock:
@@ -80,23 +85,27 @@ class Hub:
             spot = self.receivers[name]
             if spot["link"] not in (None, link):
                 self._note(f"{name}: {spot['link']}から{link}へ切り替え")
-            spot.update(link=link, seen=self.clock(), battery=battery)
+            spot.update(link=link, seen=self.clock(), battery=battery if battery is not None else spot["battery"])
 
     def state(self):
         with self.lock:
             now, people = self.clock(), []
             for number, name in self.names.items():
                 row = dict(id=number, name=name, code=None)
+                if number in self.terminals:
+                    seen, battery = self.terminals[number]
+                    row.update(battery=battery, seen=max(0, int(now - seen)))
                 if self.check:
                     person, place = self.check.people[number], self.check.place(number)
                     status = self.check.status(number)
                     row.update(code=CODES[status], status=status, moving=person.moving)
                     if place and status in (NO_BUTTON, NO_REPLY):   # 確認できた人の場所は出さない
                         age = max(0, now - place.at)
-                        row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S)
+                        row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S,
+                                            metres=place.metres, by=place.by)
                 people.append(row)
             spots = [dict(name=name, x=s["x"], y=s["y"], battery=s["battery"],
-                          link=s["link"] if s["seen"] is not None and now - s["seen"] <= LINK_LOST_S else "切断")
+                          link=s["link"] if s["seen"] is not None and now - s["seen"] <= LINK_LOST_S[s["link"]] else "切断")
                      for name, s in self.receivers.items()]
             return dict(demo=self.demo, now=now, people=people, receivers=spots,
                         log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],

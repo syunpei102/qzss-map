@@ -52,7 +52,7 @@ class DashboardTest(unittest.TestCase):
     def test_silent_relay_is_shown_as_cut_off(self):
         self.hub.receiver_seen("坑口", "LAN")
         self.assertEqual(self.hub.state()["receivers"][1]["link"], "LAN")
-        self.now += dashboard.LINK_LOST_S + 1
+        self.now += dashboard.LINK_LOST_S["LAN"] + 1
         self.assertEqual(self.hub.state()["receivers"][1]["link"], "切断")
 
     def test_screen_cannot_mark_anyone_safe(self):

@@ -1,0 +1,245 @@
+"""基地局から端末へ警報を送り，返事を集める．無線機やLANの扱いは外から渡す．
+
+radio.send(電文, wor)  worは，眠っている相手を起こす合図つきで送ること
+lan.send(電文, 中継機の番号)  届け先が分からなければ何もしない
+"""
+import json
+import os
+import random
+import struct
+import threading
+
+import protocol as p
+from safety_check import Heard
+
+ACK_WAIT_S, LAN_RETRY_S, LAN_TRIES = 0.5, 0.5, 4
+END_ALL_SAFE_S, END_S = 600, 7200
+
+
+def terminal_kind(alert):
+    """放送の内容を，端末が鳴らし分ける4種類に分ける．"""
+    key = alert.key.removeprefix("training|")
+    if key.startswith("tsunami"):
+        return p.HIGH_GROUND
+    if key.startswith(("eew", "intensity")):
+        return p.QUAKE
+    if key.startswith("flood") or key.startswith("weather") and "斜面" in alert.text:
+        return p.SLOPE_RIVER
+    return p.ASK
+
+
+class Counter:
+    """電源を切っても戻らない番号．端末は，前より小さい番号の電文を受けない．"""
+
+    def __init__(self, path=None):
+        self.path, saved = path, {}
+        if path and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                saved = json.load(f)
+        self.ctr = self.reserved = saved.get("ctr", 0)
+        self.alert = saved.get("alert", 0)
+
+    def _save(self):
+        if self.path:
+            with open(self.path + ".new", "w", encoding="utf-8") as f:
+                json.dump(dict(ctr=self.reserved, alert=self.alert), f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(self.path + ".new", self.path)
+
+    def next(self):
+        self.ctr += 1
+        if self.ctr >= self.reserved:
+            self.reserved = self.ctr + 256
+            self._save()
+        return self.ctr
+
+    def next_alert(self):
+        self.alert = self.alert % 65535 + 1
+        self._save()
+        return self.alert
+
+
+class BaseLink:
+    def __init__(self, hub, radio, lan, key, site, counter, clock, rng=None):
+        self.hub, self.radio, self.lan, self.clock = hub, radio, lan, clock
+        self.key, self.site, self.counter = key, site, counter
+        self.names = list(hub.receivers)              # [基地局, 中継機1, 中継機2, …]
+        self.relays = len(self.names) - 1
+        if self.relays > p.MAX_RELAYS or any(not 1 <= n <= p.MAX_TERMINALS for n in hub.names):
+            raise ValueError("中継機は8台まで，端末の番号は1〜96です")
+        self.highest = max(hub.names, default=1)
+        self.rng = rng or random.Random()
+        self.lock = threading.RLock()
+        self.windows, self.jobs = {}, []              # jobs: (時刻, 関数)
+        self.lan_wait = {}                            # (中継機, 番号) -> [電文, 次に送る時刻, 残り回数]
+        self.active = None                            # 今の警報: dict
+        self.key_active = None
+        self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
+
+    # ---- 送る
+    def _seal(self, kind, body):
+        return p.seal(self.key, kind, self.site, 0, self.counter.next(), body)
+
+    def _lan_all(self, frame):
+        ctr = struct.unpack_from("<I", frame, 3)[0]
+        for i in range(1, self.relays + 1):
+            self.lan.send(frame, i)
+            self.lan_wait[i, ctr] = [frame, self.clock() + LAN_RETRY_S, LAN_TRIES - 1]
+
+    def _at(self, when, job):
+        self.jobs.append((when, job))
+
+    def _broadcast(self, called, flags=0):
+        a, zero = self.active, self.clock()
+        a["zero"], a["called"], number, round_ = zero, len(called), a["number"], a["round"]
+        flags |= p.TRAINING if a["training"] else 0
+
+        def body(elapsed):
+            return p.alert_body(number, a["kind"], flags, round_, elapsed, self.relays, called, self.highest)
+        size = len(body(0)) + p.HEAD + p.TAG
+
+        def on_air():
+            if self.active is a or flags & p.END:
+                self.radio.send(self._seal(p.ALERT, body(self.clock() - zero + 1.0 + p.airtime(size))), True)
+        self._lan_all(self._seal(p.ALERT, body(0)))
+        for turn in range(p.passes(self.relays)):
+            self._at(zero + p.send_at(self.relays, turn, 0), on_air)
+        self._run()
+
+    def start(self, kind, title, training=False, key=None):
+        with self.lock:
+            now = self.clock()
+            self.jobs.clear()
+            self.said.clear()
+            self.active = dict(number=self.counter.next_alert(), kind=kind, training=training, round=0,
+                               started=now, all_safe=None, ack_due=False, key=key)
+            self.hub.start_alert(self.active["number"], title)
+            self._broadcast(list(self.hub.names))
+
+    def end(self):
+        with self.lock:
+            if self.active:
+                self.jobs.clear()
+                self.active["round"] = 255
+                self._broadcast([], p.END)
+                self.active = None
+                self.said.clear()
+                self.hub.finish_alert()
+
+    def on_alert(self, alert):
+        """放送する通報を受け取る．急を要するものだけを端末へ送る．"""
+        if alert.clear:
+            if self.active and self.active["key"] and any(k.startswith(alert.keys) for k in self.active["key"]):
+                self.end()
+        elif alert.level >= 2:
+            self.start(terminal_kind(alert), alert.text, alert.training, alert.keys)
+
+    def _ack(self):
+        a = self.active
+        if a:
+            a["ack_due"] = False
+            safe = [n for n in self.hub.names if n not in self.hub.check.unconfirmed()]
+            frame = self._seal(p.ACK, struct.pack("<H", a["number"]) + p.bitmap(safe, self.highest))
+            self.radio.send(frame, False)
+            self._lan_all(frame)
+
+    # ---- 受ける
+    def receive(self, data, rssi=None, relay=None):
+        """relayは，LANで届いたときの中継機の番号．電波で届いたときはNone．正しい電文ならTrue．"""
+        frame = p.unseal(self.key, self.site, data)
+        if frame is None:
+            return False
+        with self.lock:
+            index = frame.sender - p.RELAY
+            from_relay = 1 <= index <= self.relays
+            if relay is not None:
+                if index != relay or not from_relay:
+                    return False
+                if frame.type == p.LANACK:
+                    self.lan_wait.pop((index, *struct.unpack("<I", frame.body)), None) if len(frame.body) == 4 else None
+                    return True
+                self.lan.send(self._seal(p.LANACK, struct.pack("<I", frame.ctr)), index)
+            if not (from_relay or frame.sender in self.hub.names):
+                return False
+            if not self.windows.setdefault(frame.sender, p.Window()).fresh(frame.ctr):
+                return True
+            if from_relay:
+                self._from_relay(frame, index, "LoRa" if relay is None else "LAN")
+            elif frame.type == p.REPLY and len(frame.body) >= 11:
+                number, round_, flags, battery = struct.unpack_from("<HBBB", frame.body)
+                self._reply(number, frame.sender, frame.ctr & 255, flags, battery, rssi, frame.body[5:11], self.names[0])
+            elif frame.type == p.BEAT and len(frame.body) >= 2:
+                self.hub.terminal_seen(frame.sender, frame.body[0], frame.body[1])
+                self._at(self.clock() + 0.2, lambda: self._beatack(frame.sender))
+            return True
+
+    def _beatack(self, terminal):
+        a = self.active
+        flags = p.TRAINING if a and a["training"] else 0
+        self.radio.send(self._seal(p.BEATACK, struct.pack(
+            "<BHBB", terminal, a["number"] if a else 0, a["kind"] if a else 0, flags)), False)
+
+    def _from_relay(self, frame, index, link):
+        name, body = self.names[index], frame.body
+        if frame.type == p.STATUS and len(body) >= 2:
+            self.hub.receiver_seen(name, link, body[0])
+            for terminal, battery, flags, _ in struct.iter_unpack("4B", body[2:2 + (len(body) - 2) // 4 * 4]):
+                if terminal in self.hub.names:
+                    self.hub.terminal_seen(terminal, battery, flags)
+        elif frame.type == p.REPORT and len(body) >= 2:
+            self.hub.receiver_seen(name, link)
+            number = struct.unpack_from("<H", body)[0]
+            for at in range(2, len(body) - p.ENTRY + 1, p.ENTRY):
+                terminal, seq, _, flags, battery, rssi = body[at:at + 6]
+                self._reply(number, terminal, seq, flags, battery, p.dbm(rssi), body[at + 6:at + 12], name)
+
+    def _reply(self, number, terminal, seq, flags, battery, rssi, wifi, receiver):
+        a = self.active
+        if not a or number != a["number"] or terminal not in self.hub.names:
+            return
+        now = self.clock()
+        at = self.said.setdefault((terminal, seq), now)   # 同じ返事は，どの受信機から来ても同じ時刻にする
+        if now - at > 120:                                # 番号が一回りした
+            at = self.said[terminal, seq] = now
+        near = tuple((self.names[r], s, d) for r, s, d in p.near(wifi) if r <= self.relays)
+        self.hub.heard(Heard(number, terminal, at, receiver, -130 if rssi is None else rssi,
+                             safe=bool(flags & p.R_SAFE), moving=bool(flags & p.R_MOVING), near=near))
+        self.hub.terminal_seen(terminal, battery, flags)
+        if flags & p.R_SAFE and not a["ack_due"]:         # 返事の順番が終わってから，まとめて受け取りの合図を出す
+            a["ack_due"] = True
+            quiet = a["zero"] + p.reply_at(self.relays) + a["called"] * p.REPLY_SLOT + 0.05
+            self._at(max(now + ACK_WAIT_S, quiet), self._ack)
+
+    # ---- 時間を進める
+    def _run(self):
+        now = self.clock()
+        due = [job for job in self.jobs if job[0] <= now]
+        self.jobs = [job for job in self.jobs if job[0] > now]
+        for _, job in sorted(due, key=lambda job: job[0]):
+            job()
+
+    def tick(self):
+        """0.05秒ごとに呼ぶ．"""
+        with self.lock:
+            self._run()
+            now, a = self.clock(), self.active
+            for name, wait in list(self.lan_wait.items()):
+                if now >= wait[1]:
+                    if wait[2] <= 0:
+                        del self.lan_wait[name]
+                    else:
+                        self.lan.send(wait[0], name[0])
+                        wait[1:] = [now + LAN_RETRY_S, wait[2] - 1]
+            if not a:
+                return
+            called = self.hub.call_due()
+            if called:
+                a["round"] = a["round"] % 254 + 1
+                self._broadcast(called)
+            if self.hub.check.unconfirmed():
+                a["all_safe"] = None
+            elif a["all_safe"] is None:
+                a["all_safe"] = now
+            if now - a["started"] > END_S or a["all_safe"] is not None and now - a["all_safe"] > END_ALL_SAFE_S:
+                self.end()
