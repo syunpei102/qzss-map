@@ -21,8 +21,8 @@ static uint32_t shown_at;
 static void show_(void *c, tm_state s, uint8_t kind, bool training) {
   shown_at = now_ms(); sound_alarm(s == TM_ALARM ? kind : 0, training);
 }
-static void light(bool red, bool green, bool blue) {   // 0で光る
-  gpio_set_level(PIN_RED, !red); gpio_set_level(PIN_GREEN, !green); gpio_set_level(PIN_BLUE, !blue);
+static void light(bool red, bool green, bool blue) {   
+  gpio_set_level(PIN_RED, red); gpio_set_level(PIN_GREEN, green); gpio_set_level(PIN_BLUE, blue);
 }
 // 光り方．次に変えるまでのmsを返す
 static uint32_t lights(uint32_t now, bool charging, bool trouble) {
@@ -46,7 +46,7 @@ static void nap(uint32_t ms) {
 }
 void app_main(void) {
   settings_load(&set); battery_start();
-  gpio_config_t leds = {.pin_bit_mask = 1ULL << PIN_RED | 1ULL << PIN_GREEN | 1ULL << PIN_BLUE, .mode = GPIO_MODE_OUTPUT_OD};
+  gpio_config_t leds = {.pin_bit_mask = 1ULL << PIN_RED | 1ULL << PIN_GREEN | 1ULL << PIN_BLUE, .mode = GPIO_MODE_OUTPUT};
   light(false, false, false); gpio_config(&leds);
   gpio_config_t in = {.pin_bit_mask = 1ULL << PIN_BUTTON | 1ULL << PIN_CHARGING, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
   gpio_config(&in);

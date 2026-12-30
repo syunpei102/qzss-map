@@ -1,0 +1,5 @@
+*.dsn
+*.kicad_prl
+route.log
+place_drc.txt
+fp-info-cache

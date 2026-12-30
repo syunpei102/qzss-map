@@ -1,7 +1,7 @@
 #pragma once
 #include "terminal.h"
 #include "device.h"
-enum { PIN_INT1 = 3, PIN_BLUE = 4, PIN_DIN = 5, PIN_SDA = 6, PIN_SCL = 7, PIN_GREEN = 8, PIN_LRCLK = 14, PIN_RED = 15,
+enum { PIN_INT1 = 3, PIN_BLUE = 4, PIN_DIN = 5, PIN_GREEN = 6, PIN_SCL = 7, PIN_SDA = 8, PIN_LRCLK = 14, PIN_RED = 15,
        PIN_AMP = 16, PIN_BCLK = 22, PIN_MOTOR = 23 };
 void sound_start(void);
 void sound_alarm(uint8_t kind, bool training);   // 止めるまで，決めた間隔で鳴らす．kind 0で止める
