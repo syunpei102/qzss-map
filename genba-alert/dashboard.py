@@ -1,0 +1,274 @@
+"""警報のあとの受信と退避の状況を，現場のLANの中だけで見る画面．
+
+使い方:
+  python3 dashboard.py --demo                      作り物のデータで画面を試す
+  python3 dashboard.py --demo --lan --pin 123456   同じLANのタブレットからも見る
+
+ブラウザで http://127.0.0.1:8090/ を開く．インターネットは使わない．
+無線の受信部はまだないので，今はデモだけ．受信部ができたら Hub に返事を渡す．
+"""
+import argparse
+import hmac
+import json
+import os
+import random
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import log10
+
+from safety_check import BY_VOICE, NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
+
+PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
+CODES = {SAFE: "safe", BY_VOICE: "voice", NO_BUTTON: "waiting", NO_REPLY: "silent"}
+LINK_LOST_S = 180    # つながり確認は1分ごと．3回続けてなければ切断とみなす
+LOG_MAX = 50
+
+
+class Hub:
+    """無線の受信部と画面の間に立ち，今の状態を持つ．"""
+
+    def __init__(self, names, receivers, clock=time.time, demo=False):
+        self.names = dict(names)                 # {端末の番号: 名前}
+        self.receivers = {name: dict(x=x, y=y, link=None, seen=None, battery=None)
+                          for name, (x, y) in receivers.items()}   # x, yは画面の中の位置(0〜100)
+        self.clock, self.demo = clock, demo
+        self.lock = threading.RLock()
+        self.check = self.title = self.next_call = None
+        self.log = []
+
+    def _note(self, text):
+        self.log = [dict(at=self.clock(), text=text), *self.log][:LOG_MAX]
+
+    def start_alert(self, number, title):
+        with self.lock:
+            self.check, self.title = SafetyCheck(number, self.names, self.clock()), title
+            self.log = []
+            self._note(f"警報を送信: {title}")
+
+    def finish_alert(self):
+        """対応の終わり．場所の記録も一緒に捨てる．"""
+        with self.lock:
+            self.check = self.title = None
+            self.log = []
+
+    def heard(self, heard):
+        with self.lock:
+            if self.check is None or heard.receiver not in self.receivers:
+                return False
+            before = self.check.status(heard.terminal) if heard.terminal in self.names else None
+            if not self.check.add(heard):
+                return False
+            if before != SAFE and self.check.status(heard.terminal) == SAFE:
+                self._note(f"{self.names[heard.terminal]}: 退避ボタン")
+            return True
+
+    def call_due(self):
+        """呼びかける相手を返す．受信部が1秒ごとに呼び，返った番号へ送る．"""
+        with self.lock:
+            asked = self.check.due_call(self.clock()) if self.check else []
+            if asked:
+                self._note(f"未確認の{len(asked)}人へ呼びかけ")
+            return asked
+
+    def receiver_seen(self, name, link, battery=None):
+        """中継機や基地局からの知らせ．linkは"LAN"か"LoRa"．"""
+        with self.lock:
+            spot = self.receivers[name]
+            if spot["link"] not in (None, link):
+                self._note(f"{name}: {spot['link']}から{link}へ切り替え")
+            spot.update(link=link, seen=self.clock(), battery=battery)
+
+    def confirm(self, terminal, on):
+        with self.lock:
+            if self.check is None or not self.check.confirm_by_voice(terminal, self.clock() if on else None):
+                return False
+            self._note(f"{self.names[terminal]}: " + ("声で確認" if on else "声の確認を取り消し"))
+            return True
+
+    def state(self):
+        with self.lock:
+            now, people = self.clock(), []
+            for number, name in self.names.items():
+                row = dict(id=number, name=name, code=None)
+                if self.check:
+                    person, place = self.check.people[number], self.check.place(number)
+                    status = self.check.status(number)
+                    row.update(code=CODES[status], status=status, moving=person.moving)
+                    if place and status in (NO_BUTTON, NO_REPLY):   # 確認できた人の場所は出さない
+                        age = max(0, now - place.at)
+                        row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S)
+                people.append(row)
+            spots = [dict(name=name, x=s["x"], y=s["y"], battery=s["battery"],
+                          link=s["link"] if s["seen"] is not None and now - s["seen"] <= LINK_LOST_S else "切断")
+                     for name, s in self.receivers.items()]
+            return dict(demo=self.demo, now=now, people=people, receivers=spots,
+                        log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],
+                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at)) if self.check else None)
+
+
+class Demo:
+    """作り物の現場．画面の確認にだけ使う．"""
+    PLACES = {"事務所(基地局)": (16, 74), "資材置場": (40, 30), "坑口": (66, 62), "沢側": (86, 24)}
+    LENGTH = 420
+
+    def __init__(self, clock=time.time, seed=4):
+        self.rng = random.Random(seed)
+        names = {i: f"{'ABC'[i // 4]}班 作業員{i % 4 + 1}" for i in range(12)}
+        self.hub = Hub(names, self.PLACES, clock, demo=True)
+        self.homes = {i: (self.rng.uniform(10, 95), self.rng.uniform(15, 85)) for i in names}
+        self.homes[8], self.homes[10] = (84, 27), (76, 44)
+        self.press = {i: self.rng.uniform(12, 75) for i in names}
+        self.press.update({6: 190, 8: None, 10: None, 11: None})   # ボタンを押さない人
+        self.start = clock()
+        self.done, self.asked = set(), []
+        self.hub.start_alert(1, "緊急地震速報(訓練) 強い揺れに警戒")
+
+    def _reply(self, i, at, safe=False):
+        x, y = self.homes[i]
+        for name, (a, b) in self.PLACES.items():
+            away = max(1, ((x - a) ** 2 + (y - b) ** 2) ** .5 * 5)
+            rssi = -34 - 35 * log10(away)
+            self.hub.heard(Heard(1, i, at, name, rssi + self.rng.gauss(0, 3), safe=safe, moving=i != 8))
+
+    def tick(self):
+        """1秒ごとに進める．"""
+        now = self.hub.clock()
+        t = now - self.start
+        for name in self.PLACES:
+            self.hub.receiver_seen(name, "LoRa" if name == "沢側" and t > 90 else "LAN",
+                                   None if "基地局" in name else 82)
+        for i in self.hub.names:
+            if i == 11:       # 電波が届いていない人
+                continue
+            if t >= 2 + i * .3 and (i, "auto") not in self.done:
+                self.done.add((i, "auto"))
+                self._reply(i, now)
+            if self.press[i] and t >= self.press[i] and (i, "safe") not in self.done:
+                self.done.add((i, "safe"))
+                self._reply(i, now, safe=True)
+        for i in self.hub.call_due():
+            if i != 11 and not (i == 10 and t > 130):   # 途中から返事が来なくなる人
+                self._reply(i, now)
+
+
+class Handler(BaseHTTPRequestHandler):
+    hub, pin = None, None
+    misses, blocked_until = 0, 0.0
+    guard = threading.Lock()
+
+    def _send(self, code, body, kind="application/json; charset=utf-8"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-store",
+                           "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+                           "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                           "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'"}.items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _allowed(self):
+        """暗証番号を確かめる．5回続けて間違えたら30秒受け付けない．"""
+        cls = type(self)
+        if cls.pin is None:
+            return True
+        with cls.guard:
+            if time.monotonic() < cls.blocked_until:
+                self._send(429, dict(error="しばらく待ってから入れ直してください"))
+                return False
+            given = self.headers.get("X-Pin", "")
+            if hmac.compare_digest(given.encode("utf-8", "replace"), cls.pin.encode()):
+                cls.misses = 0
+                return True
+            if given:
+                cls.misses += 1
+                if cls.misses >= 5:
+                    cls.misses, cls.blocked_until = 0, time.monotonic() + 30
+        self._send(401, dict(error="暗証番号が必要です"))
+        return False
+
+    def do_GET(self):
+        if self.path == "/":
+            with open(PAGE, "rb") as page:
+                self._send(200, page.read(), "text/html; charset=utf-8")
+        elif self.path == "/api/state":
+            if self._allowed():
+                self._send(200, self.hub.state())
+        else:
+            self._send(404, dict(error="ありません"))
+
+    def do_POST(self):
+        # 別のサイトのページから書き込まれないよう，独自の見出しがある要求だけ受ける
+        if self.path != "/api/confirm" or self.headers.get("X-Genba") != "1":
+            return self._send(404, dict(error="ありません"))
+        if not self._allowed():
+            return None
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 200:
+                raise ValueError
+            body = json.loads(self.rfile.read(size))
+            number, on = body["id"], body["on"]
+            if type(number) is not int or type(on) is not bool:
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            return self._send(400, dict(error="形式が違います"))
+        return self._send(200 if self.hub.confirm(number, on) else 409, self.hub.state())
+
+    def log_message(self, *_):
+        pass
+
+
+def make_server(hub, host="127.0.0.1", port=8090, pin=None):
+    handler = type("SiteHandler", (Handler,), dict(hub=hub, pin=pin, guard=threading.Lock()))
+    return ThreadingHTTPServer((host, port), handler)
+
+
+def demo_frames(step=3):
+    """デモを早回しして，画面に渡す状態を順に作る．"""
+    now = [0.0]
+    demo, frames = Demo(clock=lambda: now[0]), []
+    for second in range(Demo.LENGTH + 1):
+        now[0] = float(second)
+        demo.tick()
+        if second % step == 0:
+            frames.append(demo.hub.state())
+    return frames
+
+
+def main():
+    parser = argparse.ArgumentParser(description="退避の状況を見る画面")
+    parser.add_argument("--demo", action="store_true", help="作り物のデータで動かす")
+    parser.add_argument("--lan", action="store_true", help="同じLANの端末からも見られるようにする(--pinが必要)")
+    parser.add_argument("--pin", help="6桁以上の暗証番号")
+    parser.add_argument("--port", type=int, default=8090)
+    parser.add_argument("--export-demo", metavar="FILE", help="デモの状態を埋め込んだ1枚のHTMLを書き出す")
+    args = parser.parse_args()
+    if args.export_demo:
+        with open(PAGE, encoding="utf-8") as page:
+            text = page.read()
+        frames = json.dumps(demo_frames(), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+        with open(args.export_demo, "w", encoding="utf-8") as out:
+            out.write(text.replace("/*DEMO*/null", frames, 1))
+        return
+    if not args.demo:
+        parser.error("無線の受信部がまだないので，今は --demo だけ使えます")
+    if args.pin is not None and not (args.pin.isdigit() and len(args.pin) >= 6):
+        parser.error("--pin は6桁以上の数字にしてください")
+    if args.lan and not args.pin:
+        parser.error("--lan には --pin が必要です")
+    demo = Demo()
+    server = make_server(demo.hub, "0.0.0.0" if args.lan else "127.0.0.1", args.port, args.pin)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"http://127.0.0.1:{args.port}/ を開いてください(止めるのは Ctrl+C)")
+    try:
+        while True:
+            demo.tick()
+            time.sleep(1)
+    except KeyboardInterrupt:
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

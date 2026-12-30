@@ -195,6 +195,8 @@ sudo systemctl start genba-alert
 | `samples.py` | テストで流す通報の見本 |
 | `voice_names.py` | 先に音声を作っておく地名などの一覧 |
 | `sounds.py` | サイレンとチャイムの作成，読み上げの強調 |
+| `safety_check.py` | 端末の返事から，退避の状況と場所の目安をまとめる |
+| `dashboard.py` `dashboard.html` | 退避の状況を見る画面．今はデモだけ([説明](hardware/README.md#ダッシュボード)) |
 | `main.py` | 全体の起動，受信機の自動検出，受信断の監視 |
 | `hazard_names.json` | 災害名の日本語訳(`public/main.js` からのコピー) |
 

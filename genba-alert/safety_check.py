@@ -14,6 +14,7 @@ CLEAR_DB = 10        # 1番目と2番目の強さの差がこれ以上なら，1
 STALE_S = 180        # これより古い場所は「古い」と示す
 
 SAFE, NO_BUTTON, NO_REPLY = "退避確認", "受信したが退避未確認", "受信を確認できない"
+BY_VOICE = "声で確認"
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class Place:
 @dataclass
 class _Person:
     safe_at: float = None
+    voice_at: float = None   # 声や点呼で確かめ，人が画面で入れた時刻
     last_at: float = None
     moving: bool = None
     heard: dict = field(default_factory=dict)  # 直接聞こえた最新の返事だけ {受信機: 強さ}
@@ -75,14 +77,23 @@ class SafetyCheck:
             person.heard[heard.receiver] = max(heard.rssi, person.heard.get(heard.receiver, -999))
         return True
 
+    def confirm_by_voice(self, terminal, at):
+        """声や点呼で確かめたことを入れる．atがNoneなら取り消す．登録のない番号ならFalse．"""
+        if terminal not in self.people:
+            return False
+        self.people[terminal].voice_at = at
+        return True
+
     def status(self, terminal):
         person = self.people[terminal]
         if person.safe_at is not None:
             return SAFE
+        if person.voice_at is not None:
+            return BY_VOICE
         return NO_REPLY if person.last_at is None else NO_BUTTON
 
     def unconfirmed(self):
-        return [number for number in self.people if self.status(number) != SAFE]
+        return [number for number in self.people if self.status(number) not in (SAFE, BY_VOICE)]
 
     def due_call(self, now):
         """呼びかける時刻なら，相手の番号を返す．まだなら空．"""

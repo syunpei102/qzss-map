@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>退避の状況</title>
+<meta name="claude:search" content="工事現場で警報を送ったあと，作業員の受信と退避の状況を見る画面．未確認の人が，どの中継機の近くにいそうかを現場の図と一覧で示し，声で確認した人を記録できる．作り物のデータで動くデモを含む．安否確認ダッシュボード．">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#16181b,#f3f4f5);--dim:light-dark(#555b63,#aeb4bc);--line:light-dark(#d5d8dc,#3a3f46);--soft:light-dark(#f2f3f4,#202327);
+--red:light-dark(#c4161c,#ff6b66);--redbg:light-dark(#ffe9e7,#4a1a1a);--org:light-dark(#8f4700,#ffb35c);--orgbg:light-dark(#fff0d9,#442c0c);--ok:light-dark(#0b6b3a,#6fd79c);--band:#b3141a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;overflow-x:clip}
+header,main,#lost,#demo{padding-inline:max(16px,3vw)}
+header{background:var(--band);color:#fff;padding-block:14px 18px}header.calm{background:#24452f}
+h1{font-size:clamp(22px,3.6vw,36px);line-height:1.2;margin:0}header p{margin:2px 0 0;font-size:15px}
+#demo{background:#ffd400;color:#16181b;font-weight:700;font-size:14px;padding-block:6px}
+#lost{background:#16181b;color:#fff;font-weight:700;padding-block:12px}
+[hidden]{display:none!important}
+main{max-width:1320px;margin:auto;padding-block:18px 40px}
+#sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px;padding:0;list-style:none}
+#sum li{padding:8px 14px;border-radius:6px;background:var(--soft)}
+#sum b{display:block;font-size:clamp(34px,6vw,60px);line-height:1.05;font-variant-numeric:tabular-nums}
+#sum .silent.on{background:var(--redbg);color:var(--red)}#sum .waiting.on{background:var(--orgbg);color:var(--org)}#sum .safe{color:var(--ok)}
+.cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start}
+h2{font-size:19px;margin:0 0 8px}
+#map{position:relative;height:clamp(340px,44vw,520px);background:var(--soft);border-radius:8px;overflow:hidden}
+#map svg{position:absolute;inset:0;width:100%;height:100%}
+.spot{position:absolute;transform:translate(-50%,-50%);width:max-content;text-align:center}
+.spot>strong{display:block;background:var(--bg);border:2px solid var(--ink);border-radius:6px;padding:3px 9px;font-size:15px}
+.spot small{font-size:13px;font-weight:400;display:block;color:var(--dim)}.spot.bad>strong{border-color:var(--red);border-style:dashed}
+.between>strong{border:1px dashed var(--dim);font-weight:400;font-size:13px}
+.who{display:block;white-space:nowrap;margin-top:4px;padding:3px 8px;border-radius:5px;font-weight:700;font-size:14px;border:2px solid}
+.who.waiting{background:var(--orgbg);color:var(--org)}.who.silent{background:var(--redbg);color:var(--red)}
+.note{font-size:14px;color:var(--dim);margin:8px 0 0}
+#list{list-style:none;margin:0;padding:0}
+#list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+#list strong{font-size:18px}#list p{margin:0;font-size:15px}
+.tag{font-size:14px;font-weight:700;padding:2px 8px;border-radius:4px;margin-inline-start:6px;display:inline-block}
+.tag.silent{background:var(--redbg);color:var(--red)}.tag.waiting{background:var(--orgbg);color:var(--org)}
+.old{color:var(--red);font-weight:700}
+button,input{font:inherit;min-height:44px;border-radius:6px;padding:6px 14px}
+button{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-weight:700;cursor:pointer}
+button.go{background:var(--ink);color:var(--bg)}button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
+.ask{display:flex;flex-wrap:wrap;gap:8px;justify-content:end}
+.quiet{border-width:1px;font-weight:400}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;min-height:36px;font-weight:700}
+#done li,#log li{padding:5px 0}#done,#log{list-style:none;margin:0;padding:0;font-size:15px}
+#done li{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#log time{display:inline-block;width:7.5em;color:var(--dim)}
+#pin{max-width:360px;margin:40px auto;display:grid;gap:10px}#pin input{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-size:20px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.cols>section:first-child{order:2}}
+@media(max-width:560px){#sum li{padding:6px 9px;font-size:13px}#map{height:auto;padding:12px;display:grid;gap:12px}#map svg{display:none}.spot{position:static;transform:none;width:auto;max-width:none}}
+</style></head><body>
+<div id="demo" hidden>デモ：人も場所も作り物です．実際の警報ではありません</div>
+<div id="lost" role="alert" hidden></div>
+<header id="top" class="calm"><h1 id="title">読み込み中</h1><p id="sub"></p></header>
+<main>
+<form id="pin" hidden><h2>暗証番号を入れてください</h2><label for="code">6桁以上の数字</label><input id="code" type="password" inputmode="numeric" autocomplete="off"><button class="go">開く</button><p id="pinmsg" role="alert"></p></form>
+<div id="view" hidden>
+<ul id="sum" aria-live="polite"></ul>
+<div class="cols">
+<section><h2>どこから探し始めるか</h2><div id="map"></div>
+<p class="note">返事を最も強く受けた中継機からの推定で，外れることがあります．返事を受けた時刻の場所で，今いる場所ではありません．声・無線・点呼と合わせ，探しに入るかは現場の責任者が決めてください．</p></section>
+<section><h2 id="lh">退避を確認できない人</h2><ul id="list"></ul>
+<details><summary id="dh">確認できた人</summary><ul id="done"></ul></details></section>
+</div>
+<details open><summary>記録</summary><ol id="log"></ol></details>
+</div></main>
+<script>
+{
+const FRAMES=/*DEMO*/null;                // デモ用に書き出したときだけ入る．本番では必ずnull
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const ago=s=>s<60?`${s}秒前`:`${Math.floor(s/60)}分${s%60}秒前`,span=s=>s<60?`${s}秒`:`${Math.floor(s/60)}分${s%60}秒`;
+let S=null,asking=null,pin='',last=0,busy=false,voiced=new Set(),frame=0;
+const open=p=>p.code==='waiting'||p.code==='silent';
+const button=(text,cls,act,id)=>{const b=el('button',cls,text);b.type='button';b.dataset.act=act;b.dataset.id=id;return b};
+
+function tidy(nodes){                    // 札を図の中に収め，重なったら下へずらす
+  const box=$('map');box.style.minHeight='';if(!nodes.length||getComputedStyle(nodes[0]).position!=='absolute')return;
+  const W=box.clientWidth,done=[];let bottom=0;
+  for(const n of nodes){const w=n.offsetWidth,h=n.offsetHeight;let x=Math.min(Math.max(n.offsetLeft-w/2,8),W-w-8),y=Math.max(n.offsetTop-h/2,8),hit;
+    while(hit=done.find(d=>x<d.x+d.w+8&&d.x<x+w+8&&y<d.y+d.h+8&&d.y<y+h+8))y=hit.y+hit.h+9;
+    n.style.cssText=`left:${x}px;top:${y}px;transform:none`;done.push({x,y,w,h});bottom=Math.max(bottom,y+h+12)}
+  box.style.minHeight=bottom+'px'}
+function draw(){
+  const focus=document.activeElement?.dataset,keep=focus?.act&&[focus.act,focus.id],a=S.alert;
+  $('pin').hidden=true;$('view').hidden=false;$('demo').hidden=!S.demo;
+  $('top').className=a?'':'calm';$('title').textContent=a?a.title:'待機中．警報は出ていません';
+  $('sub').textContent=a?`警報から${span(a.elapsed)}`:`登録${S.people.length}人`;
+  const rank={silent:0,waiting:1},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
+  const n=c=>P.filter(p=>p.code===c).length;
+  $('sum').replaceChildren(...[['silent','受信を確認できない',n('silent')],['waiting','受信したが退避未確認',n('waiting')],['safe','退避を確認',ok.length]].map(([c,t,k])=>{const l=el('li',c+(k?' on':''),t),b=el('b','',a?k:'－');l.prepend(b);return l}));
+  // 図
+  const at=Object.fromEntries(S.receivers.map(r=>[r.name,r])),groups={};
+  for(const p of left){const k=p.place?p.place.receivers.join('\n'):'';(groups[k]??=[]).push(p)}
+  const who=k=>(groups[k]||[]).map(p=>el('span','who '+p.code,p.name)),spot=(x,y,c,head,k)=>{const d=el('div','spot '+c);d.style.left=x+'%';d.style.top=y+'%';d.append(head,...who(k));return d};
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),base=S.receivers[0];svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');
+  for(const r of S.receivers.slice(1)){const l=document.createElementNS('http://www.w3.org/2000/svg','line');for(const[k,v]of Object.entries({x1:base.x,y1:base.y,x2:r.x,y2:r.y,'vector-effect':'non-scaling-stroke','stroke-width':r.link==='LAN'?4:2,'stroke-dasharray':r.link==='LAN'?'0':'8 7'}))l.setAttribute(k,v);l.style.stroke=r.link==='切断'?'var(--red)':'var(--line)';svg.append(l)}
+  const nodes=S.receivers.map(r=>{const h=el('strong','',r.name);h.append(el('small','',r.link==='切断'?'つながらない':r.link+(r.battery==null?'':`・電池${r.battery}%`)));return spot(r.x,r.y,r.link==='切断'?'bad':'',h,r.name)});
+  for(const k in groups)if(k.includes('\n')){const[x,y]=k.split('\n').map(i=>at[i]);if(x&&y)nodes.push(spot((x.x+y.x)/2,(x.y+y.y)/2,'between',el('strong','',`${x.name}か${y.name}の近く`),k))}
+  if(groups[''])nodes.push(spot(82,88,'between',el('strong','','場所の手がかりなし'),''));
+  $('map').replaceChildren(svg,...nodes);tidy(nodes);
+  // 一覧
+  $('lh').textContent=a?(left.length?`退避を確認できない人 ${left.length}人`:'全員の退避を確認しました'):'登録している人';
+  $('list').replaceChildren(...(a?left:P).map(p=>{const l=el('li'),d=el('div'),t=el('strong','',p.name);d.append(t);
+    if(p.code){d.append(el('span','tag '+p.code,p.status));const q=el('p');
+      if(p.place){q.append(`${p.place.receivers.join('か')}の近く(推定)・`,el('span',p.place.old?'old':'',ago(p.place.age)+(p.place.old?'．古い':'')))}else q.append('場所の手がかりなし');
+      if(p.moving!=null)q.append('・動き'+(p.moving?'あり':'なし'));d.append(q);
+      const c=el('div','ask');if(asking===p.id)c.append(button('確認した','go','yes',p.id),button('戻る','','no',p.id));else c.append(button('声で確認','','ask',p.id));l.append(d,c)}else l.append(d);return l}));
+  $('dh').textContent=`確認できた人 ${ok.length}人`;
+  $('done').replaceChildren(...ok.map(p=>{const l=el('li','',`${p.name}　${p.status}`);if(p.code==='voice')l.append(button('取り消す','quiet','undo',p.id));return l}));
+  $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,e.text);return l}));
+  if(keep)document.querySelector(`button[data-act="${keep[0]}"][data-id="${keep[1]}"]`)?.focus();
+}
+function demo(){                          // 書き出したデモ．声の確認は画面の中だけで反映する
+  S=structuredClone(FRAMES[frame]);for(const p of S.people)if(voiced.has(p.id)&&open(p)){p.code='voice';p.status='声で確認';delete p.place}
+  draw()}
+async function call(path,body){
+  const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Pin':pin,...(body&&{'X-Genba':'1','Content-Type':'application/json'})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(4000)});
+  if(r.status===401||r.status===429){$('view').hidden=true;$('pin').hidden=false;$('title').textContent='退避の状況';$('sub').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;pin='';last=Date.now();return}
+  if(!r.ok&&r.status!==409)throw Error(r.status);
+  S=await r.json();last=Date.now();draw()}
+async function poll(){
+  if(busy||($('pin').hidden===false&&!pin))return;busy=true;
+  try{await call('/api/state')}catch{}busy=false;
+  const s=Math.round((Date.now()-last)/1000),bad=last?s>=6:true;$('lost').hidden=!bad;
+  if(bad)$('lost').textContent=last?`基地局と通信できません．下の表示は${span(s)}前のものです．無線と点呼で確かめてください`:'基地局と通信できません'}
+document.addEventListener('click',async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const id=+b.dataset.id,act=b.dataset.act;
+  if(act==='ask'){asking=id;draw();document.querySelector(`button[data-act="yes"]`)?.focus();return}
+  asking=null;if(act==='no')return draw();const on=act==='yes';
+  if(FRAMES){on?voiced.add(id):voiced.delete(id);return demo()}
+  try{await call('/api/confirm',{id,on})}catch{$('lost').hidden=false;$('lost').textContent='記録できませんでした．もう一度押してください';draw()}});
+$('pin').addEventListener('submit',e=>{e.preventDefault();pin=$('code').value;$('code').value='';$('pinmsg').textContent='';poll()});
+if(FRAMES){demo();setInterval(()=>{frame=(frame+1)%FRAMES.length;if(!frame)voiced.clear();demo()},1500)}
+else{poll();setInterval(poll,2000)}
+addEventListener('resize',()=>{if(S)draw()});
+}
+</script></body></html>

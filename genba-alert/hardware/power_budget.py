@@ -8,6 +8,11 @@
 TX_MA, RX_MA, WOR_SLEEP_UA = 43, 8.2, 5
 WOR_ON_S = (330 - WOR_SLEEP_UA) * 1e-3 * 0.5 / RX_MA  # 1周期あたりの受信時間
 
+# ESP32-C6がWi-Fiにつながったまま眠るときの平均(mA)．Espressifの公表値(ESP-IDF，Auto Light-sleep)．
+# DTIMは，アクセスポイントが何回の合図ごとに端末を起こすか．TWTのときの値は公表されていない．
+WIFI_SLEEP_MA = {"DTIM1": 0.919, "DTIM3": 0.368, "DTIM10": 0.172}
+WIFI_AWAKE_MA = 27.48   # つないだまま，マイコンを眠らせないとき(Modem-sleep，DTIM1)
+
 # ここから下は設計上の仮定．試作で測って置き換える．
 MCU_MA = 25          # マイコン動作中
 USABLE = 0.64        # 寒さ0.8 x 劣化0.8
@@ -50,6 +55,19 @@ def days(use, capacity=1000):
     return capacity * USABLE / (sum(use.values()) + capacity * SELF_DISCHARGE)
 
 
+def relay_day(wifi_ma, lora_ma, beat_min=1, wifi_scale=1):
+    """中継機の1日の消費(mAh)．警報と中継の送信は含まない．
+
+    つながり確認は，Wi-Fiで100mAを0.2秒と仮定．その他の回路は0.05mAと仮定．
+    """
+    return {
+        "Wi-Fi": wifi_ma * wifi_scale * 24,
+        "LoRaの受信待ち": lora_ma * 24,
+        "つながり確認": 100 * 0.2 / 3600 * 60 * 24 / beat_min,
+        "その他": 0.05 * 24,
+    }
+
+
 def base_hours(watt, battery_wh=12.8 * 6, depth=0.8, efficiency=0.85):
     """停電時に基地局が動く時間．"""
     return battery_wh * depth * efficiency / watt
@@ -82,6 +100,13 @@ def main():
                 use["警報"] = sum(ALARM_MA.values()) * scale * once * times / 60
                 row.append(f"1日{times}回 約{days(use, capacity):.0f}日")
             print(f"{capacity}mAh，警報の電流が想定の{scale}倍: " + "，".join(row))
+    print("\n中継機(6800mAh，LANにつないだまま)")
+    for name, wifi, scale in [("マイコンを眠らせない", WIFI_AWAKE_MA, 1),
+                              *[(f"眠らせる({k})", v, 1) for k, v in WIFI_SLEEP_MA.items()],
+                              ("眠らせる(DTIM3)，Wi-Fiが想定の3倍", WIFI_SLEEP_MA["DTIM3"], 3)]:
+        print(f"{name}: LoRaを0.5秒ごとに確かめる 約{days(relay_day(wifi, wor_ua(.5) / 1000, 1, scale), 6800):.0f}日，"
+              f"LoRaを常に受信する 約{days(relay_day(wifi, RX_MA, 1, scale), 6800):.0f}日")
+    print()
     for watt in (4, 5, 6):
         print(f"基地局 {watt}W: 停電後 約{base_hours(watt):.0f}時間")
 
