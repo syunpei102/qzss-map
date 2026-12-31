@@ -21,6 +21,13 @@ static void listen(relay *r) {
   bool on = r->usb || r->active;        // 電池だけの時は，警報の間だけ受け続ける
   if (on != r->listening) { r->listening = on; r->io.listen(r->io.ctx, on); }
 }
+// 端末が場所を調べる間だけWi-Fiを出す．USB-Cで動くときは節約がいらないので，警報の間は出したままにする
+static void air(relay *r, uint32_t now) {
+  if (r->air_due && DUE(r->air_end, now)) r->air_due = false;
+  if (r->late_due && DUE(r->late_end, now)) r->late_due = false;
+  bool on = r->active && (r->usb || r->late_due || (r->air_due && DUE(r->air_at, now)));
+  if (on != r->airing) { r->airing = on; r->io.beacon(r->io.ctx, on); }
+}
 static void lan_state(relay *r, bool ok) { if (ok != r->lan_ok) { r->lan_ok = ok; show(r); } }
 
 void rl_init(relay *r, rl_io io, const uint8_t key[GA_KEY], uint8_t site, uint8_t index, uint32_t ctr, uint16_t alert, uint32_t now) {
@@ -45,8 +52,13 @@ static void take_alert(relay *r, const ga_alert *a, uint32_t now) {
     r->pass_due[p] = r->index <= a->relays && p < ga_passes(a->relays) && (int32_t)(r->pass_at[p] - now) > -200;
   }
   r->active = !(a->flags & GA_F_END);
+  int called = ga_count(a->map, a->map_len);
+  r->air_due = r->active && called;
+  r->air_at = r->zero + ga_reply_at(a->relays) - GA_NEAR_LEAD - GA_NEAR_GUARD;
+  r->air_end = r->zero + ga_reply_at(a->relays) + (called - 1) * GA_REPLY_SLOT;
   if (newer > 0 || was != r->active) keep(r);
-  if (was != r->active) { r->io.beacon(r->io.ctx, r->active); show(r); }
+  if (was != r->active) show(r);
+  air(r, now);
   if (!r->active) memset(r->heard, 0, sizeof r->heard);     // 場所の記録を残さない
   listen(r);
 }
@@ -89,6 +101,7 @@ void rl_receive(relay *r, const uint8_t *data, size_t len, int rssi, bool from_l
     h->e = (rl_entry){f.sender, f.ctr, f.body[2], f.body[3], f.body[4], level, {{0}}};
     memcpy(h->e.near, f.body + 5, 6); h->pending = true; h->at = now;
   } else if (f.type == GA_BEAT && f.len >= 2) {
+    if (r->active && f.len >= 4 && ga_u16(f.body + 2) != r->alert.alert) { r->late_due = true; r->late_end = now + GA_NEAR_LATE; }
     uint8_t *b = r->beats[f.sender - 1]; b[0] = f.body[0]; b[1] = f.body[1]; b[2] = level;
     for (int i = 0; i < 8; i++) if (!r->answer[i].terminal) {
       r->answer[i] = (rl_answer){now + 200 + r->index * GA_ACK_SLOT, f.sender}; break;
@@ -119,7 +132,8 @@ static void status(relay *r, uint32_t now) {
 }
 uint32_t rl_tick(relay *r, uint32_t now) {
   uint8_t b[GA_MAX]; uint32_t next = 60000;
-  if (r->active && DUE(r->zero + GIVE_UP_MS, now)) { r->active = false; keep(r); r->io.beacon(r->io.ctx, false); memset(r->heard, 0, sizeof r->heard); show(r); listen(r); }
+  if (r->active && DUE(r->zero + GIVE_UP_MS, now)) { r->active = false; keep(r); memset(r->heard, 0, sizeof r->heard); show(r); listen(r); }
+  air(r, now);
   for (int p = 0; p < 3; p++) if (r->pass_due[p] && DUE(r->pass_at[p], now)) {
     r->pass_due[p] = false; ga_alert a = r->alert;
     a.elapsed = (now - r->zero + 1000 + ga_airtime(GA_HEAD + GA_TAG + 8 + a.map_len)) / 10;
@@ -151,6 +165,7 @@ uint32_t rl_tick(relay *r, uint32_t now) {
   if (DUE(r->status_at, now)) status(r, now);
 #define SOON(on, at) if (on) { int32_t d = (int32_t)((at) - now); if (d < 1) d = 1; if ((uint32_t)d < next) next = d; }
   for (int p = 0; p < 3; p++) SOON(r->pass_due[p], r->pass_at[p])
+  SOON(r->air_due, r->airing ? r->air_end : r->air_at) SOON(r->late_due, r->late_end)
   SOON(r->ack_due, r->ack_at) SOON(true, r->status_at)
   for (int i = 0; i < 8; i++) SOON(r->answer[i].terminal, r->answer[i].at)
   return next;

@@ -157,6 +157,58 @@ class SiteTest(unittest.TestCase):
         site.run(12)
         self.assertFalse(site.nodes[201].wifi)
 
+    def sense(self, site, name, moving=False, usb=False):
+        site.lib.sense(site.nodes[name].device, 90, moving, usb)
+
+    def test_wifi_meets_every_terminal_in_a_short_window(self):
+        site = Site(self.crowd(50, 55), relays=[(30, 0), (-30, 0)], wifi=True)
+        site.run(70)
+        for i in range(1, 51):
+            self.sense(site, i, moving=True)
+        site.link.start(p.QUAKE, "地震")
+        site.run(58)
+        near = sum(site.hub.check.place(i).by == "Wi-Fi" for i in range(1, 51))
+        self.assertGreaterEqual(near, 48)                      # LoRaの返事が届かない人は除く
+        self.assertTrue(all(site.nodes[i].looks == site.nodes[i].found == 1 for i in range(1, 51)))
+        for relay in (201, 202):                               # 50人分の順番と余裕だけ
+            self.assertLess(site.nodes[relay].air_s, 17)
+        for i in range(1, 51):
+            if i != 7:
+                site.hold(i)
+        site.run(20)
+        before = site.nodes[201].air_s
+        site.run(120)                                          # 残りが少なければ，出す時間も短い
+        self.assertLess(site.nodes[201].air_s - before, 12)
+
+    def test_wifi_stays_on_with_usb_power(self):
+        site = Site([(100, 0)], relays=[(50, 0)], wifi=True)
+        site.run(20)
+        self.sense(site, 201, usb=True)
+        site.link.start(p.QUAKE, "地震")
+        site.run(30)
+        self.assertGreater(site.nodes[201].air_s, 25)
+
+    def test_still_terminal_does_not_search_again(self):
+        for moving, looks in ((False, 1), (True, 5)):
+            site = Site([(60, 0)], relays=[(50, 0)], wifi=True)
+            site.run(20)
+            self.sense(site, 1, moving=moving)
+            site.link.start(p.QUAKE, "地震")
+            site.run(260)
+            self.assertEqual((site.nodes[1].looks, site.hub.check.place(1).by), (looks, "Wi-Fi"))
+
+    def test_late_terminal_still_meets_the_relay(self):
+        site = Site([(60, 0)], relays=[(50, 0)], wifi=True)
+        site.run(20)
+        site.wall["base", 1] = site.wall[201, 1] = 90
+        site.link.start(p.QUAKE, "地震")
+        site.run(20)
+        self.assertEqual(site.rang(1), [])
+        site.wall.clear()
+        site.boot(1)                                           # 電池を入れ直すと，つながり確認から始まる
+        site.run(14)
+        self.assertEqual((len(site.rang(1)), site.nodes[1].found), (1, 1))
+
     def test_end_stops_everyone_and_old_alert_cannot_ring_again(self):
         site = Site([(100, 0), (120, 0)])
         site.run(20)

@@ -1,4 +1,4 @@
-// 警報のときだけ，近くの中継機のWi-Fiを探し，強さと，電波の往復の時間から分かる距離の目安を調べる．
+// 警報のとき，決めた時間だけ，近くの中継機のWi-Fiを探し，強さと，電波の往復の時間から分かる距離の目安を調べる．
 // Wi-Fiにはつながない．名前はまねできるので，場所の手がかりにだけ使い，警報の判断には使わない．
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +32,7 @@ static uint8_t measure(const wifi_ap_record_t *ap) {
   wifi_ftm_initiator_cfg_t c = {.channel = ap->primary, .frm_count = 32, .burst_period = 2, .use_get_report_api = true};
   memcpy(c.resp_mac, ap->bssid, 6); xEventGroupClearBits(bits, FTM_OK | FTM_BAD);
   if (esp_wifi_ftm_initiate_session(&c) != ESP_OK) return GA_NONE;
-  EventBits_t got = xEventGroupWaitBits(bits, FTM_OK | FTM_BAD, pdTRUE, pdFALSE, pdMS_TO_TICKS(1200));
+  EventBits_t got = xEventGroupWaitBits(bits, FTM_OK | FTM_BAD, pdTRUE, pdFALSE, pdMS_TO_TICKS(300));
   if (!got) esp_wifi_ftm_end_session();
   return got & FTM_OK ? (distance_cm >= 25400 ? 254 : distance_cm / 100) : GA_NONE;
 }
@@ -43,10 +43,9 @@ static void look(ga_near out[2]) {
   esp_wifi_set_storage(WIFI_STORAGE_RAM); esp_wifi_set_mode(WIFI_MODE_STA);
   if (esp_wifi_start() == ESP_OK) {
     esp_wifi_set_country_code("JP", false); esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
-    wifi_scan_config_t s = {.channel = channel, .scan_type = WIFI_SCAN_TYPE_ACTIVE, .scan_time.active = {.min = 120, .max = 250}};
+    wifi_scan_config_t s = {.channel = channel, .scan_type = WIFI_SCAN_TYPE_ACTIVE, .scan_time.active = {.min = 40, .max = 110}};
     wifi_ap_record_t best[2] = {0}; int n = 0;
-    for (int turn = 0; turn < 3 && !n; turn++) {   // 中継機がWi-Fiを出し始めるまで待つ
-      if (turn) vTaskDelay(pdMS_TO_TICKS(700));
+    for (int turn = 0; turn < 2 && !n; turn++) {   // 中継機はもうWi-Fiを出している．聞き逃したときだけ，すぐもう一度
       if (esp_wifi_scan_start(&s, true) != ESP_OK) continue;
       wifi_ap_record_t ap;
       while (esp_wifi_scan_get_ap_record(&ap) == ESP_OK) {   // 強い順に出てくる

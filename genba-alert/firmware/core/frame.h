@@ -21,6 +21,10 @@
 #define GA_ACK_SLOT 350
 #define GA_REPORT_SLOT 1100
 #define GA_ENTRY 12
+// 場所を調べるWi-Fiの待ち合わせ．警報の電文のelapsedで全員の時計がそろうので，自分の返事の直前だけ起きる
+#define GA_NEAR_LEAD 1000     // 端末は，自分の返事のこれだけ前に調べ始める
+#define GA_NEAR_GUARD 300     // 中継機は，時計のずれと立ち上がりの分だけ早くWi-Fiを出す
+#define GA_NEAR_LATE 7000     // 聞き逃していた端末がつながり確認をしてきたとき，Wi-Fiを出しておく時間
 #define GA_ENTRIES 15         // LoRaの1電文に入る返事の数
 
 enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS, GA_LANACK };

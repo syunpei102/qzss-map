@@ -3,7 +3,8 @@
 
 #define DUE(t, now) ((int32_t)((now) - (t)) >= 0)
 enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_WORK_MS = 600000, BEAT_REST_MS = 1800000,
-       BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, SAFE_TRIES = 6 };
+       BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, SAFE_TRIES = 6,
+       STILL_MS = 540000 };              // 動きの印は10分続くので，その間に動いていなければ場所は前と同じ
 
 // 退避が届くまでは，警報の番号を1つ前として残す．途中で再起動しても，次の呼びかけで鳴り直すため
 static void keep(terminal *t) {
@@ -32,14 +33,18 @@ static void reply(terminal *t) {
 }
 static void learn(terminal *t, uint16_t alert, uint8_t kind, uint8_t fl, uint32_t now) {
   t->alert = alert; t->kind = kind; t->flags = fl; t->active = true; t->alarm_at = now;
-  t->reply_due = t->safe_due = false; t->round = 0; t->window_end = now;
+  t->reply_due = t->safe_due = t->near_due = false; t->round = 0; t->window_end = now;
   memset(t->near, GA_NONE, sizeof t->near);
   t->state = TM_ALARM; keep(t);                    // 音より先に残し，古い警報のまねを防ぐ
   set(t, TM_ALARM);
-  t->io.look_near(t->io.ctx);
+}
+// 中継機がWi-Fiを出す時間に合わせて調べる．前に調べてから動いていなければ，その結果を使う
+static void plan_near(terminal *t, uint32_t at, uint32_t now) {
+  bool still = t->near[0].relay != GA_NONE && !t->moving && !DUE(t->fixed_at + STILL_MS, now);
+  t->near_due = !still; t->near_at = at;
 }
 static void finish(terminal *t) {
-  t->active = t->reply_due = t->safe_due = false;
+  t->active = t->reply_due = t->safe_due = t->near_due = false;
   memset(t->near, GA_NONE, sizeof t->near);
   settle(t, TM_IDLE); listen(t, false);
 }
@@ -52,7 +57,11 @@ void tm_init(terminal *t, tm_io io, const uint8_t key[GA_KEY], uint8_t site, uin
   io.save(io.ctx, t->ctr_saved, alert);
   listen(t, false); t->beat_at = now + 1000 + io.random(io.ctx) % 9000;
 }
-void tm_near_found(terminal *t, const ga_near near[2]) { if (t->active) memcpy(t->near, near, sizeof t->near); }
+void tm_near_found(terminal *t, const ga_near near[2], uint32_t now) {
+  if (!t->active) return;
+  memcpy(t->near, near, sizeof t->near);           // 見つからなければ，古い場所は残さない
+  if (near[0].relay != GA_NONE) t->fixed_at = now;
+}
 void tm_sense(terminal *t, uint8_t battery, bool moving, bool usb) { t->battery = battery; t->moving = moving; t->usb = usb; }
 
 void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
@@ -70,7 +79,6 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     }
     if (newer > 0) learn(t, a.alert, a.kind, a.flags, now);
     else if (!t->active) return;                   // 終わった警報は鳴らし直さない
-    else if (a.round != t->round && t->state != TM_SAFE_OK) t->io.look_near(t->io.ctx);
     t->window_end = now + ga_reply_at(a.relays) + (ga_count(a.map, a.map_len) + 2) * GA_REPLY_SLOT
                     + a.relays * GA_ACK_SLOT - a.elapsed * 10u;
     int rank = ga_rank(a.map, a.map_len, t->id);
@@ -78,8 +86,10 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     if (rank < 0 && t->state == TM_SAFE_WAIT) { t->safe_due = false; settle(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
     if (rank >= 0) {
       if (t->state == TM_SAFE_OK) settle(t, TM_SAFE_WAIT);   // 届いていなかった
+      bool again = t->reply_due && t->round == a.round;       // 同じ回を，別の中継機からもう一度聞いた
       t->reply_due = true; t->round = a.round;
       t->reply_at = now + ga_reply_at(a.relays) + rank * GA_REPLY_SLOT - a.elapsed * 10u;
+      if (a.relays && !again) plan_near(t, t->reply_at - GA_NEAR_LEAD, now);
     }
     t->quiet_at = now + QUIET_MS; listen(t, true);
   } else if (f.type == GA_ACK && f.len >= 3 && t->active && ga_u16(f.body) == t->alert) {
@@ -91,6 +101,7 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     if (alert && (!t->alert || (int16_t)(alert - t->alert) > 0) && f.body[3] >= 1 && f.body[3] <= 4) {
       learn(t, alert, f.body[3], f.body[4], now);
       t->reply_due = true; t->reply_at = now + 1500 + t->io.random(t->io.ctx) % 3000;
+      plan_near(t, now, now);                      // 答えた中継機は，この電文を機にWi-Fiを出している
       t->quiet_at = now + QUIET_MS; listen(t, true);
     }
   }
@@ -106,6 +117,7 @@ void tm_hold(terminal *t, uint32_t now) {
 uint32_t tm_tick(terminal *t, uint32_t now) {
   if (t->active) {
     if (DUE(t->alarm_at + GIVE_UP_MS, now)) finish(t);
+    if (t->near_due && DUE(t->near_at, now)) { t->near_due = false; t->io.look_near(t->io.ctx); }
     if (t->reply_due && DUE(t->reply_at, now)) { t->reply_due = false; reply(t); }
     if (t->safe_due && !DUE(t->window_end, now) && DUE(t->safe_at, now)) t->safe_at = t->window_end + t->io.random(t->io.ctx) % 4000;
     if (t->safe_due && DUE(t->safe_at, now)) {
@@ -132,7 +144,7 @@ uint32_t tm_tick(terminal *t, uint32_t now) {
   }
   uint32_t next = 60000;
 #define SOON(on, at) if (on) { int32_t d = (int32_t)((at) - now); if (d < 1) d = 1; if ((uint32_t)d < next) next = d; }
-  SOON(t->active && t->reply_due, t->reply_at) SOON(t->active && t->safe_due, t->safe_at)
+  SOON(t->active && t->near_due, t->near_at) SOON(t->active && t->reply_due, t->reply_at) SOON(t->active && t->safe_due, t->safe_at)
   SOON(t->active && t->listening, t->quiet_at) SOON(!t->active && t->beat_wait, t->beat_wait)
   SOON(!t->active && !t->beat_wait, t->beat_at)
   return next;

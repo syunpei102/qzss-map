@@ -75,7 +75,7 @@ void app_main(void) {
     }
     if (e220_busy()) awake_until = now + 60;
     while ((n = e220_receive(frame, &rssi))) tm_receive(&me, frame, n, now_ms());
-    if (looking && near_result(near)) { looking = false; tm_near_found(&me, near); }
+    if (looking && near_result(near)) { looking = false; tm_near_found(&me, near, now_ms()); }
     bool charging = !gpio_get_level(PIN_CHARGING);
     if (!sensed || now - sensed > 60000) { sensed = now | 1; tm_sense(&me, battery_percent(), motion_recent(now), charging); }
     if (was_charging && !charging) full_until = battery_percent() >= 90 ? (now + 600000) | 1 : 0;   // 充電が終わったら10分だけ緑をつけておく

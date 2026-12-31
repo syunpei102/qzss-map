@@ -127,7 +127,7 @@ void app_main(void) {
       bool usb = gpio_get_level(PIN_USB);
       if (!sensed || now - sensed > 30000 || usb != me.usb) { sensed = now | 1; rl_sense(&me, battery_percent(), usb); }
       // 警報の間は，親機を探すとチャンネルが動くので，はじめの切断から1分ごとにしか試さない
-      if (!joined && set.ssid[0] && (!joined_try || now - joined_try > (me.active ? 60000 : 15000))) { joined_try = now | 1; esp_wifi_connect(); }
+      if (!joined && set.ssid[0] && (me.usb || !me.airing) && (!joined_try || now - joined_try > (me.active ? 60000 : 15000))) { joined_try = now | 1; esp_wifi_connect(); }
       next = rl_tick(&me, now_ms());
     }
     uint32_t other = lights(now_ms(), !ready); if (other < next) next = other;

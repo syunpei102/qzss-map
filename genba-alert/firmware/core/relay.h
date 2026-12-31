@@ -27,7 +27,8 @@ typedef struct {
   uint8_t battery, lan_miss;
   ga_window from[1 + GA_RELAYS];
   uint32_t pass_at[3], ack_at, status_at, lora_at, lan_at, report_ctr, status_ctr;
-  bool pass_due[3], ack_due;
+  uint32_t air_at, air_end, late_end;   // 端末と待ち合わせてWi-Fiを出す時間
+  bool pass_due[3], ack_due, air_due, late_due, airing;
   uint8_t ack[2 + GA_MAP], ack_len;
   rl_answer answer[8];
   rl_heard heard[GA_TERMINALS];

@@ -39,7 +39,7 @@ def core():
                                ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32, CALLBACK]
         for name, args in dict(drop=[], receive=[ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint32],
                                tick=[ctypes.c_uint32], hold=[ctypes.c_uint32], sense=[ctypes.c_int] * 3,
-                               near_found=[ctypes.c_char_p]).items():
+                               near_found=[ctypes.c_char_p, ctypes.c_uint32]).items():
             getattr(_core, name).argtypes = [ctypes.c_void_p, *args]
             getattr(_core, name).restype = ctypes.c_uint32 if name == "tick" else None
     return _core
@@ -49,6 +49,7 @@ class Node:
     def __init__(self, xy):
         self.xy, self.always, self.queue, self.busy_until = xy, True, [], -1
         self.shown, self.device, self.saved, self.wifi = [], None, (0, 0), False
+        self.air_s, self.looks, self.found = 0.0, 0, 0       # Wi-Fiを出した秒数，調べた回数，見つかった回数
 
 
 class Site:
@@ -96,7 +97,8 @@ class Site:
         elif what == BEACON:
             node.wifi = bool(data[0])
         elif what == NEAR and self.wifi:
-            self.log.append((self.now + 1.0, who))
+            node.looks += 1
+            self.log.append((self.now + .3, who))              # 立ち上がりを待ってから，中継機が出しているかを見る
         elif what == LAN:
             self.lan_queue.append((self.now + .02, "base", (who - 200, data)))
 
@@ -112,6 +114,7 @@ class Site:
         self.now += .01
         now = self.now
         for name, node in self.nodes.items():
+            node.air_s += .01 * node.wifi
             if node.device:
                 self.lib.tick(node.device, int(now * 1000))
             if node.queue and now > node.busy_until:
@@ -157,8 +160,9 @@ class Site:
         found = sorted((math.dist(self.nodes[r].xy, self.nodes[who].xy), r) for r in self.nodes
                        if isinstance(r, int) and r > 200 and self.nodes[r].wifi)
         near = [bytes((r - 200, max(2, 256 - int(40 + 30 * math.log10(max(d, 1)))), int(d))) for d, r in found if d < 90][:2]
+        self.nodes[who].found += bool(near)
         if self.nodes[who].device:
-            self.lib.near_found(self.nodes[who].device, b"".join(near).ljust(6, b"\xff"))
+            self.lib.near_found(self.nodes[who].device, b"".join(near).ljust(6, b"\xff"), int(self.now * 1000))
 
     def run(self, seconds):
         until = self.now + seconds

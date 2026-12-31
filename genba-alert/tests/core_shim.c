@@ -34,4 +34,4 @@ void hold(device *v, uint32_t now) { tm_hold(&v->t, now); }
 void sense(device *v, int battery, int moving, int usb) {
   if (v->relay) rl_sense(&v->r, battery, usb); else tm_sense(&v->t, battery, moving, usb);
 }
-void near_found(device *v, const uint8_t *d) { ga_near n[2]; memcpy(n, d, 6); tm_near_found(&v->t, n); }
+void near_found(device *v, const uint8_t *d, uint32_t now) { ga_near n[2]; memcpy(n, d, 6); tm_near_found(&v->t, n, now); }

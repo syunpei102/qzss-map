@@ -25,14 +25,15 @@ typedef struct {
   uint8_t battery;
   ga_window from[1 + GA_RELAYS];
   ga_near near[2];
+  uint32_t near_at, fixed_at;       // 次に調べる時刻と，最後に場所が分かった時刻
   uint32_t alarm_at, reply_at, safe_at, window_end, quiet_at, beat_at, beat_wait;
   uint8_t safe_tries, beat_tries;
-  bool reply_due, safe_due, listening;
+  bool reply_due, safe_due, listening, near_due;
 } terminal;
 
 void tm_init(terminal *, tm_io, const uint8_t key[GA_KEY], uint8_t site, uint8_t id, uint32_t ctr, uint16_t alert, uint32_t now);
 void tm_receive(terminal *, const uint8_t *, size_t, uint32_t now);
-void tm_near_found(terminal *, const ga_near near[2]);
+void tm_near_found(terminal *, const ga_near near[2], uint32_t now);
 void tm_hold(terminal *, uint32_t now);                      // 退避ボタンの2秒長押し
 void tm_sense(terminal *, uint8_t battery, bool moving, bool usb);
 uint32_t tm_tick(terminal *, uint32_t now);                  // 次に呼んでほしいまでのms
