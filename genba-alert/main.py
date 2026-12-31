@@ -281,7 +281,7 @@ def test_alerts(name, real_voice=False):
         params, category = receiver.decode_full(TESTS[name])
     else:
         _, category, params = SAMPLES[name]
-    alerts = classify({**params, "is_test_data": True}, category, Site(rivers=("多摩川",)))
+    alerts = classify({**params, "is_test_data": True}, category, Site(rivers=("多摩川",), volcano=True))
     if real_voice:
         alerts = [replace(a, text=a.text.replace("これは訓練です。", "")) for a in alerts]
     return alerts

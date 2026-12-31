@@ -300,7 +300,7 @@ class FixedSentences(unittest.TestCase):
         for sub in (2, 23, 22):
             cases.append((weather(1, [("東京地方", 130010)], sub), 10))
         for params, category in cases:
-            alert = classify(params, category, Site(rivers=("多摩川",)))[0]
+            alert = classify(params, category, Site(rivers=("多摩川",), volcano=True))[0]
             sentences = split_sentences(alert.text)
             self.assertEqual("".join(sentences), alert.text)
             self.assertIn(sentences[0], FIXED_SENTENCES)
@@ -561,6 +561,17 @@ class NotForConstructionSites(unittest.TestCase):
         self.assertEqual(got, [])
         self.assertFalse([n for n in (*name_sentences(), *FIXED_SENTENCES) if "海上" in n])
 
+    def test_volcano_is_silent_unless_the_site_asks_for_it(self):
+        cases = [({"volcano_name": "浅間山", "volcanic_warning_code_raw": n, "volcanic_warning_code": "噴火"}, 8) for n in (13, 52, 62)]
+        for hazard in ("Volcano eruption", "Ash fall", "Lava flow", "Pyroclastic flow", "Volcanic mud flow"):
+            self.assertIn(hazard, HAZARD_JA)
+            cases += [({"a4_hazard_type": hazard}, "jalert"),
+                      ({"a4_hazard_type": hazard, "a5_severity": "Extreme", "ex1_target_area_code_raw": 13101}, "lalert")]
+        for params, category in cases:
+            self.assertEqual(classify(params, category, Site.from_config({})), [])
+            self.assertEqual(len(classify(params, category, Site.from_config({"site": {"volcano": True}}))), 1)
+        self.assertEqual(len(classify({"a4_hazard_type": "Missile attack"}, "jalert", Site.from_config({}))), 1)
+
 
 class PreparedNames(unittest.TestCase):
     """緊急の通報に出てくる区切りが，すべて先に用意されること．"""
@@ -589,7 +600,7 @@ class PreparedNames(unittest.TestCase):
         for echo in (True, False):
             ready = set(FIXED_SENTENCES) | {c for n in name_sentences() for c in split_clauses(n, echo)}
             for params, category in cases:
-                for alert in classify(params, category, Site()):
+                for alert in classify(params, category, Site(volcano=True)):
                     for s in split_sentences(alert.text):
                         missing = [] if s in ready else set(split_clauses(s, echo)) - ready
                         # 到達予想時刻だけは，前の文を流している間に合成する

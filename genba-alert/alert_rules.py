@@ -101,6 +101,7 @@ NANKAI_LABELS = {1: "調査中", 2: "調査中", 3: "調査中", 4: "巨大地�
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hazard_names.json"),
           encoding="utf-8") as _f:
     HAZARD_JA = json.load(_f)
+VOLCANO_HAZARDS = ("Volcano eruption", "Ash fall", "Lava flow", "Pyroclastic flow", "Volcanic mud flow")
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ class Alert:
 class Site:
     prefectures: frozenset = frozenset()  # 空なら全国
     tsunami: bool = True
+    volcano: bool = False
     rivers: tuple = ()
     min_intensity: int = 3
 
@@ -143,7 +145,7 @@ class Site:
         intensity = str(config.get("alarm", {}).get("min_intensity", "5弱"))
         if intensity not in INTENSITY_CODES:
             raise ValueError(f"min_intensity が正しくありません: {intensity}")
-        return cls(frozenset(PREF_CODE[n] for n in names), bool(site.get("tsunami", True)),
+        return cls(frozenset(PREF_CODE[n] for n in names), bool(site.get("tsunami", True)), bool(site.get("volcano", False)),
                    tuple(site.get("rivers", [])), INTENSITY_CODES[intensity])
 
     def covers(self, prefs):
@@ -312,6 +314,8 @@ def _weather(p, site):
 
 
 def _volcano(p, site):
+    if not site.volcano:
+        return []
     prefs = [c // 100000 for c in p.get("local_governments_raw") or []]
     if prefs and not site.covers(prefs):
         return []
@@ -410,6 +414,8 @@ def classify(p, category, site, now=None, position=None):
     now     : 衛星から得た現在時刻(UTC，tzなし)．不明なら None
     position: 受信機の(緯度, 経度)．不明なら None
     """
+    if not site.volcano and p.get("a4_hazard_type") in VOLCANO_HAZARDS:
+        return []  # Jアラートや自治体の情報で届く噴火も同じ扱いにする
     if category == "jalert":
         alerts = _jalert(p, site)
     elif category == "lalert":
