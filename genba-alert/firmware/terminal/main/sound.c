@@ -9,12 +9,12 @@
 #define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_pcm_start"), n##_z[] asm("_binary_" #n "_pcm_end");
 CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(training)
 static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {training_a, training_z}};
-enum { STEADY_MS = 30000, EVERY_MS = 30000, LIMIT_MS = 600000 };
+enum { STEADY_MS = 30000, EVERY_MS = 30000, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300 };
 static i2s_chan_handle_t out;
 static TaskHandle_t task;
 static int gain = 240;
 static volatile uint8_t want;
-static volatile bool drill, once, playing;
+static volatile bool drill, once, playing, buzz;
 static volatile uint32_t began, next_at, serial;
 
 static bool play(int c, uint32_t mine) {
@@ -26,8 +26,14 @@ static bool play(int c, uint32_t mine) {
   }
   return true;
 }
+static void rest(int ms) { for (; ms > 0 && !want; ms -= 10) vTaskDelay(pdMS_TO_TICKS(10)); }   // 次の警報が来たら，すぐやめる
 static void run(void *arg) {
   for (;;) {
+    if (buzz) {                                    // 警報の振動と区別できるよう，止めてから1回だけ震わせる
+      playing = true; buzz = false; rest(STILL_MS);
+      if (!want) { gpio_set_level(PIN_MOTOR, 1); rest(BUZZ_MS); gpio_set_level(PIN_MOTOR, 0); }
+      playing = false; continue;
+    }
     if (!want) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }
     uint32_t mine = serial, now = now_ms();
     if (!once && now - began > LIMIT_MS) { want = 0; continue; }
@@ -60,5 +66,6 @@ static void begin(uint8_t kind, bool training, bool single) {
 }
 void sound_alarm(uint8_t kind, bool training) { begin(kind, training, false); }
 void sound_once(uint8_t kind) { begin(kind, false, true); }
-bool sound_playing(void) { return playing || (want && (int32_t)(next_at - now_ms()) < 50); }
+void sound_buzz(void) { buzz = true; xTaskNotifyGive(task); }
+bool sound_playing(void) { return playing || buzz || (want && (int32_t)(next_at - now_ms()) < 50); }
 uint32_t sound_next(uint32_t now) { if (!want) return 60000; int32_t d = next_at - now; return d < 1 ? 1 : d; }

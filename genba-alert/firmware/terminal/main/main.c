@@ -84,7 +84,7 @@ void app_main(void) {
       if (!pressed) { pressed = now | 1; held = false; }
       if (!held && now - pressed >= 2000) {
         held = true; tm_sense(&me, battery_percent(), true, charging);
-        if (me.active) tm_hold(&me, now); else sound_once(5);   // 警報がないときは，音の確認
+        if (me.active) { tm_hold(&me, now); sound_buzz(); } else sound_once(5);   // 警報がないときは，音の確認
       }
       if (now - pressed > 15000 && !stuck) { stuck = true; gpio_wakeup_disable(PIN_BUTTON); }   // 押されたままなら，眠って電池を守る
     } else {
