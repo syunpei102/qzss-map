@@ -18,6 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import log10
 
 import map_view
+import relay_map
+from layout import IMAGE_MAX, image_kind
 from safety_check import NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
@@ -36,13 +38,14 @@ class Hub:
     def __init__(self, names, receivers, clock=time.time, demo=False):
         self.names = dict(names)                 # {端末の番号: 名前}
         self.terminals = {}                      # {端末の番号: (最後に聞こえた時刻, 電池%)}
-        self.receivers = {name: dict(x=x, y=y, link=None, seen=None, battery=None)
+        self.receivers = {name: dict(x=x, y=y, link=None, seen=None, battery=None, via=None)
                           for name, (x, y) in receivers.items()}   # x, yは画面の中の位置(0〜100)
         self.clock, self.demo = clock, demo
         self.lock = threading.RLock()
         self.check = self.title = self.next_call = None
         self.satellite_at, self.satellite_lost_s = None, SATELLITE_LOST_S   # 衛星を最後に受信した時刻
         self.troubles = {}                       # 直るまで画面に出す故障 {場所: 説明}
+        self.plan = None                         # 図面: dict(id, aspect=横÷縦)．中継機の位置を画面で決めたとき
         self.log = []
 
     def _note(self, text):
@@ -96,13 +99,15 @@ class Hub:
                 self._note(f"未確認の{len(asked)}人へ呼びかけ")
             return asked
 
-    def receiver_seen(self, name, link, battery=None):
-        """中継機や基地局からの知らせ．linkは"LAN"か"LoRa"．"""
+    def receiver_seen(self, name, link, battery=None, via=None):
+        """中継機や基地局からの知らせ．linkは"LAN"か"LoRa"．viaは，間に入ってLoRaでつないでいる中継機．"""
         with self.lock:
             spot = self.receivers[name]
             if spot["link"] not in (None, link):
                 self._note(f"{name}: {spot['link']}から{link}へ切り替え")
-            spot.update(link=link, seen=self.clock(), battery=battery if battery is not None else spot["battery"])
+            if via != spot["via"] and via:
+                self._note(f"{name}: {via}を経由してLoRaでつながりました")
+            spot.update(via=via, link=link, seen=self.clock(), battery=battery if battery is not None else spot["battery"])
 
     def state(self):
         with self.lock:
@@ -121,19 +126,19 @@ class Hub:
                         row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S,
                                             metres=place.metres, by=place.by)
                 people.append(row)
-            spots = [dict(name=name, x=s["x"], y=s["y"], battery=s["battery"],
+            spots = [dict(name=name, x=s["x"], y=s["y"], battery=s["battery"], via=s["via"],
                           link=s["link"] if s["seen"] is not None and now - s["seen"] <= LINK_LOST_S[s["link"]] else "切断")
                      for name, s in self.receivers.items()]
             quiet = None if self.satellite_at is None else int(now - self.satellite_at)
             return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join(self.troubles.values()) or None,
-                        demo=self.demo, now=now, people=people, receivers=spots,
+                        demo=self.demo, now=now, people=people, receivers=spots, plan=self.plan,
                         log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],
                         alert=dict(title=self.title, elapsed=int(now - self.check.started_at)) if self.check else None)
 
 
 class Demo:
     """作り物の現場．画面の確認にだけ使う．"""
-    PLACES = {"事務所(基地局)": (16, 74), "資材置場": (40, 30), "坑口": (66, 62), "沢側": (86, 24)}
+    PLACES = {"事務所(基地局)": (16, 74), "資材置場": (40, 30), "坑口": (66, 62), "沢側": (86, 24), "谷の奥": (90, 66)}
     LENGTH = 420
 
     def __init__(self, clock=time.time, seed=4):
@@ -161,8 +166,9 @@ class Demo:
         t = now - self.start
         self.hub.satellite_seen()
         for name in self.PLACES:
-            self.hub.receiver_seen(name, "LoRa" if name == "沢側" and t > 90 else "LAN",
-                                   None if "基地局" in name else 82)
+            far = name == "谷の奥"               # LANが届かず，沢側の中継機からLoRaでつながる
+            self.hub.receiver_seen(name, "LoRa" if far or name == "沢側" and t > 90 else "LAN",
+                                   None if "基地局" in name else 82, "沢側" if far else None)
         for i in self.hub.names:
             if i == 11:       # 電波が届いていない人
                 continue
@@ -178,7 +184,7 @@ class Demo:
 
 
 class Handler(BaseHTTPRequestHandler):
-    hub, pin, map_port = None, None, None      # map_port: 同じラズパイで動くQ-STARの地図の番号
+    hub, pin, map_port, layout = None, None, None, None      # map_port: 同じラズパイで動くQ-STARの地図の番号
     missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
     guard = threading.Lock()
 
@@ -201,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
         for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": cache,
                            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; frame-src 'self'; base-uri 'none'"}.items():
+                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src blob:; frame-src 'self'; base-uri 'none'"}.items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
@@ -245,16 +251,53 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
         elif self.path == "/api/state":
             if self._allowed():
-                self._send(200, self.hub.state())
+                self._send(200, dict(self.hub.state(), layout=bool(self.layout)))
+        elif self.path == "/api/layout" and self.layout:
+            if self._allowed():
+                self._send(200, self.layout.state())
+        elif self.path == "/api/plan" and self.layout:
+            if self._allowed():
+                try:
+                    data = self.layout.plan()
+                    self._send(200, data, image_kind(data) or "application/octet-stream")
+                except OSError:
+                    self._send(404, dict(error="図面がありません"))
         else:
             self._send(404, dict(error="ありません"))
+
+    def do_POST(self):
+        """中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
+        self.close_connection = True
+        if self.path not in ("/api/layout", "/api/plan") or not self.layout:
+            return self._send(404, dict(error="ありません"))
+        if self.headers.get("X-Pin") is None:
+            return self._send(403, dict(error="画面から操作してください"))
+        if not self._allowed():
+            return
+        try:
+            size = int(self.headers.get("Content-Length", ""))
+            if not 0 < size <= (IMAGE_MAX if self.path == "/api/plan" else 20000):
+                return self._send(413, dict(error="大きすぎます"))
+            self.connection.settimeout(20)
+            data = self.rfile.read(size)
+            if self.path == "/api/plan":
+                self.layout.put_plan(data, float(self.headers.get("X-Aspect", "")))
+            else:
+                body = json.loads(data)
+                jobs = dict(measure=self.layout.measure, save=lambda: self.layout.save(body), noplan=self.layout.drop_plan)
+                jobs[body["do"]]()
+            self._send(200, self.layout.state())
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            self._send(400, dict(error=str(e) if type(e) is ValueError and str(e).endswith(("です", "ません", "ください", "あります")) else "受け付けられません"))
+        except OSError:
+            self._send(500, dict(error="保存できません．SDカードを確かめてください"))
 
     def log_message(self, *_):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, missed={}, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -267,6 +310,12 @@ def demo_frames(step=3):
         demo.tick()
         if second % step == 0:
             frames.append(demo.hub.state())
+    names, rng = list(Demo.PLACES), random.Random(2)      # 中継機の位置を決める画面の見本
+    at = [(x * 3.6, y * 2.4) for x, y in Demo.PLACES.values()]
+    found = relay_map.shape({(a, b): ((at[a][0] - at[b][0]) ** 2 + (at[a][1] - at[b][1]) ** 2) ** .5 + rng.gauss(0, 3)
+                             for a in range(1, len(at)) for b in range(a + 1, len(at))})
+    frames[0]["place"] = dict(names=names, spots={}, pinned=[], flip=False, aspect=1.5, plan=None, busy=None, failed=False, age=60, alone=[],
+                              shape={names[n]: at for n, at in found["spots"].items()}, loose=[names[n] for n in found["loose"]], odd=[])
     return frames
 
 

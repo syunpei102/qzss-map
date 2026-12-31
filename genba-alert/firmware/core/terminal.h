@@ -28,7 +28,7 @@ typedef struct {
   uint32_t near_at, fixed_at;       // 次に調べる時刻と，最後に場所が分かった時刻
   uint32_t alarm_at, reply_at, safe_at, window_end, quiet_at, beat_at, beat_wait;
   uint8_t safe_tries, beat_tries;
-  bool reply_due, safe_due, listening, near_due;
+  bool answered, reply_due, safe_due, listening, near_due;
 } terminal;
 
 void tm_init(terminal *, tm_io, const uint8_t key[GA_KEY], uint8_t site, uint8_t id, uint32_t ctr, uint16_t alert, uint32_t now);

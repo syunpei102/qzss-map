@@ -12,6 +12,7 @@ import time
 import protocol as p
 from base_link import BaseLink, Counter
 from dashboard import Hub, make_server
+from layout import Layout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAN_PORT = 47100
@@ -179,8 +180,9 @@ class SiteSystem:
                              path=os.path.join(folder, "state", "alert.json"))
         self.hub.satellite_lost_s = config.get("receiver", {}).get("lost_seconds", 300)
         self.ticked = time.monotonic()
+        self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
-                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None)
+                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout)
         self.office = None
         if "office" in config:
             from office import Uploader

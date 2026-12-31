@@ -60,7 +60,7 @@ class DashboardTest(unittest.TestCase):
 
     def test_screen_cannot_mark_anyone_safe(self):
         self.serve()
-        self.assertEqual(self.ask("/api/confirm", {"id": 1, "on": True})[0], 501)
+        self.assertEqual(self.ask("/api/confirm", {"id": 1, "on": True})[0], 404)
         self.assertEqual(json.loads(self.ask("/api/state")[1])["people"][0]["code"], "silent")
 
     def test_only_listed_fonts_are_served(self):
@@ -122,7 +122,7 @@ class DashboardTest(unittest.TestCase):
                      "/map/../server.js", "/map/data/../../server.js", "/map/%2e%2e/server.js", "/map/device-region/a.json",
                      "/map//admin/x.js", "/map/sw.js", "/map/info.html", "/receiver-health"):
             self.assertEqual(self.ask(path)[0], 404, path)
-        self.assertEqual(self.ask("/map/local-sync/reset-reports", {})[0], 501)
+        self.assertEqual(self.ask("/map/local-sync/reset-reports", {})[0], 404)
         self.assertEqual(asked, [])
         self.assertEqual(self.ask("/api/state")[0], 401)      # 名前には暗証番号が要るまま
 

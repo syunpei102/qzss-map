@@ -108,6 +108,14 @@ uint32_t ga_report_at(int relays, int called, int index) {
   return ga_reply_at(relays) + (called + 2) * GA_REPLY_SLOT + relays * GA_ACK_SLOT +
          (uint32_t)(index - 1) * ((called + GA_ENTRIES - 1) / GA_ENTRIES + 1) * GA_REPORT_SLOT;
 }
+bool ga_report_turn(int relays, int called, int index, uint32_t at) {
+  // 1周目が自分の返事，2周目からは，先の中継機から預かった分も同じ順番で送る
+  uint32_t first = ga_report_at(relays, called, 1), each = ((called + GA_ENTRIES - 1) / GA_ENTRIES + 1) * GA_REPORT_SLOT;
+  if (at < first) return false;
+  uint32_t turn = (at - first) % (relays * each), mine = (index - 1) * each;
+  return turn >= mine && turn <= mine + each - GA_REPORT_SLOT;
+}
+uint32_t ga_survey_at(int relays) { return ga_send_at(relays, ga_passes(relays) + 1, 0) + 1000; }
 uint32_t ga_airtime(size_t len) {     // 前置き8記号，CRCあり，符号化率4/5．記号長4.096ms
   int bits = 8 * (int)len + 8, sym = bits > 0 ? (bits + 35) / 36 * 5 : 0;
   return (uint32_t)((12.25 + 8 + sym) * 4.096 + 1);

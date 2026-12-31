@@ -24,7 +24,9 @@ static relay me;
 static QueueHandle_t queue;
 static int sock = -1;
 static struct sockaddr_in base;                          // 基地局の宛先．正しい電文が届いたら，その送り元に直す
-static volatile bool joined, beacon;
+static volatile bool joined, beacon, ranged;
+static TaskHandle_t range_task; static ga_range found[GA_RELAYS]; static volatile int found_n; static volatile uint32_t ftm_cm;
+enum { FTM_OK = 0x100, FTM_BAD = 0x200, RANGE_MS = 6500 };
 static bool lit, alarm_on;
 static uint8_t lan_ok;
 static esp_pm_lock_handle_t awake;
@@ -54,8 +56,44 @@ static void beacon_(void *c, bool on) {                  // 端末が場所の�
   for (int i = 0; i < 31; i++) sprintf((char *)ap.ap.password + 2 * i, "%02x", mac[i]);
   esp_wifi_set_config(WIFI_IF_AP, &ap); esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
 }
+// ほかの中継機のWi-Fiを探し，電波の往復の時間から距離を測る．1台につき3回測り，いちばん短いものを使う(遠回りすると長く出る)
+static uint16_t range_one(const wifi_ap_record_t *ap, uint32_t until) {
+  uint32_t best = UINT32_MAX;
+  for (int i = 0; i < 3 && ap->ftm_responder && (int32_t)(until - now_ms()) > 0; i++) {
+    wifi_ftm_initiator_cfg_t c = {.channel = ap->primary, .frm_count = 32, .burst_period = 2, .use_get_report_api = true};
+    uint32_t got = 0; memcpy(c.resp_mac, ap->bssid, 6); xTaskNotifyStateClear(NULL); ulTaskNotifyValueClear(NULL, UINT32_MAX);
+    if (esp_wifi_ftm_initiate_session(&c) != ESP_OK) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
+    if (!xTaskNotifyWait(0, UINT32_MAX, &got, pdMS_TO_TICKS(300))) esp_wifi_ftm_end_session();
+    if (got & FTM_OK && ftm_cm < best) best = ftm_cm;
+  }
+  return best / 10 < 65535 ? best / 10 : 65535;
+}
+static void range_run(void *arg) {
+  static wifi_ap_record_t near[GA_RELAYS]; char head[12]; snprintf(head, sizeof head, "GNB-%u-", set.site); size_t at = strlen(head);
+  for (;;) {
+    xTaskNotifyWait(0, UINT32_MAX, NULL, portMAX_DELAY);
+    uint32_t until = now_ms() + RANGE_MS; int n = 0; wifi_ap_record_t ap;
+    wifi_scan_config_t s = {.channel = set.wifi_channel, .scan_type = WIFI_SCAN_TYPE_ACTIVE, .scan_time.active = {.min = 60, .max = 120}};
+    for (int turn = 0; turn < 2; turn++) {
+      if (esp_wifi_scan_start(&s, true) != ESP_OK) continue;
+      while (esp_wifi_scan_get_ap_record(&ap) == ESP_OK) {
+        const char *name = (const char *)ap.ssid; bool known = strncmp(name, head, at) || name[at] < '1' || name[at] > '8' || name[at + 1];
+        for (int i = 0; i < n; i++) known |= !strcmp(name, (const char *)near[i].ssid);
+        if (!known && n < GA_RELAYS) near[n++] = ap;
+      }
+      esp_wifi_clear_ap_list();
+    }
+    for (int i = 0; i < n; i++) found[i] = (ga_range){near[i].ssid[at] - '0', (uint8_t)near[i].rssi, range_one(&near[i], until)};
+    found_n = n; ranged = true; static const packet wake = {0}; xQueueSend(queue, &wake, 0);
+  }
+}
+static void range_(void *c) { if (range_task) xTaskNotify(range_task, 1, eSetBits); }
 static void on_event(void *a, esp_event_base_t kind, int32_t id, void *data) {
   if (kind == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) joined = false;
+  if (kind == WIFI_EVENT && id == WIFI_EVENT_FTM_REPORT) {
+    wifi_event_ftm_report_t *r = data; ftm_cm = r->dist_est; esp_wifi_ftm_get_report(NULL, 0);
+    if (range_task) xTaskNotify(range_task, r->status == FTM_STATUS_SUCCESS ? FTM_OK : FTM_BAD, eSetBits);
+  }
   if (kind == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     ip_event_got_ip_t *e = data; joined = true;
     if (!base.sin_addr.s_addr) base.sin_addr.s_addr = e->ip_info.ip.addr | ~e->ip_info.netmask.addr;   // はじめは，その網の全員へ
@@ -84,7 +122,7 @@ static void wifi_start(void) {
   int on = 1; sock = socket(AF_INET, SOCK_DGRAM, 0); setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &on, sizeof on);
   struct sockaddr_in here = {.sin_family = AF_INET, .sin_port = htons(PORT)}; base = here;
   bind(sock, (struct sockaddr *)&here, sizeof here);
-  xTaskCreate(lan_task, "lan", 4096, NULL, 6, NULL);
+  xTaskCreate(lan_task, "lan", 4096, NULL, 6, NULL); xTaskCreate(range_run, "range", 4096, NULL, 4, &range_task);
 }
 static void IRAM_ATTR on_pin(void *pin) {
   gpio_intr_disable((int)pin); static const packet wake = {0}; BaseType_t up = pdFALSE;
@@ -107,7 +145,7 @@ void app_main(void) {
   esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "work", &awake);
   if (ready) {
     wifi_start();
-    rl_init(&me, (rl_io){.send = send_, .lan = lan_, .listen = listen_, .show = show_, .beacon = beacon_, .save = save_},
+    rl_init(&me, (rl_io){.send = send_, .lan = lan_, .listen = listen_, .show = show_, .beacon = beacon_, .save = save_, .range = range_},
             set.key, set.site, set.id, ctr, alert, now_ms());
   }
   esp_pm_config_t pm = {.max_freq_mhz = 160, .min_freq_mhz = 40, .light_sleep_enable = true}; ESP_ERROR_CHECK(esp_pm_configure(&pm));
@@ -128,6 +166,7 @@ void app_main(void) {
       if (!sensed || now - sensed > 30000 || usb != me.usb) { sensed = now | 1; rl_sense(&me, battery_percent(), usb); }
       // 警報の間は，親機を探すとチャンネルが動くので，はじめの切断から1分ごとにしか試さない
       if (!joined && set.ssid[0] && (me.usb || !me.airing) && (!joined_try || now - joined_try > (me.active ? 60000 : 15000))) { joined_try = now | 1; esp_wifi_connect(); }
+      if (ranged) { ranged = false; rl_ranged(&me, found, found_n, now_ms()); }
       next = rl_tick(&me, now_ms());
     }
     uint32_t other = lights(now_ms(), !ready); if (other < next) next = other;

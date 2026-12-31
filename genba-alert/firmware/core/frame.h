@@ -25,13 +25,22 @@
 #define GA_NEAR_LEAD 1000     // 端末は，自分の返事のこれだけ前に調べ始める
 #define GA_NEAR_GUARD 300     // 中継機は，時計のずれと立ち上がりの分だけ早くWi-Fiを出す
 #define GA_NEAR_LATE 7000     // 聞き逃していた端末がつながり確認をしてきたとき，Wi-Fiを出しておく時間
+// LANの届かない所へ，中継機から中継機へLoRaでつなぐ
+#define GA_ANY 255            // 届く中継機なら，どれでもよい
+#define GA_HOPS 4             // 中継機から中継機へ渡す回数の上限
+#define GA_HOP_HEAD 4         // [渡す相手][種類|渡した回数<<4][はじめの中継機][はじめに受けた中継機]
+// 中継機どうしの距離を測る．順番に1台ずつ測り，ほかはWi-Fiを出して答える
+#define GA_SURVEY_SLOT 8000
 #define GA_ENTRIES 15         // LoRaの1電文に入る返事の数
 
-enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS, GA_LANACK };
+enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS, GA_LANACK,
+       GA_HOP, GA_SURVEY, GA_RANGES };
 enum { GA_F_TRAINING = 1, GA_F_END = 2 };                                       // 警報の印
 enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16 };
 
 typedef struct { uint8_t relay, rssi, dist; } ga_near;                          // distは1m単位．255は不明
+
+typedef struct { uint8_t relay, rssi; uint16_t dm; } ga_range;                  // 距離は0.1m単位．65535は不明
 
 typedef struct {
   uint8_t type, site, sender;
@@ -62,5 +71,7 @@ int ga_passes(int relays);
 uint32_t ga_send_at(int relays, int pass, int index);                           // 基地局0，中継機1〜の送る時刻
 uint32_t ga_reply_at(int relays);
 uint32_t ga_report_at(int relays, int called, int index);
+bool ga_report_turn(int relays, int called, int index, uint32_t at);            // 中継機がLoRaで知らせてよい番か
+uint32_t ga_survey_at(int relays);                                              // 距離を測り始める時刻
 uint32_t ga_airtime(size_t len);                                                // SF9，帯域125kHz
 static inline uint16_t ga_u16(const uint8_t *p) { return p[0] | p[1] << 8; }

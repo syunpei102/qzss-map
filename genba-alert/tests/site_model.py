@@ -16,7 +16,7 @@ from dashboard import Hub
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY, SITE = bytes(range(16)), 7
-SEND, SEND_WOR, LISTEN, SHOW, NEAR, SAVE, LAN, BEACON = range(8)
+SEND, SEND_WOR, LISTEN, SHOW, NEAR, SAVE, LAN, BEACON, RANGE = range(9)
 CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int)
 _core = None
 
@@ -38,7 +38,7 @@ def core():
         _core.make.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int,
                                ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32, CALLBACK]
         for name, args in dict(drop=[], receive=[ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint32],
-                               tick=[ctypes.c_uint32], hold=[ctypes.c_uint32], sense=[ctypes.c_int] * 3,
+                               tick=[ctypes.c_uint32], hold=[ctypes.c_uint32], sense=[ctypes.c_int] * 3, ranged=[ctypes.c_char_p, ctypes.c_int, ctypes.c_uint32],
                                near_found=[ctypes.c_char_p, ctypes.c_uint32]).items():
             getattr(_core, name).argtypes = [ctypes.c_void_p, *args]
             getattr(_core, name).restype = ctypes.c_uint32 if name == "tick" else None
@@ -66,6 +66,7 @@ class Site:
                        {"基地局": (0, 0), **{f"中継{i}": (0, 0) for i in range(1, len(relays) + 1)}}, clock=lambda: self.now)
         self.link = BaseLink(self.hub, self, self, KEY, SITE, Counter(), lambda: self.now, random.Random(seed))
         self.lan = self.radio = self
+        self.offline = set()                               # LANにつながらない中継機
         self.lan_queue = []
         for name in self.nodes:
             if name != "base":
@@ -96,6 +97,8 @@ class Site:
             node.saved = int.from_bytes(data[:4], "little"), int.from_bytes(data[4:], "little")
         elif what == BEACON:
             node.wifi = bool(data[0])
+        elif what == RANGE:
+            self.log.append((self.now + 4, who))               # 測るのに4秒かかる
         elif what == NEAR and self.wifi:
             node.looks += 1
             self.log.append((self.now + .3, who))              # 立ち上がりを待ってから，中継機が出しているかを見る
@@ -130,14 +133,14 @@ class Site:
         self.past = [t for t in getattr(self, "past", []) if t[2] > now - 3]
         for due in [m for m in self.lan_queue if m[0] <= now]:
             self.lan_queue.remove(due)
-            if self.lan_up:
+            if self.lan_up and (due[2][0] + 200 if due[1] == "base" else due[1]) not in self.offline:
                 if due[1] == "base":
                     self.link.receive(due[2][1], relay=due[2][0])
                 elif self.nodes[due[1]].device:
                     self.lib.receive(self.nodes[due[1]].device, due[2], len(due[2]), 0, 1, int(now * 1000))
         for due in [m for m in self.log if m[0] <= now]:
             self.log.remove(due)
-            self._scan(due[1])
+            (self._range if due[1] > 200 else self._scan)(due[1])
         self.link.tick()
 
     def _deliver(self, tx):
@@ -163,6 +166,13 @@ class Site:
         self.nodes[who].found += bool(near)
         if self.nodes[who].device:
             self.lib.near_found(self.nodes[who].device, b"".join(near).ljust(6, b"\xff"), int(self.now * 1000))
+
+    def _range(self, who):
+        """Wi-Fiを出している中継機のうち，250m以内を±3mで測れたことにする．"""
+        found = [(r - 200, math.dist(self.nodes[r].xy, self.nodes[who].xy)) for r in self.nodes
+                 if isinstance(r, int) and r > 200 and r != who and self.nodes[r].wifi]
+        data = b"".join(bytes((r, 200)) + int(max(0, d + self.rng.gauss(0, 3)) * 10).to_bytes(2, "little") for r, d in found if d < 250)
+        self.lib.ranged(self.nodes[who].device, data, len(data) // 4, int(self.now * 1000))
 
     def run(self, seconds):
         until = self.now + seconds

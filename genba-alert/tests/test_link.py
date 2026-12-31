@@ -1,3 +1,4 @@
+import math
 import os
 import random
 import sys
@@ -246,6 +247,78 @@ class SiteTest(unittest.TestCase):
         site.run(700)
         people = site.hub.state()["people"]
         self.assertTrue(all("battery" in row for row in people), people)
+
+    def chain(self, order=(0, 1, 2), offline=(202, 203)):
+        """中継機を一列に並べ，隣にしか電波が届かない現場．端末2と3は，いちばん奥にいる．"""
+        away = [330 * (n + 1) for n in order]
+        site = Site([(60, 0), (1230, 0), (1250, 30)], relays=[(x, 0) for x in away])
+        site.offline = set(offline)
+        at = {"base": 0, **{201 + i: x for i, x in enumerate(away)}}
+        site.wall = {(a, b): 70 for a in at for b in at if a != b and abs(at[a] - at[b]) > 400}
+        site.wall |= {(a, t): 70 for a, x in at.items() for t in (2, 3) if x < 900}
+        return site
+
+    def test_lora_extends_beyond_the_lan(self):
+        for order, offline in (((0, 1, 2), (202, 203)), ((0, 1, 2), (201, 202, 203)), ((2, 1, 0), (201, 202, 203))):
+            with self.subTest(order=order, offline=offline):
+                site = self.chain(order, offline)
+                site.run(600)
+                state = site.hub.state()
+                self.assertNotIn("切断", [r["link"] for r in state["receivers"][1:]])
+                by_place = {n: state["receivers"][i + 1]["via"] for i, n in enumerate(order)}
+                self.assertEqual(by_place, {0: None, 1: f"中継{order.index(0) + 1}", 2: f"中継{order.index(1) + 1}"})
+                self.assertTrue(all("battery" in row for row in state["people"]))
+                site.link.start(p.QUAKE, "地震")
+                at = site.now
+                site.run(58)
+                self.assertEqual([site.status(i) for i in (1, 2, 3)], ["waiting"] * 3)
+                self.assertTrue(all(len(site.rang(i)) == 1 and site.rang(i)[0] - at < 16 for i in (1, 2, 3)))
+                site.hold(3)
+                site.run(40)
+                self.assertEqual((site.status(2), site.status(3), site.nodes[3].shown[-1][1]), ("waiting", "safe", 3))
+                site.link.end()
+                site.run(40)
+                self.assertEqual([site.nodes[i].shown[-1][1] for i in (1, 2, 3)], [0, 0, 0])
+
+    def test_another_way_is_used_when_a_relay_dies(self):
+        # 中継1か中継2のどちらを通っても，奥の中継3に届く
+        site = Site([(660, 0)], relays=[(330, 60), (330, -60), (640, 0)])
+        site.offline = {203}
+        site.wall = {("base", 203): 70, ("base", 1): 70}
+        site.run(200)
+        via = site.hub.state()["receivers"][3]["via"]
+        self.assertIn(via, ("中継1", "中継2"))
+        dead = 200 + int(via[-1])
+        for name in site.nodes:
+            if name != dead:
+                site.wall[dead, name] = 200
+        site.offline.add(dead)
+        site.link.start(p.QUAKE, "地震")
+        site.run(58)
+        self.assertEqual((site.status(1), len(site.rang(1))), ("waiting", 1))
+        self.assertNotEqual(site.hub.state()["receivers"][3]["via"], via)
+
+    def test_relays_measure_each_other_and_an_alert_comes_first(self):
+        spots = [(0, 0), (150, 0), (150, 120), (0, 140)]
+        for offline in ((), (203,)):
+            site = Site([(10, 10)], relays=spots)
+            site.offline, got = set(offline), []
+            site.wall = {("base", 203): 90, (201, 203): 90}
+            site.link.on_survey = got.append
+            site.run(130)
+            self.assertGreater(site.link.start_survey(), 30)
+            self.assertEqual(site.link.start_survey(), 0)
+            site.run(90)
+            self.assertEqual(len(got[0]), 12)
+            for (a, b), metres in got[0].items():
+                self.assertAlmostEqual(metres, math.dist(spots[a - 1], spots[b - 1]), delta=15)
+            site.run(60)
+            self.assertFalse(any(site.nodes[201 + i].wifi for i in range(4)))
+        site.link.start_survey()
+        site.run(30)
+        site.link.start(p.QUAKE, "地震")
+        site.run(30)
+        self.assertEqual((len(got), site.status(1)), (1, "waiting"))
 
     def test_garbage_does_not_break_anything(self):
         site = Site([(100, 0)], relays=[(50, 0)])

@@ -8,13 +8,14 @@ import hmac
 import struct
 from dataclasses import dataclass
 
-ALERT, REPLY, ACK, BEAT, BEATACK, REPORT, STATUS, LANACK = range(1, 9)
+ALERT, REPLY, ACK, BEAT, BEATACK, REPORT, STATUS, LANACK, HOP, SURVEY, RANGES = range(1, 12)
 TRAINING, END = 1, 2                                   # 警報の印
 R_SAFE, R_MOVING, R_LOWBATT, R_USB, R_LAN = 1, 2, 4, 8, 16
 QUAKE, HIGH_GROUND, SLOPE_RIVER, ASK = 1, 2, 3, 4      # 端末が鳴らし分ける種類
 RELAY, MAX_RELAYS, MAX_TERMINALS, MAX_FRAME = 200, 8, 96, 197
 WOR_SLOT, REPLY_SLOT, ACK_SLOT = 1.5, 0.3, 0.35
 HEAD, TAG, ENTRY, NONE = 7, 4, 12, 255
+ANY, HOP_HEAD, SURVEY_SLOT = 255, 4, 8
 ENTRIES, REPORT_SLOT = 15, 1.1           # LoRaの1電文に入る返事の数，中継機が知らせる1回の時間
 
 
@@ -89,10 +90,16 @@ def reply_at(relays):
     return send_at(relays, passes(relays), 0) + 0.2
 
 
-def round_seconds(relays, called):
-    """1回の呼びかけで，LANのない中継機からLoRaで返事が全部届くまでの秒数．firmware/core/frame.c と同じ順番．"""
+def survey_seconds(relays):
+    """中継機どうしの距離を測り始めるまでと，測り終わるまでの秒数．firmware/core/frame.c と同じ．"""
+    start = send_at(relays, passes(relays) + 1, 0) + 1
+    return start, start + relays * SURVEY_SLOT
+
+
+def round_seconds(relays, called, hops=0):
+    """1回の呼びかけで，LANのない中継機からLoRaで返事が全部届くまでの秒数．hopsは，間に入る中継機の最大の数．firmware/core/frame.c と同じ順番．"""
     each = ((called + ENTRIES - 1) // ENTRIES + 1) * REPORT_SLOT
-    return reply_at(relays) + (called + 2) * REPLY_SLOT + relays * (ACK_SLOT + each) + 2
+    return reply_at(relays) + (called + 2) * REPLY_SLOT + relays * (ACK_SLOT + each * (1 + hops)) + 2 + bool(hops) * (relays + 1) * WOR_SLOT
 
 
 def airtime(length):

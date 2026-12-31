@@ -110,6 +110,8 @@ class BaseLink:
         self.windows, self.jobs = {}, []              # jobs: (時刻, 関数)
         self.lan_wait = {}                            # (中継機, 番号) -> [電文, 次に送る時刻, 残り回数]
         self.active = None                            # 今の警報: dict
+        self.hops = {}                                # 中継機 -> 間に入る中継機の数(LoRaで延ばした分)
+        self.survey, self.on_survey = None, None      # 中継機どうしの距離: dict(id, ends, ranges)．終わったら on_survey(ranges)
         self.path = path                              # 今の警報を残すファイル
         self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
 
@@ -143,7 +145,7 @@ class BaseLink:
             self._at(zero + p.send_at(self.relays, turn, 0), on_air)
         self._run()
         lan = all(self.hub.receivers[name]["link"] == "LAN" for name in self.names[1:])
-        self.hub.check.at_least = 0 if lan else p.round_seconds(self.relays, len(called))
+        self.hub.check.at_least = 0 if lan else p.round_seconds(self.relays, len(called), max(self.hops.values(), default=0))
         self._keep()
 
     # ---- 途中で電源が切れても，警報と確認の結果を失わない
@@ -190,6 +192,7 @@ class BaseLink:
         with self.lock:
             now = self.clock()
             self.jobs.clear()
+            self.survey = None                        # 警報が先．距離はあとで測り直す
             self.said.clear()
             self.active = dict(number=self.counter.next_alert(), kind=kind, training=training, round=0,
                                started=now, all_safe=None, ack_due=False, alert=alert)
@@ -241,6 +244,26 @@ class BaseLink:
             self.radio.send(frame, False)
             self._lan_all(frame)
 
+    # ---- 中継機どうしの距離を測る
+    def start_survey(self):
+        """始めたら，終わるまでの秒数を返す．警報の間や，測っている途中は0．"""
+        with self.lock:
+            if self.active or self.survey or self.relays < 2:
+                return 0
+            zero, number = self.clock(), self.counter.next() % 255 + 1
+
+            def frame():
+                e = int((self.clock() - zero + 1.0 + p.airtime(p.HEAD + p.TAG + 4)) * 100)
+                return self._seal(p.SURVEY, struct.pack("<BHB", number, e, self.relays))
+            self._lan_all(self._seal(p.SURVEY, struct.pack("<BHB", number, 0, self.relays)))
+            self.survey = mine = dict(id=number, ranges={}, started=zero,
+                                      ends=zero + p.survey_seconds(self.relays)[1] + 3 * self.relays + 15)
+            for turn in range(p.passes(self.relays)):
+                self._at(zero + p.send_at(self.relays, turn, 0),
+                         lambda: self.survey is mine and self.radio.send(frame(), True))
+            self._run()
+            return self.survey["ends"] - zero
+
     # ---- 受ける
     def receive(self, data, rssi=None, relay=None):
         """relayは，LANで届いたときの中継機の番号．電波で届いたときはNone．正しい電文ならTrue．"""
@@ -263,6 +286,9 @@ class BaseLink:
                 return True
             if from_relay:
                 self._from_relay(frame, index, "LoRa" if relay is None else "LAN")
+                if relay is None and not self.active and (frame.type == p.STATUS or frame.type == p.HOP and frame.body[:1] == b"\xff"):
+                    # LANのない中継機に，ここへ直接届くと知らせる
+                    self._at(self.clock() + 0.2, lambda: self.radio.send(self._seal(p.LANACK, struct.pack("<I", frame.ctr)), False))
             elif frame.type == p.REPLY and len(frame.body) >= 11:
                 number, round_, flags, battery = struct.unpack_from("<HBBB", frame.body)
                 self._reply(number, frame.sender, frame.ctr & 255, flags, battery, rssi, frame.body[5:11], self.names[0])
@@ -288,18 +314,43 @@ class BaseLink:
             "<BHBB", terminal, a["number"] if a else 0, a["kind"] if a else 0, flags)), False)
 
     def _from_relay(self, frame, index, link):
-        name, body = self.names[index], frame.body
-        if frame.type == p.STATUS and len(body) >= 2:
-            self.hub.receiver_seen(name, link, body[0])
+        kind, body, via = frame.type, frame.body, None
+        if kind == p.HOP:                                 # 先の中継機から預かったもの
+            if len(body) <= p.HOP_HEAD or not 1 <= body[2] <= self.relays:
+                return
+            if body[2] != index:                          # 渡してきた中継機も，動いていると分かる
+                self.hub.receiver_seen(self.names[index], link, None, *self._route(index, link))
+                link, via = "LoRa", body[3] if 1 <= body[3] <= self.relays and body[3] != body[2] else index
+            kind, index, hops, body = body[1] & 15, body[2], body[1] >> 4, body[p.HOP_HEAD:]
+        else:
+            hops = 0
+        name = self.names[index]
+        if kind in (p.STATUS, p.REPORT, p.RANGES):
+            if via or hops == 0 and (link == "LAN" or frame.type != p.HOP):
+                self.hops[index] = hops if via else 0
+            route = self.names[via] if via else None
+        if kind == p.STATUS and len(body) >= 2:
+            self.hub.receiver_seen(name, link, body[0], route)
             for terminal, battery, flags, _ in struct.iter_unpack("4B", body[2:2 + (len(body) - 2) // 4 * 4]):
                 if terminal in self.hub.names:
                     self.hub.terminal_seen(terminal, battery, flags)
-        elif frame.type == p.REPORT and len(body) >= 2:
-            self.hub.receiver_seen(name, link)
+        elif kind == p.RANGES and len(body) >= 1:
+            self.hub.receiver_seen(name, link, None, route)
+            if self.survey and body[0] == self.survey["id"]:
+                for other, _, dm in struct.iter_unpack("<BBH", body[1:1 + (len(body) - 1) // 4 * 4]):
+                    if 1 <= other <= self.relays and other != index and dm != 65535:
+                        self.survey["ranges"][index, other] = max(dm / 10, 1)
+                self.survey.setdefault("told", set()).add(index)
+        elif kind == p.REPORT and len(body) >= 2:
+            self.hub.receiver_seen(name, link, None, route)
             number = struct.unpack_from("<H", body)[0]
             for at in range(2, len(body) - p.ENTRY + 1, p.ENTRY):
                 terminal, seq, _, flags, battery, rssi = body[at:at + 6]
                 self._reply(number, terminal, seq, flags, battery, p.dbm(rssi), body[at + 6:at + 12], name)
+
+    def _route(self, index, link):
+        """今の経路を変えない．LANなら，間に入る中継機はない．"""
+        return (None if link == "LAN" else self.hub.receivers[self.names[index]].get("via"),)
 
     def _reply(self, number, terminal, seq, flags, battery, rssi, wifi, receiver):
         a = self.active
@@ -339,6 +390,11 @@ class BaseLink:
                     else:
                         self.lan.send(wait[0], name[0])
                         wait[1:] = [now + LAN_RETRY_S, wait[2] - 1]
+            s = self.survey
+            if s and (now >= s["ends"] or len(s.get("told", ())) == self.relays):
+                self.survey = None
+                if self.on_survey:
+                    self.on_survey(s["ranges"])
             if not a:
                 return
             called = self.hub.call_due()

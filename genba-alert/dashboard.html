@@ -36,6 +36,17 @@ h2{font-size:19px;margin:0 0 8px}
 .between>strong{border:1px dashed var(--dim);font-weight:400;font-size:13px}
 .who{display:block;white-space:nowrap;margin-top:4px;padding:3px 8px;border-radius:5px;font-weight:700;font-size:14px;border:2px solid}
 .who.waiting{background:var(--orgbg);color:var(--org)}.who.silent{background:var(--redbg);color:var(--red)}
+#map.plan,#pmap{height:auto}.plane{position:relative;width:100%}.plane img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.plane svg{z-index:1}
+.dot{position:absolute;z-index:1;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--ink);color:var(--bg);border:2px solid var(--bg);font:700 13px/22px Roboto,sans-serif;text-align:center}
+.plan .spot{z-index:2}
+#pmap{position:relative;background:var(--soft);border-radius:8px;overflow:hidden;touch-action:none;user-select:none;cursor:crosshair}
+#pmap button.dot{width:44px;height:44px;min-height:0;margin:-22px 0 0 -22px;padding:0;font-size:17px;line-height:38px;cursor:grab;z-index:2}
+#pmap button.auto{background:var(--ok)}#pmap button.need{background:var(--red)}#pmap [aria-pressed=true]{outline:4px solid #2f7de1;outline-offset:1px}
+#pmap span{position:absolute;z-index:2;pointer-events:none;transform:translate(-50%,24px);background:var(--bg);border-radius:4px;padding:0 6px;font-size:14px;font-weight:700;white-space:nowrap}
+#steps{margin:0;padding-inline-start:1.4em}#steps>li{margin-bottom:18px;padding-inline-start:4px}#steps h3{font-size:17px;margin:0 0 4px}#steps p{margin:0 0 8px;font-size:15px}
+#plist{list-style:none;margin:0;padding:0}#plist li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:6px 0}
+#plist li>button:first-child{border-color:transparent;padding-inline:6px;text-align:start;flex:1 1 160px}#plist [aria-pressed=true]{border-color:#2f7de1!important}#plist small{display:block;font-weight:400;font-size:14px;color:var(--dim)}#plist .need small{color:var(--red);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}button:disabled{opacity:.5;cursor:default}.warn{color:var(--red);font-weight:700}input[type=file]{max-width:100%;padding-inline:0}
 .note{font-size:14px;color:var(--dim);margin:8px 0 0}
 #list{list-style:none;margin:0;padding:0}
 #list li{padding:12px 0;border-top:1px solid var(--line)}
@@ -54,8 +65,8 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 #done li,#log li{padding:5px 0}#done,#log{list-style:none;margin:0;padding:0;font-size:15px}
 #log time{display:inline-block;width:7.5em;color:var(--dim)}
 #pin{max-width:360px;margin:40px auto;display:grid;gap:10px}#pin input{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-size:20px}
-@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.cols>section:first-child{order:2}}
-@media(max-width:560px){#sum li{padding:6px 9px;font-size:13px}#map{height:auto;padding:12px;display:grid;gap:12px}#map svg{display:none}.spot{position:static;transform:none;width:auto;max-width:none}}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.cols>section:first-child{order:2}#place .cols>section:first-child{order:0;position:sticky;top:0;z-index:3;background:var(--bg);padding-block:6px}#place h2{display:none}}
+@media(max-width:560px){#sum li{padding:6px 9px;font-size:13px}#map:not(.plan){height:auto;padding:12px;display:grid;gap:12px}#map:not(.plan) svg{display:none}#map:not(.plan) .spot{position:static;transform:none;width:auto;max-width:none}.plan .spot>strong,.plan .who{font-size:13px;padding:1px 6px}}
 </style></head><body>
 <div id="demo" hidden>デモ：人も場所も作り物です．実際の警報ではありません</div>
 <div id="lost" role="alert" hidden></div>
@@ -66,12 +77,20 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 <ul id="sum" aria-live="polite"></ul>
 <div class="cols">
 <section><h2>どこから探し始めるか</h2><div id="map"></div>
-<p class="note">返事を受けた電波の強さやWi-Fiからの推定で，外れることがあります．返事を受けた時刻の場所で，今いる場所ではありません．声・無線・点呼と合わせ，探しに入るかは現場の責任者が決めてください．</p></section>
+<p class="note">返事を受けた電波の強さやWi-Fiからの推定で，外れることがあります．返事を受けた時刻の場所で，今いる場所ではありません．声・無線・点呼と合わせ，探しに入るかは現場の責任者が決めてください．</p><button id="b-place" hidden>中継機の位置を決める</button></section>
 <section><h2 id="lh">退避を確認できない人</h2><ul id="list"></ul>
 <details><summary id="dh">確認できた人</summary><ul id="done"></ul></details></section>
 </div>
 <details open><summary>記録</summary><ol id="log"></ol></details>
 </div>
+<div id="place" hidden><div class="cols">
+<section><h2>中継機の位置を決める</h2><div id="pmap"></div><p class="note" id="scale"></p></section>
+<section><ol id="steps">
+<li><h3>図面か写真を敷く(なくても可)</h3><p>真上から見た画像．PNGかJPEG．PDFは画像にしてから．</p><div class="row"><input id="pfile" type="file" accept="image/png,image/jpeg" aria-label="図面か写真"><button id="noplan" hidden>図面を外す</button></div></li>
+<li><h3>中継機どうしの距離を測る</h3><p id="mstat" role="status"></p><button id="measure">距離を測る</button></li>
+<li><h3>離れた2台以上を，図の上に置く</h3><p>名前を選んで図を押すか，丸を動かします．残りは距離から計算します．</p><ul id="plist"></ul><button id="flip" hidden>反対側に出たら裏返す</button></li>
+<li><h3>現場と見比べて決める</h3><p id="pwhy" role="status"></p><div class="row"><button id="psave" class="go">この位置で決める</button><button id="pback">やめる</button></div></li></ol></section>
+</div></div>
 <div id="mapv" hidden><p id="mapmsg" role="status"></p></div></main>
 <script>
 {
@@ -82,16 +101,18 @@ let S=null,pin='',last=0,busy=false,frame=0,onmap=false,had=null;
 const open=p=>p.code==='waiting'||p.code==='silent';
 
 function tidy(nodes){                    // 札を図の中に収め，重なったら下へずらす
-  const box=$('map');box.style.minHeight='';if(!nodes.length||getComputedStyle(nodes[0]).position!=='absolute')return;
+  const box=$('map'),plan=S.plan;box.style.minHeight='';if(!nodes.length||getComputedStyle(nodes[0]).position!=='absolute')return;
+  if(!plan)box.firstChild.style.height=box.clientHeight+'px';   // 札で図が伸びても，線の位置は変えない
   const W=box.clientWidth,done=[];let bottom=0;
-  for(const n of nodes){const w=n.offsetWidth,h=n.offsetHeight;let x=Math.min(Math.max(n.offsetLeft-w/2,8),W-w-8),y=Math.max(n.offsetTop-h/2,8),hit;
+  for(const n of nodes){const w=n.offsetWidth,h=n.offsetHeight;let x=Math.min(Math.max(n.offsetLeft-w/2,8),W-w-8),y=Math.max(plan?n.offsetTop+15:n.offsetTop-h/2,8),hit;
     while(hit=done.find(d=>x<d.x+d.w+8&&d.x<x+w+8&&y<d.y+d.h+8&&d.y<y+h+8))y=hit.y+hit.h+9;
     n.style.cssText=`left:${x}px;top:${y}px;transform:none`;done.push({x,y,w,h});bottom=Math.max(bottom,y+h+12)}
   box.style.minHeight=bottom+'px'}
 function draw(){
   const a=S.alert;
   if(had===false&&a&&onmap)show(false);had=!!a;   // 地図を見ている間に警報が出たら，退避の状況へ戻す
-  $('pin').hidden=true;$('view').hidden=onmap;$('demo').hidden=!S.demo;
+  if(a&&!FRAMES)placing=false;
+  $('pin').hidden=true;$('view').hidden=onmap||placing;$('place').hidden=onmap||!placing;$('b-place').hidden=!(S.layout||FRAMES)||!!a&&!FRAMES||S.receivers.length<3;$('demo').hidden=!S.demo;
   const sat=S.satellite,deaf=sat&&sat.lost,why=[deaf?(sat.age==null?'衛星をまだ受信していません':`衛星を${span(sat.age)}受信していません`)+'．通報が来ても鳴りません．アンテナと受信機を確かめてください':'',S.trouble||''].filter(Boolean).join('　');
   $('top').className=a||why?'':'calm';$('title').textContent=a?a.title:deaf?'見守りが止まっています':why?'故障があります':'待機中．警報は出ていません';
   $('sub').textContent=[a?`警報から${span(a.elapsed)}`:`登録${S.people.length}人`,a&&onmap?`退避を確認できない人 ${S.people.filter(open).length}人`:'',why].filter(Boolean).join('．');
@@ -101,13 +122,13 @@ function draw(){
   // 図
   const at=Object.fromEntries(S.receivers.map(r=>[r.name,r])),groups={};
   for(const p of left){const k=p.place?p.place.receivers.join('\n'):'';(groups[k]??=[]).push(p)}
-  const who=k=>(groups[k]||[]).map(p=>el('span','who '+p.code,p.name)),spot=(x,y,c,head,k)=>{const d=el('div','spot '+c);d.style.left=x+'%';d.style.top=y+'%';d.append(head,...who(k));return d};
+  const who=k=>(groups[k]||[]).map(p=>el('span','who '+p.code,p.name)),spot=(x,y,c,head,k)=>{const d=el('div','spot '+c);d.style.left=x+'%';d.style.top=S.plan?y*$('map').clientWidth/S.plan.aspect/100+'px':y+'%';d.append(head,...who(k));return d};
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),base=S.receivers[0];svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');
-  for(const r of S.receivers.slice(1)){const l=document.createElementNS('http://www.w3.org/2000/svg','line');for(const[k,v]of Object.entries({x1:base.x,y1:base.y,x2:r.x,y2:r.y,'vector-effect':'non-scaling-stroke','stroke-width':r.link==='LAN'?4:2,'stroke-dasharray':r.link==='LAN'?'0':'8 7'}))l.setAttribute(k,v);l.style.stroke=r.link==='切断'?'var(--red)':'var(--line)';svg.append(l)}
-  const nodes=S.receivers.map(r=>{const h=el('strong','',r.name);h.append(el('small','',r.link==='切断'?'つながらない':r.link+(r.battery==null?'':`・電池${r.battery}%`)));return spot(r.x,r.y,r.link==='切断'?'bad':'',h,r.name)});
+  for(const r of S.receivers.slice(1)){const l=document.createElementNS('http://www.w3.org/2000/svg','line');for(const[k,v]of Object.entries({x1:(at[r.via]||base).x,y1:(at[r.via]||base).y,x2:r.x,y2:r.y,'vector-effect':'non-scaling-stroke','stroke-width':r.link==='LAN'?4:2,'stroke-dasharray':r.link==='LAN'?'0':'8 7'}))l.setAttribute(k,v);l.style.stroke=r.link==='切断'?'var(--red)':S.plan?'var(--dim)':'var(--line)';svg.append(l)}
+  const nodes=S.receivers.map((r,i)=>{const h=el('strong','',(S.plan?(i||'基')+' ':'')+r.name);h.append(el('small','',r.link==='切断'?'つながらない':(r.via?`${r.via}からLoRa`:r.link)+(r.battery==null?'':`・電池${r.battery}%`)));return spot(r.x,r.y,r.link==='切断'?'bad':'',h,r.name)});
   for(const k in groups)if(k.includes('\n')){const[x,y]=k.split('\n').map(i=>at[i]);if(x&&y)nodes.push(spot((x.x+y.x)/2,(x.y+y.y)/2,'between',el('strong','',`${x.name}か${y.name}の近く`),k))}
   if(groups[''])nodes.push(spot(82,88,'between',el('strong','','場所の手がかりなし'),''));
-  $('map').replaceChildren(svg,...nodes);tidy(nodes);
+  $('map').classList.toggle('plan',!!S.plan);$('map').replaceChildren(...(S.plan?[plane(svg,S.plan,S.receivers.map((r,i)=>{const d=el('span','dot',i||'基');d.style.left=r.x+'%';d.style.top=r.y+'%';return d}))]:[svg]),...nodes);tidy(nodes);
   // 一覧
   $('lh').textContent=a?(left.length?`退避を確認できない人 ${left.length}人`:'全員の退避を確認しました'):'登録している人';
   $('list').replaceChildren(...(a?left:P).map(p=>{const l=el('li'),d=el('div'),t=el('strong','',p.name);d.append(t);
@@ -119,6 +140,82 @@ function draw(){
   $('done').replaceChildren(...ok.map(p=>el('li','',p.name)));
   $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,e.text);return l}));
 }
+// 図面を敷く．暗証番号が要るので，画像も自分で取りに行く
+let pic={id:null,url:null};
+function plane(svg,plan,dots){
+  const d=el('div','plane');d.style.aspectRatio=plan.aspect;
+  if(plan.id&&!S.office){if(pic.id===plan.id&&pic.url){const i=el('img');i.src=pic.url;i.alt='現場の図面';d.append(i)}
+    else if(pic.id!==plan.id&&!FRAMES){const id=plan.id;pic={id,url:null};fetch('/api/plan',{headers:{'X-Pin':pin}}).then(r=>r.ok?r.blob():Promise.reject()).then(b=>{if(pic.id===id){pic.url=URL.createObjectURL(b);draw();if(placing)drawplace()}}).catch(()=>{if(pic.id===id)setTimeout(()=>{pic.id=null},5000)})}}
+  if(svg)d.append(svg);d.append(...dots);return d}
+// 中継機の位置を決める
+let placing=false,L=null,spots={},hand=new Set(),flip=false,sel=null,aim=false,saving='';
+const near=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function fit(){                          // 手で置いた2台以上に合うよう，測った形を回し，伸び縮みさせ，裏返す
+  const A=L.aspect,to=n=>[spots[n][0]*A,spots[n][1]],N=Object.keys(L.shape),K=N.filter(n=>hand.has(n)),out={at:{},side:false,wide:null};
+  if(K.length<2)return out;
+  let far=[K[0],K[1]];for(const a of K)for(const b of K)if(near(to(a),to(b))>near(to(far[0]),to(far[1])))far=[a,b];
+  const p=to(far[0]),q=to(far[1]),len=near(p,q);if(len<1)return out;
+  out.side=K.length<3||K.every(n=>{const r=to(n);return Math.abs((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]))/len<.1*len});
+  const mean=f=>[0,1].map(k=>K.reduce((s,n)=>s+f(n)[k],0)/K.length),s=mean(n=>L.shape[n]),t=mean(to);let best=null;
+  for(const m of out.side?[flip?-1:1]:[1,-1]){let a=0,b=0,z=0;
+    for(const n of K){const u=L.shape[n][0]-s[0],v=(L.shape[n][1]-s[1])*m,x=to(n)[0]-t[0],y=to(n)[1]-t[1];a+=u*x+v*y;b+=u*y-v*x;z+=u*u+v*v}
+    a/=z||1;b/=z||1;const go=n=>{const u=L.shape[n][0]-s[0],v=(L.shape[n][1]-s[1])*m;return[t[0]+a*u-b*v,t[1]+b*u+a*v]},e=K.reduce((w,n)=>w+near(go(n),to(n))**2,0);
+    if(!best||e<best.e)best={e,go,size:Math.hypot(a,b)}}
+  if(best.size<1e-6)return out;
+  out.wide=100*A/best.size;out.off=Math.max(...K.map(n=>near(best.go(n),to(n))))/best.size;
+  for(const n of N)if(!hand.has(n)){const[x,y]=best.go(n);out.at[n]=[x/A,y]}
+  return out}
+function takeplace(l,first){
+  const fresh=L&&L.age==null!==(l.age==null)||L&&L.busy!=null&&l.busy==null;L=l;
+  if(first){spots={};for(const r of S.receivers)spots[r.name]=l.spots[r.name]||[r.x,r.y];flip=l.flip;hand=new Set(l.pinned.length?l.pinned:l.age==null?l.names:[l.names[0]])}
+  else if(fresh&&l.age!=null&&hand.size===l.names.length)hand=new Set([l.names[0]]);   // 測り終えたら，残りは計算に任せる
+  drawplace()}
+async function ask(url,o={}){const r=await fetch(url,{...o,headers:{'X-Pin':pin,...o.headers},signal:AbortSignal.timeout(20000)}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const act=b=>ask('/api/layout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+async function openplace(){
+  saving='';try{const l=FRAMES?FRAMES[0].place:await ask('/api/layout');placing=true;takeplace(l,true);draw();$('pmap').scrollIntoView({block:'nearest'})}catch(e){alert('基地局と通信できません')}}
+async function watch(){                  // 測っている間は，残りの時間を出す
+  if(!placing||FRAMES||!L||L.busy==null)return;try{takeplace(await ask('/api/layout'))}catch{}}
+setInterval(watch,2000);
+function put(n,x,y){spots[n]=[Math.min(100,Math.max(0,x)),Math.min(100,Math.max(0,y))];hand.add(n);sel=n;aim=false;saving='';drawplace()}
+function drawplace(){
+  if(!L||!placing)return;const f=fit(),need=[],out=[];
+  for(const n of L.names)if(!hand.has(n)){const q=f.at[n];if(!q||L.loose.includes(n))need.push(n);if(q){spots[n]=[Math.min(100,Math.max(0,q[0])),Math.min(100,Math.max(0,q[1]))];if(near(q,spots[n])>.5)out.push(n)}}
+  const kind=n=>hand.has(n)?'hand':need.includes(n)||out.includes(n)?'need':'auto';
+  const say=n=>hand.has(n)?'手で置いた':out.includes(n)?'図の外になります．基準の位置を確かめてください':!need.includes(n)?'距離から計算':n===L.names[0]?'測れないので，手で置いてください':L.loose.includes(n)?'測れた相手が足りず決まりません．手で置いてください':L.shape[n]?'基準が2台そろうと計算します':'距離が測れていません．手で置いてください';
+  const live=document.activeElement?.dataset?.n,where=document.activeElement?.parentElement?.className;
+  const dots=L.names.flatMap((n,i)=>{if(!hand.has(n)&&!f.at[n])return[];const b=el('button','dot '+kind(n),i||'基'),t=el('span','',n);b.dataset.n=n;b.setAttribute('aria-label',`${n}．${say(n)}．矢印キーで動かせます`);b.setAttribute('aria-pressed',sel===n);
+    for(const d of[b,t]){d.style.left=spots[n][0]+'%';d.style.top=spots[n][1]+'%'}return[b,t]});
+  $('pmap').replaceChildren(plane(null,{id:L.plan,aspect:L.aspect},dots));
+  $('plist').replaceChildren(...L.names.map((n,i)=>{const l=el('li',kind(n)),b=el('button','',`${i||'基'} ${n}`);b.dataset.n=n;b.setAttribute('aria-pressed',sel===n);b.append(el('small','',say(n)));b.onclick=()=>{sel=n;aim=true;drawplace()};l.append(b);
+    if(hand.has(n)&&L.shape[n]){const c=el('button','','計算に戻す');c.onclick=()=>{hand.delete(n);saving='';drawplace()};l.append(c)}return l}));
+  if(live&&where){const b=[...document.querySelectorAll('#place [data-n]')].find(b=>b.dataset.n===live&&(b.parentElement.className===where));b?.focus({preventScroll:true})}
+  $('flip').hidden=!f.side||!Object.keys(f.at).length;$('noplan').hidden=!L.plan;
+  $('scale').textContent=f.wide?`図の横幅は約${Math.round(f.wide/10)*10}mの計算です．実際と大きく違えば，基準の位置か距離がずれています．`:'';
+  $('measure').disabled=L.busy!=null||!!FRAMES;$('measure').textContent=L.age==null?'距離を測る':'測り直す';
+  const odd=L.odd.map(p=>p.join('と')).join('，');
+  $('mstat').textContent=L.busy!=null?`測っています．あと約${L.busy}秒．警報が来たら，警報を優先して中止します`:L.failed&&L.age==null?'1つも測れませんでした．中継機の電源とつながりを確かめるか，全部を手で置いてください':L.age==null?'約1〜2分かかります．測れなくても，全部を手で置けます．':`${Object.keys(L.shape).length}台の距離が分かりました(${L.age<3600?Math.max(1,Math.round(L.age/60))+'分前':L.age<172800?Math.round(L.age/3600)+'時間前':Math.round(L.age/86400)+'日前'})．${odd?`${odd}の距離がほかと合いません．電波が遠回りしているおそれがあります．`:''}${f.off>25?`基準の位置が，測った距離と約${Math.round(f.off)}mずれています．`:''}`;
+  $('mstat').className=odd||f.off>25||L.failed&&L.age==null?'warn':'';
+  const bad=[...new Set([...need,...out])];
+  $('psave').disabled=!!bad.length||L.busy!=null;$('pwhy').textContent=saving||(bad.length?`まだ決まっていません：${bad.join('，')}`:'計算は目安です．ずれている丸は，動かして直してください．')}
+$('b-place').onclick=openplace;$('pback').onclick=()=>{placing=false;draw()};$('flip').onclick=()=>{flip=!flip;saving='';drawplace()};
+$('measure').onclick=async()=>{try{takeplace(await act({do:'measure'}))}catch(e){$('mstat').textContent=e.message;$('mstat').className='warn'}};
+$('noplan').onclick=async()=>{try{if(FRAMES)L={...L,plan:null,aspect:1.5},drawplace();else takeplace(await act({do:'noplan'}))}catch(e){saving=e.message;drawplace()}};
+$('pfile').onchange=async e=>{const file=e.target.files[0];if(!file)return;
+  try{const b=await createImageBitmap(file),k=Math.min(1,2000/Math.max(b.width,b.height)),c=el('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(b,0,0,c.width,c.height);
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85)),aspect=Math.min(4,Math.max(.3,c.width/c.height));   // 描き直すので，撮影場所などの記録は残らない
+    if(FRAMES){pic={id:(L.plan||0)+1,url:URL.createObjectURL(blob)};L={...L,plan:pic.id,aspect};drawplace()}
+    else{const l=await ask('/api/plan',{method:'POST',headers:{'X-Aspect':String(aspect)},body:blob});takeplace(l)}
+  }catch(x){saving=x.message&&/[ぁ-ん]/.test(x.message)?x.message:'画像を読めませんでした．PNGかJPEGにしてください';drawplace()}e.target.value=''};
+$('psave').onclick=async()=>{const body={do:'save',spots:Object.fromEntries(L.names.map(n=>[n,spots[n]])),pinned:[...hand],flip};
+  if(FRAMES){for(const s of FRAMES){s.plan={id:L.plan,aspect:L.aspect};for(const r of s.receivers)[r.x,r.y]=spots[r.name]}FRAMES[0].place={...L,spots:{...spots},pinned:[...hand],flip};placing=false;draw();return}
+  try{await act(body);placing=false;await call()}catch(e){saving=e.message;drawplace()}};
+{const m=$('pmap');let drag=null;
+  const at=e=>{const r=m.firstChild.getBoundingClientRect();return[(e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100]};
+  m.onpointerdown=e=>{const n=e.target.dataset?.n;e.preventDefault();if(n&&!(aim&&sel&&n!==sel)){aim=false;drag={n,x:e.clientX,y:e.clientY,on:false};sel=n;drawplace()}else if(sel){put(sel,...at(e));drag={n:sel,on:true}}else return;m.setPointerCapture(e.pointerId)};
+  m.onpointermove=e=>{if(!drag)return;if(!drag.on&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;drag.on=true;put(drag.n,...at(e))};
+  m.onpointerup=m.onpointercancel=()=>{drag=null};
+  m.onkeydown=e=>{const n=e.target.dataset?.n,d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(n&&d){e.preventDefault();put(n,spots[n][0]+d[0],spots[n][1]+d[1])}else if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();sel=n;drawplace()}}}
 function demo(){S=FRAMES[frame];draw();if(frame===0)quake()}   // 書き出したデモ
 // 地図(Q-STAR)．中身は同じラズパイの地図のソフトが出す．開いたときに初めて読み込む
 let box=null,ready=false;const word=FRAMES?crypto.randomUUID():'';
@@ -133,13 +230,13 @@ async function openmap(){
   box=el('iframe');box.title='Q-STARの地図';box.src=FRAMES?'map/index.html?sandbox=1&renderer=native&web-preview=1#'+word:'/map/?renderer=native&web-preview=1';$('mapv').append(box)}
 function show(m){
   onmap=m;document.body.classList.toggle('onmap',m);$('mapv').hidden=!m;$('t-map').setAttribute('aria-selected',m);$('t-people').setAttribute('aria-selected',!m);
-  if(m){$('pin').hidden=true;$('view').hidden=true;openmap()}else if(S)$('view').hidden=false;else $('pin').hidden=!!pin||!last;
+  if(m){$('pin').hidden=true;$('view').hidden=true;$('place').hidden=true;openmap()}else if(!S)$('pin').hidden=!!pin||!last;
   if(S)draw()}
 $('t-map').onclick=()=>show(true);$('t-people').onclick=()=>show(false);
 $('tabs').onkeydown=e=>{if(/^Arrow(Left|Right)$/.test(e.key)){show(!onmap);$(onmap?'t-map':'t-people').focus()}};
 async function call(){
   const r=await fetch('/api/state',{headers:{'X-Pin':pin},signal:AbortSignal.timeout(4000)});
-  if(r.status===401||r.status===429){S=null;$('view').hidden=true;$('pin').hidden=onmap;$('title').textContent='退避の状況';$('sub').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;pin='';last=Date.now();return}
+  if(r.status===401||r.status===429){S=null;placing=false;$('view').hidden=true;$('place').hidden=true;$('pin').hidden=onmap;$('title').textContent='退避の状況';$('sub').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;pin='';last=Date.now();return}
   if(!r.ok)throw Error(r.status);
   S=await r.json();last=Date.now();draw()}
 async function poll(){

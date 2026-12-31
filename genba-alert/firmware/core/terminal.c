@@ -81,14 +81,20 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     else if (!t->active) return;                   // 終わった警報は鳴らし直さない
     t->window_end = now + ga_reply_at(a.relays) + (ga_count(a.map, a.map_len) + 2) * GA_REPLY_SLOT
                     + a.relays * GA_ACK_SLOT - a.elapsed * 10u;
+    uint32_t late = now + 300 + GA_NEAR_LEAD;       // LoRaだけで延ばした先では，順番の時刻が過ぎてから届くことがある
+    if (newer > 0 || a.round != t->round) t->answered = false;
     int rank = ga_rank(a.map, a.map_len, t->id);
     if (rank < 0 && newer > 0 && a.round) settle(t, TM_SAFE_OK);   // 退避が届いたあとに再起動した
     if (rank < 0 && t->state == TM_SAFE_WAIT) { t->safe_due = false; settle(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
-    if (rank >= 0) {
+    if (rank >= 0 && !(t->answered && t->round == a.round)) {
       if (t->state == TM_SAFE_OK) settle(t, TM_SAFE_WAIT);   // 届いていなかった
       bool again = t->reply_due && t->round == a.round;       // 同じ回を，別の中継機からもう一度聞いた
       t->reply_due = true; t->round = a.round;
       t->reply_at = now + ga_reply_at(a.relays) + rank * GA_REPLY_SLOT - a.elapsed * 10u;
+      if (DUE(t->reply_at, now)) {
+        t->reply_at = late + rank * GA_REPLY_SLOT;
+        t->window_end = late + (ga_count(a.map, a.map_len) + 2) * GA_REPLY_SLOT;
+      }
       if (a.relays && !again) plan_near(t, t->reply_at - GA_NEAR_LEAD, now);
     }
     t->quiet_at = now + QUIET_MS; listen(t, true);
@@ -118,7 +124,7 @@ uint32_t tm_tick(terminal *t, uint32_t now) {
   if (t->active) {
     if (DUE(t->alarm_at + GIVE_UP_MS, now)) finish(t);
     if (t->near_due && DUE(t->near_at, now)) { t->near_due = false; t->io.look_near(t->io.ctx); }
-    if (t->reply_due && DUE(t->reply_at, now)) { t->reply_due = false; reply(t); }
+    if (t->reply_due && DUE(t->reply_at, now)) { t->reply_due = false; t->answered = true; reply(t); }
     if (t->safe_due && !DUE(t->window_end, now) && DUE(t->safe_at, now)) t->safe_at = t->window_end + t->io.random(t->io.ctx) % 4000;
     if (t->safe_due && DUE(t->safe_at, now)) {
       reply(t);
