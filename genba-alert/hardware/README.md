@@ -4,6 +4,9 @@
 
 - 回路図と基板: [`pcb/README.md`](pcb/README.md)
 - 試作品の測り方: [`MEASURE.md`](MEASURE.md)
+- 市販の基板だけで試す組み方: [`DEVBOARD.md`](DEVBOARD.md)
+- ソフトの書き込み: [`FLASH.md`](FLASH.md)
+- 端末の組み立て: [`ASSEMBLY.md`](ASSEMBLY.md)
 - 端末と中継機のソフト: `../firmware/`
 
 ## 端末と中継機を使い始める手順
