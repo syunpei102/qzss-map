@@ -18,6 +18,7 @@
 - `other_parts.csv` 基板に載らない部品(電池，アンテナ，ねじ，パッキンなど)
 - `*_position.csv` 部品の位置と向き．部品の取り付けも頼むときに渡す
 - `*.kicad_sch` `*.kicad_pcb` KiCad 7のデータ
+- `*_jlc_bom.csv` `*_jlc_cpl.csv` JLCPCBの注文画面に入れる形にしたもの([`JLCPCB.md`](JLCPCB.md))
 - `drc.txt` 検査の結果
 
 ## 基板メーカーへの指定
