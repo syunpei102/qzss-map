@@ -2,7 +2,7 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>退避の状況</title>
-<meta name="claude:search" content="工事現場で警報を送ったあと，作業員の受信と退避の状況を見る画面．未確認の人が，どの中継機の近くにいそうかを現場の図と一覧で示し．作り物のデータで動くデモを含む．安否確認ダッシュボード．">
+<meta name="claude:search" content="工事現場で警報を送ったあと，作業員の受信と退避の状況を見る画面．未確認の人が，どの中継機の近くにいそうかを現場の図と一覧で示す．「地図」に切り替えると，Q-STAR(みちびきの災危通報マップ)で対象の地域が見える．作り物のデータで動くデモを含む．安否確認ダッシュボード．">
 <style>
 /*FONT*/
 @font-face{font-family:Roboto;font-weight:400;font-display:swap;src:url(/fonts/Roboto-400.woff2)}
@@ -43,6 +43,10 @@ h2{font-size:19px;margin:0 0 8px}
 .tag{font-size:14px;font-weight:700;padding:2px 8px;border-radius:4px;margin-inline-start:6px;display:inline-block}
 .tag.silent{background:var(--redbg);color:var(--red)}.tag.waiting{background:var(--orgbg);color:var(--org)}
 .old{color:var(--red);font-weight:700}
+nav{display:flex;gap:8px;margin-top:12px}nav button{border-color:#fff;background:transparent;color:#fff}nav [aria-selected=true]{background:#fff;color:#16181b}
+body.onmap{display:flex;flex-direction:column;height:100dvh}.onmap main{flex:1;display:flex;flex-direction:column;width:100%;max-width:none;margin:0;padding:0}
+#mapv{flex:1;display:flex;flex-direction:column}#mapv iframe{flex:1;width:100%;min-height:300px;border:0;display:block}#mapv p{margin:0;padding:12px max(16px,3vw)}
+@media(min-width:861px){.onmap header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;padding-block:8px}.onmap h1{font-size:22px}.onmap header p,.onmap nav{margin:0}.onmap nav{margin-inline-start:auto}}
 button,input{font:inherit;min-height:44px;border-radius:6px;padding:6px 14px}
 button{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-weight:700;cursor:pointer}
 button.go{background:var(--ink);color:var(--bg)}button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid #2f7de1;outline-offset:2px}
@@ -55,7 +59,7 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 </style></head><body>
 <div id="demo" hidden>デモ：人も場所も作り物です．実際の警報ではありません</div>
 <div id="lost" role="alert" hidden></div>
-<header id="top" class="calm"><h1 id="title">読み込み中</h1><p id="sub"></p></header>
+<header id="top" class="calm"><h1 id="title">読み込み中</h1><p id="sub"></p><nav id="tabs" role="tablist" aria-label="画面の切り替え" hidden><button id="t-people" role="tab" aria-controls="view" aria-selected="true">退避の状況</button><button id="t-map" role="tab" aria-controls="mapv" aria-selected="false">地図(Q-STAR)</button></nav></header>
 <main>
 <form id="pin" hidden><h2>暗証番号を入れてください</h2><label for="code">6桁以上の数字</label><input id="code" type="password" inputmode="numeric" autocomplete="off"><button class="go">開く</button><p id="pinmsg" role="alert"></p></form>
 <div id="view" hidden>
@@ -67,13 +71,14 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 <details><summary id="dh">確認できた人</summary><ul id="done"></ul></details></section>
 </div>
 <details open><summary>記録</summary><ol id="log"></ol></details>
-</div></main>
+</div>
+<div id="mapv" hidden><p id="mapmsg" role="status"></p></div></main>
 <script>
 {
 const FRAMES=/*DEMO*/null;                // デモ用に書き出したときだけ入る．本番では必ずnull
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ago=s=>s<60?`${s}秒前`:`${Math.floor(s/60)}分${s%60}秒前`,span=s=>s<60?`${s}秒`:`${Math.floor(s/60)}分${s%60}秒`;
-let S=null,pin='',last=0,busy=false,frame=0;
+let S=null,pin='',last=0,busy=false,frame=0,onmap=false,had=null;
 const open=p=>p.code==='waiting'||p.code==='silent';
 
 function tidy(nodes){                    // 札を図の中に収め，重なったら下へずらす
@@ -85,10 +90,11 @@ function tidy(nodes){                    // 札を図の中に収め，重なっ
   box.style.minHeight=bottom+'px'}
 function draw(){
   const a=S.alert;
-  $('pin').hidden=true;$('view').hidden=false;$('demo').hidden=!S.demo;
+  if(had===false&&a&&onmap)show(false);had=!!a;   // 地図を見ている間に警報が出たら，退避の状況へ戻す
+  $('pin').hidden=true;$('view').hidden=onmap;$('demo').hidden=!S.demo;
   const sat=S.satellite,deaf=sat&&sat.lost,why=[deaf?(sat.age==null?'衛星をまだ受信していません':`衛星を${span(sat.age)}受信していません`)+'．通報が来ても鳴りません．アンテナと受信機を確かめてください':'',S.trouble||''].filter(Boolean).join('　');
   $('top').className=a||why?'':'calm';$('title').textContent=a?a.title:deaf?'見守りが止まっています':why?'故障があります':'待機中．警報は出ていません';
-  $('sub').textContent=[a?`警報から${span(a.elapsed)}`:`登録${S.people.length}人`,why].filter(Boolean).join('．');
+  $('sub').textContent=[a?`警報から${span(a.elapsed)}`:`登録${S.people.length}人`,a&&onmap?`退避を確認できない人 ${S.people.filter(open).length}人`:'',why].filter(Boolean).join('．');
   const rank={silent:0,waiting:1},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
   const n=c=>P.filter(p=>p.code===c).length;
   $('sum').replaceChildren(...[['silent','受信を確認できない',n('silent')],['waiting','受信したが退避未確認',n('waiting')],['safe','退避を確認',ok.length]].map(([c,t,k])=>{const l=el('li',c+(k?' on':''),t),b=el('b','',a?k:'－');l.prepend(b);return l}));
@@ -113,21 +119,40 @@ function draw(){
   $('done').replaceChildren(...ok.map(p=>el('li','',p.name)));
   $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,e.text);return l}));
 }
-function demo(){S=FRAMES[frame];draw()}   // 書き出したデモ
+function demo(){S=FRAMES[frame];draw();if(frame===0)quake()}   // 書き出したデモ
+// 地図(Q-STAR)．中身は同じラズパイの地図のソフトが出す．開いたときに初めて読み込む
+let box=null,ready=false;const word=FRAMES?crypto.randomUUID():'';
+function quake(){                        // デモの地図へ，作り物の緊急地震速報を渡す
+  const t=self.QzssTestCases;if(!ready||!t)return;const now=new Date().toISOString();
+  box.contentWindow.postMessage({type:'qzss-test-command',id:1,token:word,reset:true,reports:[{...t[0].steps[0].report,report_time:now,occurrence_time_of_earthquake:now,raw:'demo:'+now}]},location.origin)}
+async function openmap(){
+  let up=true;if(!FRAMES){try{up=(await(await fetch('/api/map',{signal:AbortSignal.timeout(4000)})).json()).up}catch{up=false}}
+  $('mapmsg').textContent=up?'':'地図のソフトが動いていません．ラズパイで地図を起動すると，ここに出ます．警報と退避の確認は，地図がなくても動きます';$('mapmsg').hidden=up;
+  if(!up){box?.remove();box=null;if(onmap)setTimeout(()=>onmap&&!box&&openmap(),5000);return}
+  if(box)return;
+  box=el('iframe');box.title='Q-STARの地図';box.src=FRAMES?'map/index.html?sandbox=1&renderer=native&web-preview=1#'+word:'/map/?renderer=native&web-preview=1';$('mapv').append(box)}
+function show(m){
+  onmap=m;document.body.classList.toggle('onmap',m);$('mapv').hidden=!m;$('t-map').setAttribute('aria-selected',m);$('t-people').setAttribute('aria-selected',!m);
+  if(m){$('pin').hidden=true;$('view').hidden=true;openmap()}else if(S)$('view').hidden=false;else $('pin').hidden=!!pin||!last;
+  if(S)draw()}
+$('t-map').onclick=()=>show(true);$('t-people').onclick=()=>show(false);
+$('tabs').onkeydown=e=>{if(/^Arrow(Left|Right)$/.test(e.key)){show(!onmap);$(onmap?'t-map':'t-people').focus()}};
 async function call(){
   const r=await fetch('/api/state',{headers:{'X-Pin':pin},signal:AbortSignal.timeout(4000)});
-  if(r.status===401||r.status===429){$('view').hidden=true;$('pin').hidden=false;$('title').textContent='退避の状況';$('sub').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;pin='';last=Date.now();return}
+  if(r.status===401||r.status===429){S=null;$('view').hidden=true;$('pin').hidden=onmap;$('title').textContent='退避の状況';$('sub').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;pin='';last=Date.now();return}
   if(!r.ok)throw Error(r.status);
   S=await r.json();last=Date.now();draw()}
 async function poll(){
-  if(busy||($('pin').hidden===false&&!pin))return;busy=true;
+  if(busy||(last&&!S&&!pin))return;busy=true;
   try{await call()}catch{}busy=false;
   const s=Math.round((Date.now()-last)/1000),far=S&&S.office,late=far&&(far.age==null||far.age>=60),bad=last?s>=6||late:true;$('lost').hidden=!bad;
   if(bad&&last&&s<6)$('lost').textContent=far.age==null?'現場からまだ届いていません':`現場から${span(far.age)}届いていません．下の表示はその時のものです．電話などで現場に確かめてください`;
   else if(bad)$('lost').textContent=last?`基地局と通信できません．下の表示は${span(s)}前のものです．無線と点呼で確かめてください`:'基地局と通信できません'}
 $('pin').addEventListener('submit',e=>{e.preventDefault();pin=$('code').value;$('code').value='';$('pinmsg').textContent='';poll()});
-if(FRAMES){demo();setInterval(()=>{frame=(frame+1)%FRAMES.length;demo()},1500)}
-else{poll();setInterval(poll,2000)}
+if(FRAMES){$('tabs').hidden=false;const s=el('script');s.src='map/test-cases.js';s.onload=quake;document.body.append(s);
+  addEventListener('message',e=>{if(box&&e.source===box.contentWindow&&e.data?.token===word&&e.data.type==='qzss-test-ready'){ready=true;quake()}});
+  demo();setInterval(()=>{frame=(frame+1)%FRAMES.length;demo()},1500)}
+else{fetch('/api/map').then(r=>r.json()).then(m=>{$('tabs').hidden=!m.on}).catch(()=>{});poll();setInterval(poll,2000)}
 addEventListener('resize',()=>{if(S)draw()});
 }
 </script></body></html>

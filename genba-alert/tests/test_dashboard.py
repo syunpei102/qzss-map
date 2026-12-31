@@ -1,14 +1,17 @@
 import json
 import os
+import socket
 import sys
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import dashboard
+import map_view
 from safety_check import Heard
 
 
@@ -18,8 +21,8 @@ class DashboardTest(unittest.TestCase):
         self.hub = dashboard.Hub({1: "一郎", 2: "二郎"}, {"基地局": (10, 10), "坑口": (50, 50)}, clock=lambda: self.now)
         self.hub.start_alert(5, "試験")
 
-    def serve(self, pin=None):
-        server = dashboard.make_server(self.hub, port=0, pin=pin)
+    def serve(self, pin=None, map_port=None):
+        server = dashboard.make_server(self.hub, port=0, pin=pin, map_port=map_port)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -82,6 +85,75 @@ class DashboardTest(unittest.TestCase):
         page = self.ask("/")[1]
         self.assertIn("FRAMES=/*DEMO*/null;", page)
         self.assertNotIn("https://", page)
+
+    def map_server(self):
+        """地図のソフトの代わり．頼まれたものを記録し，WebSocketには一言返して切る．"""
+        asked = []
+
+        class Map(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                if self.headers.get("Upgrade"):
+                    self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\n\r\nHELLO")
+                    self.close_connection = True
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"map")
+
+            def log_message(self, *_):
+                pass
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Map)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1], asked
+
+    def test_map_shows_only_what_the_screen_needs(self):
+        port, asked = self.map_server()
+        self.serve(pin="123456", map_port=port)
+        for path in ("/map/?renderer=native", "/map/main.js", "/map/data/prefectures.geojson", "/config",
+                     "/map/fonts/roboto-5.3.1/roboto.css"):
+            self.assertEqual(self.ask(path), (200, "map"))
+        self.assertEqual(asked[0], "/index.html")
+        asked.clear()
+        for path in ("/map/device-admin", "/map/admin/api/devices", "/map/local-sync/reset-reports", "/device-admin",
+                     "/map/../server.js", "/map/data/../../server.js", "/map/%2e%2e/server.js", "/map/device-region/a.json",
+                     "/map//admin/x.js", "/map/sw.js", "/map/info.html", "/receiver-health"):
+            self.assertEqual(self.ask(path)[0], 404, path)
+        self.assertEqual(self.ask("/map/local-sync/reset-reports", {})[0], 501)
+        self.assertEqual(asked, [])
+        self.assertEqual(self.ask("/api/state")[0], 401)      # 名前には暗証番号が要るまま
+
+    def test_map_news_reach_our_page_but_not_other_sites(self):
+        port, asked = self.map_server()
+        self.serve(map_port=port)
+        host = self.url.removeprefix("http://")
+
+        def join(origin, path="/"):
+            with socket.create_connection(host.split(":"), 5) as s:
+                s.sendall((f"GET {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+                data = b""
+                while part := s.recv(999):
+                    data += part
+                return data
+        self.assertTrue(join(self.url).endswith(b"HELLO"))
+        self.assertIn(b" 403 ", join("http://evil.example").split(b"\r\n")[0])
+        self.assertIn(b" 403 ", join(self.url, "/admin").split(b"\r\n")[0])
+        self.assertEqual(asked, ["/"])
+
+    def test_map_that_is_off_or_unused_does_not_stop_the_screen(self):
+        self.serve()
+        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=False, up=False))
+        self.assertEqual(self.ask("/map/")[0], 404)
+        with socket.create_server(("127.0.0.1", 0)) as empty:
+            port = empty.getsockname()[1]
+        self.serve(map_port=port)
+        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=True, up=False))
+        self.assertEqual(self.ask("/map/")[0], 502)
+        self.assertEqual(self.ask("/api/state")[0], 200)
 
     def test_demo_ends_with_the_expected_people_left(self):
         last = dashboard.demo_frames()[-1]

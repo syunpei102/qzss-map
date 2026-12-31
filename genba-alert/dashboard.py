@@ -17,6 +17,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import log10
 
+import map_view
 from safety_check import NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
@@ -177,9 +178,22 @@ class Demo:
 
 
 class Handler(BaseHTTPRequestHandler):
-    hub, pin = None, None
+    hub, pin, map_port = None, None, None      # map_port: 同じラズパイで動くQ-STARの地図の番号
     missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
     guard = threading.Lock()
+
+    def _map(self, path):
+        """地図は公開の災害情報だけなので，暗証番号なしで見せる．名前や場所は通らない．"""
+        try:
+            code, headers, data = map_view.fetch(self.map_port, path, self.headers)
+        except OSError:
+            return self._send(502, dict(error="地図のソフトが動いていません"))
+        self.send_response(code)
+        for key, value in {**headers, "Content-Length": str(len(data)), "Cache-Control": "no-cache",
+                           "X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN"}.items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(data)
 
     def _send(self, code, body, kind="application/json; charset=utf-8", cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
@@ -187,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": cache,
                            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; base-uri 'none'"}.items():
+                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; frame-src 'self'; base-uri 'none'"}.items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
@@ -215,7 +229,15 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        if self.path == "/":
+        if self.map_port and map_view.wants_socket(self.headers):
+            self.close_connection = True
+            if self.path != "/" or not map_view.tunnel(self.map_port, self.connection, self.headers):
+                self._send(403, dict(error="つなげません"))
+        elif self.path == "/api/map":
+            self._send(200, dict(on=bool(self.map_port), up=bool(self.map_port) and map_view.running(self.map_port)))
+        elif self.map_port and map_view.target(self.path):
+            self._map(map_view.target(self.path))
+        elif self.path == "/":
             with open(PAGE, "rb") as page:
                 self._send(200, page.read(), "text/html; charset=utf-8")
         elif self.path in FONTS:
@@ -231,8 +253,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, missed={}, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -254,6 +276,7 @@ def main():
     parser.add_argument("--lan", action="store_true", help="同じLANの端末からも見られるようにする(--pinが必要)")
     parser.add_argument("--pin", help="6桁以上の暗証番号")
     parser.add_argument("--port", type=int, default=8090)
+    parser.add_argument("--map-port", type=int, default=8080, help="同じ機械で動くQ-STARの地図の番号(0なら地図の画面を出さない)")
     parser.add_argument("--export-demo", metavar="FILE", help="デモの状態を埋め込んだ1枚のHTMLを書き出す")
     args = parser.parse_args()
     if args.export_demo:
@@ -273,7 +296,8 @@ def main():
     if args.lan and not args.pin:
         parser.error("--lan には --pin が必要です")
     demo = Demo()
-    server = make_server(demo.hub, "0.0.0.0" if args.lan else "127.0.0.1", args.port, args.pin)
+    server = make_server(demo.hub, "0.0.0.0" if args.lan else "127.0.0.1", args.port, args.pin,
+                         map_port=args.map_port or None)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"http://127.0.0.1:{args.port}/ を開いてください(止めるのは Ctrl+C)")
     try:

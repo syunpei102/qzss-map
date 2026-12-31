@@ -180,7 +180,7 @@ class SiteSystem:
         self.hub.satellite_lost_s = config.get("receiver", {}).get("lost_seconds", 300)
         self.ticked = time.monotonic()
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
-                                  c.get("screen_port", 8090), pin or None)
+                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None)
         self.office = None
         if "office" in config:
             from office import Uploader
