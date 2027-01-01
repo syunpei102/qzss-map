@@ -2,9 +2,11 @@
 # Oracleのサーバー(UbuntuのA1など)に，退避の状況を見る画面を載せる．
 # 80番と443番をDockerのCaddyが使っていれば，その設定に足す．なければCaddyを入れる．
 #   sudo bash install.sh genba.example.com
+#   sudo bash install.sh genba.example.com --restart   (動かしたまま設定を読み直せないCaddyを，再起動して反映する)
 # もう一度動かすと，鍵と暗証番号はそのままで，ソフトだけ新しくなる．
 set -euo pipefail
 NAME=${1:?"使い方: sudo bash install.sh 画面のホスト名"}
+RESTART=${2:-}; [ -z "$RESTART" ] || [ "$RESTART" = --restart ] || { echo "使い方: sudo bash install.sh 画面のホスト名 [--restart]"; exit 1; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 KEYS=/etc/genba-office; APP=/opt/genba-office; OWN=/etc/caddy/Caddyfile; RULES=/etc/iptables/rules.v4
 [[ $NAME =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || { echo "ホスト名が違います"; exit 1; }
@@ -13,6 +15,8 @@ KEYS=/etc/genba-office; APP=/opt/genba-office; OWN=/etc/caddy/Caddyfile; RULES=/
 # 何も変えないうちに，条件を確かめる
 MINE=$(curl -fsS4 --max-time 10 https://ifconfig.me || true)
 DNS=$(getent ahostsv4 "$NAME" | awk 'NR==1{print $1}' || true)
+# サーバーが「まだない」という古い答えを覚えていることがあるので，公開のDNSにも聞く
+[ -n "$DNS" ] || DNS=$(curl -fsS --max-time 10 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$NAME&type=A" | grep -oE '"data": *"[0-9.]+"' | grep -oE '[0-9]+(\.[0-9]+){3}' | head -1 || true)
 [ -n "$DNS" ] || { echo "$NAME のDNSがまだありません．Aレコードを $MINE に向けてから，もう一度動かしてください"; exit 1; }
 [ "$DNS" = "$MINE" ] || { echo "$NAME は $DNS を向いています．このサーバーは $MINE です"; exit 1; }
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || { echo "Python 3.10以上が要ります(Ubuntu 22.04以上)．何も変えていません"; exit 1; }
@@ -55,16 +59,21 @@ BLOCK=$(printf '%s {\n    reverse_proxy 127.0.0.1:8091\n}' "$NAME")
 if [ "$SHARED" ]; then
   # 中継に足す．ほかのサイトの応答が変わったら，元に戻す
   if ! grep -qF "$NAME {" "$CONF"; then
+    if [ -z "$RESTART" ] && grep -qE '^[[:space:]]*admin[[:space:]]+off' "$CONF"; then
+      echo "中継 $PROXY は，動かしたまま設定を読み直せません(admin off)．中継は変えていません．"
+      echo "再起動して反映するなら，最後に --restart を付けて動かしてください．その間，$PROXY のサイトは少しの間開けなくなります"; exit 1
+    fi
+    apply() { if [ "$RESTART" ]; then docker restart "$BOX" >/dev/null; else docker exec "$BOX" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; fi; }
     SITES=$(grep -E '^[^[:space:]#({].*\{[[:space:]]*$' "$CONF" | tr -d '{' | tr ', \t' '\n\n\n' | sed -E 's#^https?://##; s#[:/].*##' | grep -E '^[a-z0-9-]+(\.[a-z0-9-]+)+$' | sort -u || true)
     answers() { local h; for h in $SITES; do echo "$h $(curl -ksS --max-time 8 -o /dev/null -w '%{http_code}' --resolve "$h:443:127.0.0.1" "https://$h/" 2>/dev/null || true)"; done; }
     BEFORE=$(answers)
     BACK=$(mktemp -d /root/genba-caddy.XXXXXX); for f in "${FILES[@]}"; do cp -p "$f" "$BACK/"; done
     { cat "$CONF"; echo; echo "$BLOCK"; } | docker exec -i "$BOX" sh -c 'for d in /tmp /config /data; do f=$d/genba-check; { cat > $f; } 2>/dev/null && break; done; caddy validate --config $f --adapter caddyfile; r=$?; rm -f $f; exit $r' > "$BACK/check.log" 2>&1 ||
       { tail -3 "$BACK/check.log"; echo "中継の設定を確かめられませんでした．中継は変えていません"; exit 1; }
-    undo() { for f in "${FILES[@]}"; do cat "$BACK/$(basename "$f")" > "$f"; done; docker exec "$BOX" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true; echo "中継の設定を元に戻しました"; exit 1; }
+    undo() { for f in "${FILES[@]}"; do cat "$BACK/$(basename "$f")" > "$f"; done; apply || true; echo "中継の設定を元に戻しました"; exit 1; }
     for f in "${FILES[@]}"; do printf '\n%s\n' "$BLOCK" >> "$f"; done      # 入れ替えると中継から見えなくなるので，書き足す
-    docker exec "$BOX" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || undo
-    for _ in 1 2 3 4 5; do AFTER=$(answers); [ "$AFTER" = "$BEFORE" ] && break; sleep 2; done
+    apply || undo
+    for _ in $(seq 10); do AFTER=$(answers); [ "$AFTER" = "$BEFORE" ] && break; sleep 2; done
     [ "$AFTER" = "$BEFORE" ] || { echo "ほかのサイトの応答が変わりました"; diff <(echo "$BEFORE") <(echo "$AFTER") || true; undo; }
     echo "中継 $PROXY に足しました"
     if grep -qv ' 000$' <<< "$AFTER" && [ -n "$AFTER" ]; then echo "ほかのサイトの応答は，足す前と同じです:"; echo "$AFTER"
