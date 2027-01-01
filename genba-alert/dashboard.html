@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>現場の安全確認</title>
-<meta name="claude:search" content="工事現場で警報を送ったあと，作業員の受信と退避の状況を見る画面．未確認の人が，どの中継機の近くにいそうかを現場の図と一覧で示す．「状況」「地図」「端末」「アップデート」「記録」のタブがあり，地図ではQ-STAR(みちびきの災危通報マップ)で対象の地域が見える．作り物のデータで動くデモを含む．安否確認ダッシュボード．">
+<meta name="claude:search" content="工事現場で警報を送ったあと，作業員の受信と退避の状況を見る画面．未確認の人が，どの中継機の近くにいそうかを現場の図と一覧で示す．「ホーム」「安否」「地図」「端末」「更新」「記録」の画面があり，地図ではQ-STAR(みちびきの災危通報マップ)で対象の地域が見える．作り物のデータで動くデモを含む．安否確認ダッシュボード．">
 <style>
 /*FONT*/
 @font-face{font-family:Roboto;font-weight:400;font-display:swap;src:url(/fonts/Roboto-400.woff2)}
@@ -10,76 +10,85 @@
 @font-face{font-family:"Noto Sans JP";font-weight:400;font-display:swap;src:url(/fonts/NotoSansJP-400.woff2)}
 @font-face{font-family:"Noto Sans JP";font-weight:700;font-display:swap;src:url(/fonts/NotoSansJP-700.woff2)}
 /*FONT-END*/
-/* 色，文字，余白，角丸は，デジタル庁デザインシステム(design-tokens 2.1.0，MIT)を参考にした */
-:root{color-scheme:light;--bg:#fff;--ink:#1a1a1a;--dim:#4d4d4d;--line:#ccc;--edge:#767676;--soft:#f2f2f2;
---red:#ce0000;--redbg:#fdeeee;--org:#8b3200;--orgbg:#ffeee2;--ok:#115a36;--okbg:#e6f5ec;--go:#0017c1;--gobg:#e8f1fe;--key:#0017c1;--key2:#00118f;--yel:#fff0b3}
+/* 文字の大きさ，押せる大きさ，焦点の枠は，デジタル庁デザインシステムを参考にした */
+:root{color-scheme:light;--bg:#fff;--ink:#1a1a1a;--dim:#4d4d4d;--line:#d9d9d9;--edge:#767676;--soft:#f2f2f2;--land:#e4e4e4;
+--red:#c8001a;--redbg:#fdeeee;--org:#8b3200;--orgbg:#ffeee2;--ok:#0e5c37;--okbg:#e6f5ec;--key:#00667d;--key2:#004a5c;--keybg:#e0f4f8;--navy:#223a5e;--yel:#fff0b3}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--soft);color:var(--ink);font:16px/1.6 Roboto,"Noto Sans JP",sans-serif;overflow-x:clip}
+body{margin:0;background:var(--land);color:var(--ink);font:16px/1.6 Roboto,"Noto Sans JP",sans-serif;overflow-x:clip}
 [hidden]{display:none!important}
-h1,h2,h3,p{margin:0}h1{font-size:28px;line-height:1.4}h2{font-size:20px;line-height:1.5}h3{font-size:18px;line-height:1.5}
+h1,h2,h3,p{margin:0}h1{font-size:24px;line-height:1.4}h2{font-size:18px;line-height:1.5}h3{font-size:18px;line-height:1.5}
 .note{color:var(--dim);margin:12px 0 0}.warn,.old{color:var(--red);font-weight:700}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 button,input,select{font:inherit;min-height:48px;border-radius:8px;padding:8px 16px}
 button{border:1px solid var(--key);background:var(--bg);color:var(--key);font-weight:700;line-height:1.5;cursor:pointer}
-button:hover{background:#c5d7fb;color:var(--key2);text-decoration:underline;text-underline-offset:3px}
+button:hover{background:var(--keybg);color:var(--key2)}
 button.go{background:var(--key);color:#fff}button.go:hover{background:var(--key2)}
-button.stop{border-color:var(--red);color:var(--red)}button.stop:hover{background:#ffdada}button.stop.go{background:var(--red);color:#fff}button.stop.go:hover{background:#a90000}
-button:disabled{border-color:#b3b3b3;background:var(--soft);color:#4d4d4d;cursor:default;text-decoration:none}
+button.stop{border-color:var(--red);color:var(--red)}button.stop:hover{background:#ffdada}button.stop.go{background:var(--red);color:#fff}button.stop.go:hover{background:#a00015}
+button:disabled{border-color:#b3b3b3;background:var(--soft);color:#4d4d4d;cursor:default}
 input,select{border:1px solid var(--edge);background:#fff;color:var(--ink)}
 :is(button,summary,input,select,a):focus-visible{outline:4px solid #000;outline-offset:2px;box-shadow:0 0 0 2px #ffd43d}
-svg.i{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-/* 左のメニューと，右の中身 */
-#app{display:grid;grid-template-columns:272px minmax(0,1fr);min-height:100dvh}
-#side{background:var(--bg);border-inline-end:1px solid var(--line);padding:20px 12px;position:sticky;top:0;height:100dvh;overflow-y:auto}
-#side>strong{display:block;font-size:20px;padding:0 12px 8px}#side h3{font-size:16px;color:var(--dim);padding:16px 12px 4px}
-#side button{display:grid;grid-template-columns:24px 1fr auto;gap:0 12px;align-items:center;width:100%;border:0;background:transparent;color:var(--ink);text-align:start;padding:10px 12px;margin-top:4px;min-height:64px}
-#side button:hover{background:var(--soft);text-decoration:none}#side button b{font-size:18px;line-height:1.4}#side button small{grid-column:2/4;font-size:14px;font-weight:400;color:var(--dim);line-height:1.5}
-#side [aria-current]{background:var(--gobg);color:var(--key);box-shadow:inset 4px 0 0 var(--key)}#side [aria-current] small{color:var(--key)}#side button:focus-visible{outline-offset:-4px;box-shadow:none}
-.short{display:none}
-.new{padding:0 8px;border-radius:12px;background:var(--red);color:#fff;font-size:14px;font-weight:700;line-height:1.7}
-#right{padding:20px clamp(16px,2.4vw,32px) 48px;max-width:1440px;width:100%}
-#demo,#lost{background:var(--yel);border:1px solid #927200;border-radius:12px;padding:12px 20px;margin-bottom:16px;font-weight:700}#demo{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+svg.i{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* 左にアイコンの列，中央に地図，右に情報の板 */
+#app{display:grid;grid-template-columns:92px minmax(0,1fr);height:100dvh}
+#side{background:var(--bg);border-inline-end:1px solid var(--line);padding:12px 6px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+#side button{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:transparent;color:var(--dim);padding:10px 0;min-height:70px;font-size:14px;line-height:1.3}
+#side button:hover{background:var(--soft)}#side [aria-current]{color:var(--key);background:var(--keybg)}#side button:focus-visible{outline-offset:-4px;box-shadow:none}
+.dotn{position:absolute;top:8px;left:calc(50% + 10px);width:12px;height:12px;border-radius:50%;background:var(--red);border:2px solid var(--bg)}
+#side #t-menu,#b-menu,#seg{display:none}
+#right{display:flex;flex-direction:column;height:100dvh;padding:12px;gap:10px}
+#demo,#lost{background:var(--yel);border:1px solid #927200;border-radius:8px;padding:6px 16px;font-weight:700}#demo{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}#demo button{min-height:44px;padding-block:4px}#lost{padding-block:12px}
 /* 今の状態．警報と帰還命令だけ，全体を塗る */
-#top{border-radius:12px;padding:16px 24px;border:2px solid var(--line);background:var(--bg);display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;justify-content:space-between}
-#top p{font-size:18px}#fresh:empty{display:none}
-#top.calm{background:var(--okbg);border-color:#197a4b}#top.calm h1{color:var(--ok)}#top.fault{background:var(--redbg);border-color:var(--red)}#top.fault h1{color:var(--red)}
-#top.alarm{background:var(--red);border-color:var(--red);color:#fff}#top.back{background:var(--key);border-color:var(--key);color:#fff}
-#page{margin:24px 0 12px}#page h2{font-size:24px}#page p{color:var(--dim)}
-/* カード */
-#cards{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px;align-items:stretch}
-.card{grid-column:span 12;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:20px 24px}
-.card>header{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:44px;margin-bottom:8px}.card>header svg{color:var(--key)}.card>header h2{flex:1 1 0}#o-msg:empty{display:none}#cards.calm :is(#c-soft,#c-log){grid-column:span 6}
-.card>header button{min-height:44px;border:0;background:transparent;padding:4px 8px;text-decoration:underline;text-underline-offset:3px}
-[data-tab=home] :is(#c-list,#c-none){grid-column:span 5}[data-tab=home] #c-map{grid-column:span 7}[data-tab=home] :is(#c-dev,#c-soft,#c-log){grid-column:span 4}
-[data-tab=people] :is(#c-list,#c-site){grid-column:span 6}[data-tab=device] :is(#c-relay,#c-wifi){grid-column:span 6}[data-tab=soft] :is(#c-soft,#c-light){grid-column:span 6}
+#top{border-radius:8px;padding:10px 20px;border:2px solid var(--edge);background:var(--bg);display:flex;flex-wrap:wrap;gap:2px 20px;align-items:center;justify-content:space-between}
+#top>div{display:flex;flex-wrap:wrap;gap:2px 20px;align-items:baseline}#fresh:empty,#sub:empty{display:none}
+#top.calm{border-color:#197a4b}#top.calm h1{color:var(--ok)}#top.fault{background:var(--redbg);border-color:var(--red)}#top.fault h1{color:var(--red)}
+#top.alarm{background:var(--red);border-color:var(--red);color:#fff}#top.back{background:var(--navy);border-color:var(--navy);color:#fff}
+#page{display:flex;gap:4px 16px;align-items:baseline;padding:2px 4px}#page h2{font-size:22px;white-space:nowrap}#page p{color:var(--dim)}#page h2:focus{outline:0}
+#body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#stage{display:none;min-height:0;overflow-y:auto}#cards{overflow-y:auto;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-content:start}
+.card{background:var(--bg);border-radius:10px;padding:16px 20px;grid-column:span 2}
+.card>header{display:flex;gap:10px;align-items:center;min-height:44px;margin-bottom:4px}.card>header svg{color:var(--dim);width:22px;height:22px}.card>header h2{flex:1 1 0}
+.card>header button{min-height:44px;border:0;background:transparent;padding:4px 0 4px 8px;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+:is([data-tab=home],[data-tab=people],[data-tab=map]) #stage{display:block}
+:is([data-tab=home],[data-tab=people]) #body{grid-template-columns:minmax(0,1fr) 408px}
+:is([data-tab=home],[data-tab=people]) #cards{display:block;background:var(--bg);border-radius:10px}
+:is([data-tab=home],[data-tab=people]) #cards .card{border-radius:0;border-top:1px solid var(--line);padding:14px 20px}:is([data-tab=home],[data-tab=people]) #cards .card:not([hidden]):first-of-type{border-top:0}
+body:not(.in) #body{grid-template-columns:minmax(0,1fr)}body:not(.in):not([data-tab=map]) #stage{display:none}body:not(.in) #cards{display:none}
+[data-tab=map] #cards{display:none}
+#stage .card{height:100%;padding:8px 12px 12px;display:flex;flex-direction:column}
+[data-tab=device] :is(#c-relay,#c-wifi),[data-tab=soft] :is(#c-soft,#c-light){grid-column:span 1}
 [data-tab=home] #log li:nth-child(n+4){display:none}
-#sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}#sum.four{grid-template-columns:repeat(4,minmax(0,1fr))}
-#sum li{padding:12px 20px;border:2px solid var(--line);border-radius:12px;line-height:1.5;display:flex;flex-direction:column-reverse;justify-content:flex-end;background:var(--bg)}
-#sum b{font-size:clamp(36px,4vw,48px);line-height:1.2;font-variant-numeric:tabular-nums}#sum small{font-size:18px;margin-inline-start:4px}
-#sum .silent.on{background:var(--redbg);border-color:var(--red);color:var(--red)}#sum .waiting.on{background:var(--orgbg);border-color:#c74700;color:var(--org)}
-#sum .going.on{background:var(--gobg);border-color:var(--go);color:var(--go)}#sum .safe.on{background:var(--okbg);border-color:#197a4b;color:var(--ok)}
-.tag{display:inline-block;padding:2px 10px;border-radius:8px;border:1px solid;font-weight:700;line-height:1.5}
-.silent.tag,.who.silent{background:var(--redbg);color:var(--red)}.waiting.tag,.who.waiting{background:var(--orgbg);color:var(--org)}.going.tag,.who.going{background:var(--gobg);color:var(--go)}.safe.tag{background:var(--okbg);color:var(--ok)}
-.items{list-style:none;margin:0;padding:0}.items>li{padding:12px 0;border-top:1px solid var(--line)}.items>li:first-child{border-top:0;padding-top:0}
+/* 大事な数字は，濃い箱に大きく */
+#box{display:flex;gap:16px;justify-content:space-around;align-items:center;border-radius:10px;padding:10px 16px;border:3px solid var(--edge);background:var(--soft)}
+#box p{display:flex;flex-direction:column;font-weight:700;line-height:1.35}#box b{font-size:44px;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}#box b small{font-size:18px;margin-inline-start:2px}
+#box.alarm{background:#200c0a;border-color:#d8001c;color:#ffe600}#box.back{background:var(--navy);border-color:var(--navy);color:#fff}#box.safe{background:#137a49;border-color:#137a49;color:#fff}#box.care{background:#ffa64d;border-color:#ffa64d;color:#1a1a1a}
+#facts{margin:10px 0 4px;display:grid;grid-template-columns:auto 1fr;gap:4px 20px;align-items:baseline}#facts dt{color:var(--dim)}#facts dd{margin:0;font-size:18px}
+#sum{margin:8px 0 0;padding:0;list-style:none}#sum li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 4px;border-top:1px solid var(--line)}
+#sum b{font-size:24px;line-height:1.3;font-variant-numeric:tabular-nums}#sum small{font-size:16px;font-weight:400;margin-inline-start:4px}
+.tag{display:inline-block;padding:2px 12px;border-radius:16px;font-weight:700;line-height:1.6;background:#e0e0e0;color:var(--ink);white-space:nowrap}
+.silent.tag,.who.silent{background:#d8001c;color:#fff}.waiting.tag,.who.waiting{background:#ffa64d;color:#1a1a1a}.going.tag,.who.going{background:#ffe23d;color:#1a1a1a}.safe.tag{background:#8fe0ae;color:#1a1a1a}.info.tag{background:#a8d4ff;color:#1a1a1a}
+.items{list-style:none;margin:0;padding:0}.items>li{padding:10px 0;border-top:1px solid var(--line)}.items>li:first-child{border-top:0;padding-top:0}
 .items .head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between}.items strong{font-size:18px}.items p{color:var(--dim)}.items p.old{color:var(--red)}
-.items time{display:block;color:var(--dim)}[data-tab=log] .items time{display:inline-block;min-width:8em}
 /* 端末は，1台ずつの小さな札を並べる */
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}.tiles>li,.tiles>li:first-child{border:1px solid var(--line);border-radius:8px;padding:12px 16px}
-.count{display:flex;justify-content:space-between;align-items:baseline;font-size:18px}.count b{font-size:28px;line-height:1.4}.count b.bad{color:var(--red)}
-.good{background:var(--okbg);border-radius:8px;padding:16px 20px;font-weight:700;color:var(--ok)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.tiles>li,.tiles>li:first-child{border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.good{background:var(--okbg);border-radius:8px;padding:12px 16px;font-weight:700;color:var(--ok)}
+/* 記録は，縦の線に沿って新しい順に */
+#log{list-style:none;margin:0;padding:0;position:relative}#log::before{content:"";position:absolute;inset:14px auto 14px 103px;border-inline-start:2px solid #b3b3b3}
+#log li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:24px;align-items:center;padding:5px 0;position:relative}#log li::before{content:"";position:absolute;left:98px;width:12px;height:12px;border-radius:50%;background:var(--key);border:2px solid var(--bg)}
+#log time{color:var(--dim);text-align:end;line-height:1.3}#log p{border:1px solid var(--line);border-radius:8px;padding:9px 14px;background:var(--bg);color:var(--ink)}
 #more{width:100%;margin-top:12px}
-details{margin-top:16px}summary{cursor:pointer;min-height:44px;padding-block:8px;font-weight:700;color:var(--key)}
-#order{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}#sure{flex:1 1 100%}#sure p{margin-bottom:16px;font-weight:700}
+details{margin-top:12px}summary{cursor:pointer;min-height:44px;padding-block:8px;font-weight:700;color:var(--key)}
+#order{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between}#sure{flex:1 1 100%}#sure p{margin-bottom:16px;font-weight:700}#o-msg:empty{display:none}
 table{border-collapse:collapse;width:100%}th,td{text-align:start;padding:10px 12px;border-bottom:1px solid var(--line);font-weight:400}th{background:var(--soft);font-weight:700}
+#go{list-style:none;margin:0;padding:0}#go button{display:grid;grid-template-columns:26px 1fr auto;gap:0 16px;align-items:center;width:100%;border:0;border-radius:0;text-align:start;color:var(--ink);padding:12px 4px;min-height:76px}#go li+li{border-top:1px solid var(--line)}#go small{display:block;font-size:16px;font-weight:400;color:var(--dim)}#go b{font-size:18px}
 /* 現場の図 */
-#map{position:relative;height:clamp(340px,44vw,520px);background:var(--soft);border-radius:12px;overflow:hidden}
+#map{position:relative;flex:1 0 auto;min-height:340px;background:var(--land);border-radius:8px;overflow:hidden}
 #map svg{position:absolute;inset:0;width:100%;height:100%}
 .spot{position:absolute;transform:translate(-50%,-50%);width:max-content;text-align:center;line-height:1.5}
 .spot>strong{display:block;background:var(--bg);border:2px solid var(--ink);border-radius:8px;padding:4px 10px}
 .spot small{font-size:14px;font-weight:400;display:block;color:var(--dim)}.spot.bad>strong{border-color:var(--red);border-style:dashed}
 .between>strong{border:1px dashed var(--edge);font-weight:400;font-size:14px}
-.who{display:block;white-space:nowrap;margin-top:4px;padding:3px 10px;border-radius:8px;font-weight:700;border:2px solid}
-#map.plan,#pmap{height:auto}.plane{position:relative;width:100%}.plane img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.plane svg{z-index:1}
+.who{display:block;white-space:nowrap;margin-top:4px;padding:2px 10px;border-radius:6px;font-weight:700}
+#map.plan{flex:none}#map.plan,#pmap{height:auto}.plane{position:relative;width:100%}.plane img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.plane svg{z-index:1}
 .dot{position:absolute;z-index:1;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:var(--ink);color:var(--bg);border:2px solid var(--bg);font:700 14px/24px Roboto,"Noto Sans JP",sans-serif;text-align:center}
 .plan .spot{z-index:2}
 #pmap{position:relative;background:var(--soft);border-radius:12px;overflow:hidden;touch-action:none;user-select:none;cursor:crosshair}
@@ -90,47 +99,58 @@ table{border-collapse:collapse;width:100%}th,td{text-align:start;padding:10px 12
 #plist{list-style:none;margin:0;padding:0}#plist li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:6px 0}
 #plist li>button:first-child{border-color:transparent;color:var(--ink);padding-inline:6px;text-align:start;flex:1 1 160px}#plist [aria-pressed=true]{border-color:var(--key)!important}#plist small{display:block;font-weight:400;font-size:16px;color:var(--dim)}#plist .need small{color:var(--red);font-weight:700}
 input[type=file]{max-width:100%;padding-inline:8px}
-#c-map{display:flex;flex-direction:column}#mapbox{flex:1;display:flex;min-height:440px}#mapbox iframe{flex:1;width:100%;border:0;border-radius:8px;display:block}#mapmsg{margin-top:8px;color:var(--dim)}#mapmsg a{color:var(--key)}
-[data-tab=map] #mapbox{min-height:max(440px,calc(100dvh - 330px))}
+#mapbox{flex:1;display:flex;min-height:300px;background:#646464;border-radius:8px;overflow:hidden}#mapbox iframe{flex:1;width:100%;border:0;display:block}#mapmsg{margin-top:6px;color:var(--dim)}#mapmsg a{color:var(--key)}
 #wf,#wf label,#pin{display:grid;gap:8px}#wf{gap:20px;margin:20px 0 0}#wf label,#pin label{font-weight:700}#wf input:not([type=checkbox]),#wf select{width:100%}#wf .check{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:400}#wf .check input{width:24px;height:24px;min-height:0;accent-color:var(--key)}#w-msg{font-weight:700;margin-top:12px}
-#pin{max-width:440px;margin:24px 0;gap:12px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:24px}#pin input{font-size:20px}
+#pin{width:min(440px,100%);margin:5vh auto;gap:12px;background:var(--bg);border-radius:12px;padding:24px}#pin input{font-size:20px}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
-@media(max-width:1180px){#app{grid-template-columns:232px minmax(0,1fr)}[data-tab=home] :is(#c-list,#c-none,#c-map){grid-column:span 12}[data-tab=home] :is(#c-dev,#c-soft,#c-log){grid-column:span 6}[data-tab] :is(#c-site,#c-relay,#c-wifi,#c-light){grid-column:span 12!important}[data-tab=people] #c-list,[data-tab=soft] #c-soft{grid-column:span 12}}
-@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}#place .cols>section:first-child{position:sticky;top:0;z-index:3;background:var(--bg);padding-block:8px}
-/* スマホでは，メニューを画面の下に出す */
-#app{display:block}#side{position:fixed;inset:auto 0 0;z-index:9;height:auto;display:flex;padding:0 2px env(safe-area-inset-bottom);border:0;border-top:1px solid var(--edge);overflow:visible}#side>strong,#side h3,#side small,.long{display:none}.short{display:inline}
-#side button{display:flex;flex-direction:column;gap:0;flex:1 1 0;padding:6px 0;margin:0;min-height:60px;border-radius:0;position:relative}#side button b{font-size:14px}#side [aria-current]{box-shadow:inset 0 4px 0 var(--key)}#side .new{position:absolute;inset:4px calc(50% - 20px) auto auto;width:12px;height:12px;padding:0;font-size:0}
-#right{padding:12px 12px 96px}#top{padding:12px 16px}h1{font-size:22px}#top p{font-size:16px}#page{margin:16px 0 8px}#page h2{font-size:20px}
-#cards{gap:12px}#cards>.card{grid-column:span 12!important;padding:16px}[data-tab=home] #c-map{display:none}
-#sum,#sum.four{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#sum:not(.four) li:first-child{grid-column:span 2}#sum li{padding:8px 12px}#sum b{font-size:32px}
-#map:not(.plan){height:auto;padding:16px;display:grid;gap:12px}#map:not(.plan) svg{display:none}#map:not(.plan) .spot{position:static;transform:none;width:auto;max-width:none}.plan .spot>strong,.plan .who{font-size:14px;padding:1px 6px}#order button,#c-soft .row button{width:100%}[data-tab=map] :is(#page,#c-map>header){display:none}[data-tab=map] #c-map{margin-top:12px;padding:8px!important}[data-tab=map] #mapbox{min-height:max(600px,calc(100dvh - 230px))}}
+@media(max-width:1180px){:is([data-tab=home],[data-tab=people]).in #body{grid-template-columns:minmax(0,1fr) 370px}[data-tab] .card{grid-column:span 2!important}}
+/* スマホ．上に画面の名前，下に5つのタブ，その間だけが動く */
+@media(max-width:860px){body{background:var(--soft)}#app{display:block;height:auto}
+#side{position:fixed;inset:auto 0 0;z-index:9;flex-direction:row;gap:0;padding:0 4px env(safe-area-inset-bottom);border:0;border-top:1px solid #b3b3b3;overflow:visible}#side button{flex:1 1 0;min-height:60px;padding:6px 0;gap:2px;border-radius:0}#side [aria-current]{background:transparent}#side :is(#t-device,#t-soft){display:none}#side #t-menu{display:flex}.dotn{top:4px}
+#right{display:flex;height:auto;min-height:100dvh;padding:0 0 calc(76px + env(safe-area-inset-bottom));gap:0}
+#page{order:-1;position:sticky;top:0;z-index:8;background:var(--bg);border-bottom:1px solid var(--line);min-height:52px;padding:0;align-items:center;justify-content:center}#page h2{font-size:18px}#page p{display:none}
+#b-menu{position:absolute;inset:2px auto auto 4px;border:0;background:transparent;min-height:48px;padding:0 12px}:is([data-tab=device],[data-tab=soft]) #b-menu{display:flex;align-items:center}
+#demo,#lost{border-radius:0;border-width:0 0 1px;padding:8px 16px}#demo span{flex:1 1 100%}
+#top{border-radius:0;border-width:0 0 0 8px;border-bottom:1px solid var(--line);padding:12px 16px 12px 12px}h1{font-size:20px}#top>div{display:block}
+#body,body.in[data-tab] #body{display:block}#stage,#cards{overflow:visible}:is([data-tab=home],[data-tab=map]) #stage,[data-tab=people] #stage{display:block}
+#cards,#stage,:is([data-tab=home],[data-tab=people]) #cards{background:transparent;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}#cards .card,:is([data-tab=home],[data-tab=people]) #cards .card{grid-column:span 1!important;padding:12px 16px;border:0;border-radius:10px}
+body:is([data-tab=home],[data-tab=device],[data-tab=soft],[data-tab=log],[data-tab=menu]) #stage,body[data-tab=people][data-view=list] #stage,body[data-tab=people][data-view=site] #cards,body[data-tab=map] #cards{display:none}
+.in[data-tab=people] #seg{display:grid;grid-template-columns:1fr 1fr;margin:12px 12px 0;border:1px solid var(--key);border-radius:8px;overflow:hidden}#seg button{border:0;border-radius:0;min-height:46px}#seg [aria-pressed=true]{background:var(--key);color:#fff}
+#stage .card{height:auto;border-radius:10px}[data-tab=map] #stage{padding:0}[data-tab=map] #stage .card{border-radius:0;padding:0}[data-tab=map] #c-map>header{display:none}#mapbox{border-radius:0;flex:none;height:max(480px,calc(100dvh - 250px))}#mapmsg{padding:4px 16px 8px}
+#box b{font-size:36px}#box{gap:10px;padding:8px 12px}#sum:empty{display:none}.cols{grid-template-columns:minmax(0,1fr)}#place .cols>section:first-child{position:sticky;top:52px;z-index:3;background:var(--bg);padding-block:8px}
+#map{min-height:460px}.spot>strong,.who{font-size:14px;padding:2px 6px}#order button,#c-soft .row button{width:100%}
+#log::before{left:83px}#log li{grid-template-columns:72px minmax(0,1fr);gap:24px}#log li::before{left:78px}}
+@media(min-width:861px){body:is([data-tab=menu],[data-tab=log]) #cards{max-width:760px}}
 </style></head><body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M16 12l2 2 4-5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></symbol><symbol id="i-device" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 6h4"/><circle cx="12" cy="15" r="2.5"/></symbol><symbol id="i-soft" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol><symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M16 12l2 2 4-5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></symbol><symbol id="i-device" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 6h4"/><circle cx="12" cy="15" r="2.5"/></symbol><symbol id="i-soft" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol><symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol></svg>
 <div id="app">
-<nav id="side" aria-label="メニュー"><strong>現場の安全確認</strong><h3>見守る</h3>
-<button id="t-home"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><b><span class="long">ホーム</span><span class="short">ホーム</span></b><span></span><small>全体のまとめ</small></button><button id="t-people"><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><b><span class="long">人の安否</span><span class="short">安否</span></b><span></span><small>無事と集合，どこから探すか</small></button><button id="t-map"><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><b><span class="long">災害の地図</span><span class="short">地図</span></b><span></span><small>Q-STAR．地震や津波の場所</small></button><h3>管理する</h3><button id="t-device"><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><b><span class="long">端末と中継機</span><span class="short">端末</span></b><span></span><small>電池，つながり，Wi-Fi</small></button><button id="t-soft"><svg class="i" aria-hidden="true"><use href="#i-soft"/></svg><b><span class="long">アップデート</span><span class="short">更新</span></b><span id="t-new" class="new" hidden>あり</span><small>端末のソフトを新しくする</small></button><button id="t-log"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg><b><span class="long">記録</span><span class="short">記録</span></b><span></span><small>警報の間の出来事</small></button></nav>
+<nav id="side" aria-label="画面"><button id="t-home"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><span>ホーム</span></button><button id="t-people"><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><span>安否</span></button><button id="t-map"><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><span>地図</span></button><button id="t-device"><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><span>端末</span></button><button id="t-soft"><svg class="i" aria-hidden="true"><use href="#i-soft"/></svg><span>更新</span><i id=t-new class=dotn role=img aria-label=新しいソフトがあります hidden></i></button><button id="t-log"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg><span>記録</span></button><button id="t-menu"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg><span>メニュー</span><i id=m-new class=dotn role=img aria-label=新しいソフトがあります hidden></i></button></nav>
 <main id="right">
 <div id="demo" hidden><span>見本：人も場所も作り物です．実際の警報ではありません</span><button id="d-calm">帰還命令を試す</button><button id="d-end" hidden>見本を終える</button></div>
 <div id="lost" role="alert" hidden></div>
 <div id="top" class="calm"><div><h1 id="title">読み込み中</h1><p id="sub"></p></div><p id="fresh"></p></div>
-<div id="page"><h2 id="p-name" tabindex="-1"></h2><p id="p-what"></p></div>
+<div id="page"><button id="b-menu" aria-label="メニューに戻る"><svg class="i" aria-hidden="true"><use href="#i-prev"/></svg></button><h2 id="p-name" tabindex="-1"></h2><p id="p-what"></p></div>
 <form id="pin" hidden><h2>暗証番号を入れてください</h2><label for="code">6桁以上の数字</label><input id="code" type="password" inputmode="numeric" autocomplete="off"><button class="go">開く</button><p id="pinmsg" class="warn" role="alert"></p></form>
-<div id="cards">
-<section class="card" id="c-none" data-on="home people device soft log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><h2>現場の機械がまだつながっていません</h2></header>
-<p>現場の機械を動かすと，ここに状況が出ます．<strong>警報が出ていない，という意味ではありません．</strong></p><p style="margin:16px 0 8px">つながると何が見られるか，作り物のデータで試せます．</p><div class="row"><button id="s-calm">ふだんの見本</button><button id="s-alarm">警報中の見本</button></div></section>
-<section class="card" id="c-sum" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="sh"></h2><button data-on="home" data-to="people">詳しく見る</button></header>
-<ul id="sum" aria-live="polite"></ul></section>
-<section class="card" id="c-order" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><h2>帰還命令</h2></header>
-<div id="order"><p id="o-what">全員の端末に声を流し，事務所へ戻ってもらいます．</p><button id="o-open" class="stop"></button><div id="sure" role="group" aria-labelledby="o-ask" hidden><p id="o-ask"></p><div class="row"><button id="o-no">やめる</button><button id="o-yes" class="stop go"></button></div></div><p id="o-msg" class="warn" role="alert"></p></div></section>
-<section class="card" id="c-list" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="lh"></h2></header>
-<ul id="list" class="items"></ul><p id="fine" class="good" hidden>確認が必要なものはありません</p><button id="more" hidden></button><details id="dbox"><summary id="dh">確認できた人</summary><ul id="done" class="items"></ul></details></section>
-<section class="card" id="c-map" data-on="home map" hidden><header><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><h2>災害の地図(Q-STAR)</h2><button data-on="home" data-to="map">詳しく見る</button></header>
+<div id="seg" role="group" aria-label="見せ方"><button id="v-listb" aria-pressed="true">一覧</button><button id="v-site" aria-pressed="false">現場の図</button></div>
+<div id="body"><div id="stage">
+<section class="card" id="c-map" data-on="home map" hidden><header><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><h2>災害の地図(Q-STAR)</h2><button data-on="home" data-to="map">大きく見る</button></header>
 <div id="mapbox"></div><p id="mapmsg" role="status"></p></section>
 <section class="card" id="c-site" data-on="people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><h2 id="mh"></h2></header>
 <div id="map"></div>
 <p class="note" id="guess">場所は，電波からの推定です．返事があった時のもので，外れることもあります．声・無線・点呼と合わせ，探しに入るかは現場の責任者が決めてください．</p></section>
-<section class="card" id="c-dev" data-on="home device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2 id="v-h"></h2><button data-on="home" data-to="device">詳しく見る</button></header>
-<div id="brief" data-on="home"></div><ul id="v-list" class="items tiles" data-on="device"></ul></section>
+</div>
+<div id="cards">
+<section class="card" id="c-go" data-on="menu"><ul id="go"><li><button data-to="device"><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><span><b>端末と中継機</b><small>電池，つながり，端末のWi-Fi</small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></li><li><button data-to="soft"><svg class="i" aria-hidden="true"><use href="#i-soft"/></svg><span><b>アップデート</b><small id="g-soft">端末のソフトを新しくする</small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></li></ul></section>
+<section class="card" id="c-none" data-on="home people device soft log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><h2>現場の機械がまだつながっていません</h2></header>
+<p>現場の機械を動かすと，ここに状況が出ます．<strong>警報が出ていない，という意味ではありません．</strong></p><p style="margin:16px 0 8px">つながると何が見られるか，作り物のデータで試せます．</p><div class="row"><button id="s-calm">ふだんの見本</button><button id="s-alarm">警報中の見本</button></div></section>
+<section class="card" id="c-sum" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="sh"></h2><button data-on="home" data-to="people">詳しく見る</button></header>
+<div id="box" aria-live="polite"></div><dl id="facts"></dl><ul id="sum"></ul></section>
+<section class="card" id="c-order" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><h2>帰還命令</h2></header>
+<div id="order"><p id="o-what">全員の端末に声を流し，事務所へ戻ってもらいます．</p><button id="o-open" class="stop"></button><div id="sure" role="group" aria-labelledby="o-ask" hidden><p id="o-ask"></p><div class="row"><button id="o-no">やめる</button><button id="o-yes" class="stop go"></button></div></div><p id="o-msg" class="warn" role="alert"></p></div></section>
+<section class="card" id="c-list" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="lh"></h2></header>
+<ul id="list" class="items"></ul><p id="fine" class="good" hidden>確認が必要なものはありません</p><button id="more" hidden></button><details id="dbox"><summary id="dh">確認できた人</summary><ul id="done" class="items"></ul></details></section>
+<section class="card" id="c-dev" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2 id="v-h"></h2></header>
+<ul id="v-list" class="items tiles"></ul></section>
 <section class="card" id="c-relay" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg><h2>中継機</h2></header>
 <ul id="r-list" class="items"></ul><p class="row" style="margin-top:16px"><button id="b-place" hidden>中継機の位置を決める</button></p></section>
 <section class="card" id="c-wifi" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg><h2>端末のWi-Fi</h2></header>
@@ -144,7 +164,7 @@ input[type=file]{max-width:100%;padding-inline:8px}
 <section class="card" id="c-each" data-on="soft" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>端末ごとの様子</h2></header>
 <ul id="u-list" class="items tiles"></ul></section>
 <section class="card" id="c-log" data-on="home log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-log"/></svg><h2>記録</h2><button data-on="home" data-to="log">詳しく見る</button></header>
-<ol id="log" class="items"></ol><p id="l-none">まだありません．警報や帰還命令の間の出来事が，ここに出ます．</p></section>
+<ol id="log"></ol><p id="l-none">まだありません．警報や帰還命令の間の出来事が，ここに出ます．</p></section>
 <section class="card" id="place" hidden><div class="cols">
 <section><h2>中継機の位置を決める</h2><div id="pmap"></div><p class="note" id="scale"></p></section>
 <section><ol id="steps">
@@ -153,14 +173,14 @@ input[type=file]{max-width:100%;padding-inline:8px}
 <li><h3>離れた2台以上を，図の上に置く</h3><p>名前を選んで図を押すか，丸を動かします．残りは距離から計算します．</p><ul id="plist"></ul><button id="flip" hidden>反対側に出たら裏返す</button></li>
 <li><h3>現場と見比べて決める</h3><p id="pwhy" role="status"></p><div class="row"><button id="psave" class="go">この位置で決める</button><button id="pback">やめる</button></div></li></ol></section>
 </div></section>
-</div></main></div>
+</div></div></main></div>
 <script>
 {
 const FRAMES=/*DEMO*/null;                // デモ用に書き出したときだけ入る．本番では必ずnull
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ago=s=>s<60?`${s}秒前`:`${Math.floor(s/60)}分${s%60}秒前`,span=s=>s<60?`${s}秒`:`${Math.floor(s/60)}分${s%60}秒`;
 let S=null,pin='',last=0,busy=false,frame=0,tab='home',had=null,sample=null;
-const TABS={home:['ホーム','今の状況を1画面にまとめています．「詳しく見る」で，それぞれの画面に進みます．'],people:['人の安否','警報のあと，誰が無事で，誰が集合場所に着いたかを見ます．まだ確認できない人を，どこから探すかも分かります．'],map:['災害の地図','みちびきの災危通報マップ(Q-STAR)です．地震や津波などの対象の地域が分かります．'],device:['端末と中継機','作業員の端末と中継機の，電池とつながりを見ます．端末のWi-Fiもここで設定します．'],soft:['アップデート','端末のソフトを新しくします．声や鳴り方の改善も，ここから端末に届きます．'],log:['記録','警報や帰還命令の間に，いつ何があったかを見ます．']},gate={};
+const TABS={home:['ホーム','今の状況のまとめ'],people:['安否','誰が無事か．確認できない人を，どこから探すか'],map:['地図','みちびきの災危通報マップ(Q-STAR)．地震や津波などの対象の地域'],device:['端末と中継機','電池とつながり．端末のWi-Fiの設定'],soft:['アップデート','端末のソフトを新しくする'],log:['記録','警報や帰還命令の間に，いつ何があったか'],menu:['メニュー','']},gate={};
 const open=p=>p.code==='waiting'||p.code==='silent'||p.code==='going';
 
 function tidy(nodes){                    // 札を図の中に収め，重なったら下へずらす
@@ -173,18 +193,17 @@ function tidy(nodes){                    // 札を図の中に収め，重なっ
   box.style.minHeight=bottom+'px'}
 const weak=p=>p.seen==null?'端末からまだ連絡がありません':p.seen>5400?`${ago(p.seen)}から連絡がありません`:p.battery<=20?`電池が残り${p.battery}%です．充電してください`:'';
 function panels(){                       // 選んだ画面の札だけを出す．gateがfalseの札は，今は出さない
-  const spot=placing&&tab==='device';document.body.dataset.tab=tab;
+  const spot=placing&&tab==='device';document.body.dataset.tab=tab;document.body.classList.toggle('in',!!S);
   for(const e of document.querySelectorAll('[data-on]'))e.hidden=!e.dataset.on.split(' ').includes(tab)||!!e.id&&e.id!=='c-map'&&(!S||spot||gate[e.id]===false);
-  for(const t in TABS)if(t===tab)$('t-'+t).setAttribute('aria-current','page');else $('t-'+t).removeAttribute('aria-current');
-  [$('p-name').textContent,$('p-what').textContent]=TABS[tab];$('place').hidden=!S||!spot;$('pin').hidden=!!S||!last;if(!S&&tab==='home')$('c-map').hidden=true}
+  for(const t in TABS)if(t===tab||t==='menu'&&(tab==='device'||tab==='soft'))$('t-'+t).setAttribute('aria-current','page');else $('t-'+t).removeAttribute('aria-current');
+  [$('p-name').textContent,$('p-what').textContent]=TABS[tab];$('place').hidden=!S||!spot;$('pin').hidden=!!S||!last;if(!S&&tab==='home')$('c-map').hidden=true;$('c-go').hidden=!S||tab!=='menu'}
 function item(name,tag,code,...lines){const l=el('li'),h=el('div','head');h.append(el('strong','',name));if(tag)h.append(el('span','tag '+code,tag));l.append(h,...lines.filter(Boolean).map(x=>typeof x==='string'?el('p','',x):x));return l}
 function draw(){
   const a=S.alert,back=!!a&&a.returning,two=!!a&&a.two,word2=back?'帰還':two?'集合':'退避';
   if(had===false&&a&&tab!=='home'&&tab!=='people'){had=true;show('home');return}had=!!a;   // ほかの画面を見ている間に警報が出たら，ホームへ戻す
   if(a&&!FRAMES)placing=false;
   const none=!!S.office&&S.office.age==null;for(const c of['sum','list','site','dev','relay','wifi','soft','light','each','log'])gate['c-'+c]=!none;gate['c-none']=none;
-  const home=tab==='home';$('cards').classList.toggle('calm',!a);if(!a){if(!home)gate['c-sum']=false;else gate['c-dev']=false}   // ふだんのホームは，端末の数を上にまとめる
-  
+  if(!a&&tab!=='home')gate['c-sum']=false;
   gate['c-order']=(S.order||!!FRAMES)&&(!a||back);gate['c-light']=!none&&!!S.updates;gate['c-each']=!none&&!!S.updates&&!!S.updates.rows.length;gate['c-wifi']=!none&&!a;
   panels();$('b-place').hidden=!(S.layout||FRAMES)||!!a&&!FRAMES||S.receivers.length<3;$('demo').hidden=!S.demo;if(sample)$('d-calm').textContent=sample==='calm'?'警報中の見本にする':'ふだんの見本にする';$('d-calm').hidden=!FRAMES&&!sample;$('d-end').hidden=!sample;
   const sat=S.satellite,deaf=sat&&sat.lost,why=[deaf?(sat.age==null?'衛星をまだ受信していません':`衛星を${span(sat.age)}受信していません`)+'．通報が来ても鳴りません．アンテナと受信機を確かめてください':'',S.trouble||''].filter(Boolean).join('　');
@@ -194,9 +213,14 @@ function draw(){
   $('fresh').textContent=S.office&&!sample?(S.office.age==null?'':`現場から${ago(S.office.age)}に届いた状況`):'';
   const rank={silent:0,waiting:1,going:2},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
   const n=c=>P.filter(p=>p.code===c).length,cut=S.receivers.filter(r=>r.link==='切断'),ill=P.filter(p=>p.fault||weak(p));
+  const fact=[],live=S.receivers.length-cut.length,big=(t,k,u)=>{const e=el('p','',t),b=el('b','',k);b.append(el('small','',u));e.append(b);return e};
+  $('box').className=blind?'':back?'back':a?'alarm':ill.length||cut.length?'care':'safe';
+  $('box').replaceChildren(...(a?[big(`${word2}を確認できない`,left.length,'人'),big(`${back?'命令':'警報'}から`,`${Math.floor(a.elapsed/60)}:${String(a.elapsed%60).padStart(2,'0')}`,'')]:[big('正常な端末',P.length-ill.length,`/${P.length}台`),big('中継機',live,`/${S.receivers.length}台`)]));
+  if(sat)fact.push(['衛星の受信',deaf?'止まっています':'受信中']);if(a)fact.push(['登録している人',P.length+'人'],['中継機',`${S.receivers.length}台中${live}台つながる`]);
+  $('facts').replaceChildren(...fact.flatMap(([t,v])=>[el('dt','',t),el('dd','',v)]));
   $('sum').replaceChildren(...(a?[['silent','受信を確認できない',n('silent')],['waiting',`受信したが${two?'無事':word2}未確認`,n('waiting')],...(two?[['going','無事．集合は未確認',n('going')]]:[]),['safe',`${word2}を確認`,ok.length]]
-    :[['','登録している端末',P.length,'台'],['safe','正常な端末',P.length-ill.length,'台'],['waiting','確認が必要な端末',ill.length,'台'],[cut.length?'silent':'','つながらない中継機',cut.length,'台']]).map(([c,t,k,u])=>{const l=el('li',c+(k?' on':'')),b=el('b','',k);b.append(el('small','',u||'人'));l.append(b,el('span','',t));return l}));
-  $('sh').textContent=a?`${word2}の確認`:'端末と中継機';document.querySelector('#c-sum [data-to]').dataset.to=a?'people':'device';$('sum').classList.toggle('four',two||!a);drawOrder(a,back);
+    :[['safe','正常な端末',P.length-ill.length,'台'],['waiting','確認が必要な端末',ill.length,'台'],['silent','つながらない中継機',cut.length,'台']]).map(([c,t,k,u])=>{const l=el('li'),b=el('b','',k);b.append(el('small','',u||'人'));l.append(el('span','tag '+(k?c:''),t),b);return l}));
+  $('sh').textContent=a?`${word2}の確認`:'端末と中継機';document.querySelector('#c-sum [data-to]').dataset.to=a?'people':'device';drawOrder(a,back);
   // 図
   const at=Object.fromEntries(S.receivers.map(r=>[r.name,r])),groups={};
   for(const p of left){const k=p.place?p.place.receivers.join('\n'):'';(groups[k]??=[]).push(p)}
@@ -218,24 +242,23 @@ function draw(){
   $('dh').textContent=`確認できた人 ${ok.length}人`;
   $('done').replaceChildren(...ok.map(p=>el('li','',p.name)));
   // 端末のタブ
-  $('v-h').textContent=tab==='home'?'端末と中継機':`端末 ${P.length}台`;
-  $('brief').replaceChildren(...[['正常な端末',P.length-ill.length,'台'],['確認が必要な端末',ill.length,'台',ill.length],['つながらない中継機',cut.length,'台',cut.length]].map(([t,k,u,bad])=>{const d=el('p','count'),b=el('b',bad?'bad':'',k+u);d.append(el('span','',t),b);return d}));
+  $('v-h').textContent=`端末 ${P.length}台`;
   $('v-list').replaceChildren(...P.map(p=>item(p.name,p.fault?'故障':weak(p)?'要確認':'正常',p.fault?'silent':weak(p)?'waiting':'safe',p.fault&&el('p','old',p.fault),p.seen==null?weak(p):`最後の連絡 ${ago(p.seen)}・電池 ${p.battery}%`)));
   $('r-list').replaceChildren(...S.receivers.map(r=>item(r.name,r.link==='切断'?'つながらない':'正常',r.link==='切断'?'silent':'safe',r.link==='切断'?'電源と電波を確かめてください':(r.via?`${r.via}からLoRaでつながる`:`${r.link}でつながる`)+(r.battery==null?'':`・電池 ${r.battery}%`))));
   drawSoft();drawWifi();
   $('log').hidden=!S.log.length;$('l-none').hidden=!!S.log.length;
-  $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,e.text);return l}));
+  $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,el('p','',e.text));return l}));
 }
 // 端末のソフトの更新．始めるだけで，進み方は基地局が決める
 function drawSoft(){
-  const u=S.updates,far=!!S.office,a=!!S.alert;$('t-new').hidden=!u||!u.available&&!u.busy;if(u)$('t-new').textContent=u.busy?'更新中':'あり';
+  const u=S.updates,far=!!S.office,a=!!S.alert;$('t-new').hidden=$('m-new').hidden=!u||!u.available&&!u.busy;$('g-soft').textContent=u&&u.busy?'更新しています':u&&u.available?'アップデートがあります':'端末のソフトを新しくする';
   $('u-look').hidden=!u||far;$('u-go').hidden=!u||far||u.busy||!u.ready||a;$('u-at').hidden=!u;
   if(!u){$('u-head').textContent='更新の様子は，まだ分かりません';$('u-how').textContent=far?'現場の機械から届くと，ここに出ます．届かないときは，現場の機械のソフトを新しくしてください．':'この画面では，端末のソフトを更新できません．';return}
   const run=u.rows.find(r=>/送って|指示|呼んで|確かめて/.test(r.text));
   $('u-head').textContent=u.busy?'端末を更新しています':u.available?`アップデートがあります(版${u.newest})`:u.newest&&u.rows.length?'つながっている端末は最新です':'新しいソフトはありません';
   $('u-how').textContent=u.busy?(run?`${run.name}: ${run.text}`:'順番を待っています'):[u.available&&u.note?`変わった所: ${u.note}`:'',a?'警報の間は更新できません．':far?(u.available?'更新は，現場の機械の画面から始めてください．':''):u.ready?'':'配信されたソフトが届くと，ここから更新できます．'].filter(Boolean).join('　');
   $('u-at').textContent='配信の確認: '+u.checked;$('u-go').textContent=`版${u.newest}へ1台ずつ更新する`;
-  $('u-list').replaceChildren(...u.rows.map(r=>item(r.name,r.newer&&!u.busy?'更新できます':'','going',r.text)))}
+  $('u-list').replaceChildren(...u.rows.map(r=>item(r.name,r.newer&&!u.busy?'更新できます':'','info',r.text)))}
 let ubusy=false;const soft=async d=>{if(ubusy)return;ubusy=true;$('u-msg').textContent='';
   try{await ask('/api/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({do:d})});await call()}
   catch(e){$('u-msg').textContent=/[ぁ-ん]/.test(e.message)?e.message:'始まったか分かりません．下の表示を見てください'}ubusy=false;if(S)draw()};
@@ -376,8 +399,10 @@ let opening=false;async function getmap(){
   if(!src){box?.remove();box=null;setTimeout(()=>!box&&wants()&&openmap(),5000);return}
   if(box)return;
   box=el('iframe');box.title='Q-STARの地図';box.referrerPolicy='no-referrer';box.src=src;$('mapbox').append(box)}
-function show(t,move){const away=t!==tab;tab=t;if(S)draw();else panels();if(wants())openmap();if(away)scrollTo(0,0);if(move)$('p-name').focus({preventScroll:true})}
-for(const t in TABS)$('t-'+t).onclick=()=>show(t);
+function show(t,move){const away=t!==tab;tab=t;if(S)draw();else panels();if(wants())openmap();if(away){scrollTo(0,0);$('cards').scrollTop=$('stage').scrollTop=0}if(move)$('p-name').focus({preventScroll:true})}
+for(const t in TABS)$('t-'+t).onclick=()=>show(t);$('b-menu').onclick=()=>show('menu');
+// スマホの安否は，一覧と現場の図を切り替える
+const look=v=>{document.body.dataset.view=v;$('v-listb').setAttribute('aria-pressed',v==='list');$('v-site').setAttribute('aria-pressed',v==='site');if(S)draw()};$('v-listb').onclick=()=>look('list');$('v-site').onclick=()=>look('site');
 for(const e of document.querySelectorAll('[data-to]'))e.onclick=()=>show(e.dataset.to,true);$('more').onclick=()=>show($('more').dataset.to,true);
 // 見本．現場がまだつながっていないときに，作り物のデータで画面を見せる．本物の警報が届いたら，すぐにやめる
 let shown={};async function sampling(k){try{shown=shown.calm?shown:await(await fetch('/api/sample',{signal:AbortSignal.timeout(8000)})).json();sample=k;S=shown[k];had=null;draw()}catch{$('demo').hidden=true}}
@@ -394,7 +419,7 @@ async function poll(){
   if(bad&&last&&s<6)$('lost').textContent=`現場から${span(far.age)}届いていません．下の表示はその時のものです．電話などで現場に確かめてください`;
   else if(bad)$('lost').textContent=last?`基地局と通信できません．下の表示は${span(s)}前のものです．無線と点呼で確かめてください`:'基地局と通信できません'}
 $('pin').addEventListener('submit',e=>{e.preventDefault();pin=$('code').value;$('code').value='';$('pinmsg').textContent='';poll()});
-panels();
+look('list');panels();
 if(FRAMES){const s=el('script');s.src='map/test-cases.js';s.onload=quake;document.body.append(s);
   addEventListener('message',e=>{if(box&&e.source===box.contentWindow&&e.data?.token===word&&e.data.type==='qzss-test-ready'){ready=true;quake()}});
   frame=-1;demo();setInterval(demo,1500)}
