@@ -191,6 +191,7 @@ class Demo:
 
 class Handler(BaseHTTPRequestHandler):
     hub, pin, layout = None, None, None
+    updates = None               # 端末のソフトの更新(update.py)
     map_port, order = None, None     # 同じラズパイで動くQ-STARの地図の番号と，帰還命令を受ける関数(始めるならTrue)
     timeout = 20                 # 何も送ってこない相手を，いつまでも待たない
     missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
@@ -264,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
         elif self.path == "/api/state":
             if self._allowed():
-                self._send(200, dict(self.hub.state(), layout=bool(self.layout), order=bool(self.order)))
+                self._send(200, dict(self.hub.state(), layout=bool(self.layout), order=bool(self.order), updates=self.updates and self.updates.state()))
         elif self.path == "/api/layout" and self.layout:
             if self._allowed():
                 self._send(200, self.layout.state())
@@ -279,9 +280,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, dict(error="ありません"))
 
     def do_POST(self):
-        """帰還命令と，中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
+        """帰還命令，端末のソフトの更新，中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
         self.close_connection = True
-        if not (self.path == "/api/return" and self.order or self.path in ("/api/layout", "/api/plan") and self.layout):
+        if not (self.path == "/api/return" and self.order or self.path == "/api/update" and self.updates or self.path in ("/api/layout", "/api/plan") and self.layout):
             return self._send(404, dict(error="ありません"))
         if self.headers.get("X-Pin") is None:
             return self._send(403, dict(error="画面から操作してください"))
@@ -295,6 +296,9 @@ class Handler(BaseHTTPRequestHandler):
             data = self.rfile.read(size)
             if self.path == "/api/return":
                 self.order({"start": True, "end": False}[json.loads(data)["do"]])
+                return self._send(200, dict(ok=True))
+            if self.path == "/api/update":
+                {"start": self.updates.start, "look": self.updates.ask}[json.loads(data)["do"]]()
                 return self._send(200, dict(ok=True))
             if self.path == "/api/plan":
                 self.layout.put_plan(data, float(self.headers.get("X-Aspect", "")))
@@ -312,8 +316,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, updates=updates, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 

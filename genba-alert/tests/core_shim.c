@@ -5,7 +5,7 @@
 #include "../firmware/core/terminal.h"
 
 typedef void (*report)(int who, int what, const uint8_t *data, int len);   // 何が起きたかをPythonへ
-enum { SEND, SEND_WOR, LISTEN, SHOW, NEAR, SAVE, LAN, BEACON, RANGE };
+enum { SEND, SEND_WOR, LISTEN, SHOW, NEAR, SAVE, LAN, BEACON, RANGE, UPDATE };
 typedef struct { int who, relay; report cb; uint32_t seed; union { terminal t; relay r; }; } device;
 
 static void send_(void *c, const uint8_t *d, size_t n, bool wor) { device *v = c; v->cb(v->who, wor ? SEND_WOR : SEND, d, n); }
@@ -18,12 +18,13 @@ static uint32_t random_(void *c) { device *v = c; v->seed = v->seed * 1664525u +
 static void lan_(void *c, const uint8_t *d, size_t n) { device *v = c; v->cb(v->who, LAN, d, n); }
 static void rshow_(void *c, bool alarm, uint8_t kind, bool lan) { uint8_t b[3] = {alarm, kind, lan}; device *v = c; v->cb(v->who, SHOW, b, 3); }
 static void range_(void *c) { byte_(c, RANGE, 0); }
+static void update_(void *c, const uint8_t *d, size_t n) { device *v = c; v->cb(v->who, UPDATE, d, n); }
 static void beacon_(void *c, bool on) { byte_(c, BEACON, on); }
 
 device *make(int who, int is_relay, const uint8_t *key, int site, int id, uint32_t ctr, int alert, uint32_t now, report cb) {
   device *v = calloc(1, sizeof *v); v->who = who; v->relay = is_relay; v->cb = cb; v->seed = who * 7919u + 1;
   if (is_relay) rl_init(&v->r, (rl_io){v, send_, lan_, listen_, rshow_, beacon_, save_, range_}, key, site, id, ctr, alert, now);
-  else tm_init(&v->t, (tm_io){v, send_, lan_, listen_, show_, near_, save_, random_}, key, site, id, ctr, alert, now);
+  else tm_init(&v->t, (tm_io){v, send_, lan_, listen_, show_, near_, save_, random_, update_}, key, site, id, ctr, alert, now);
   return v;
 }
 void drop(device *v) { free(v); }
@@ -33,6 +34,7 @@ void receive(device *v, const uint8_t *d, int n, int rssi, int lan, uint32_t now
 uint32_t tick(device *v, uint32_t now) { return v->relay ? rl_tick(&v->r, now) : tm_tick(&v->t, now); }
 void hold(device *v, uint32_t now) { tm_hold(&v->t, now); }
 void on_lan(device *v, int up, uint32_t now) { tm_lan(&v->t, up, now); }
+void say(device *v, int type, const uint8_t *d, int n) { tm_say(&v->t, type, d, n); }
 int lost(device *v) { return v->t.lost; }
 void lan_only(device *v, int on) { v->t.lan_only = on; }
 void sense(device *v, int battery, int moving, int usb) {

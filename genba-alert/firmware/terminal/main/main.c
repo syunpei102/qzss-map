@@ -1,20 +1,32 @@
 // 作業員の端末．眠って待ち，警報が届いたら鳴らし，返事と「退避した」を送る．
 #include "app.h"
+#include "ota.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_pm.h"
 #include "esp_random.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+const __attribute__((section(".rodata_custom_desc"), used)) ota_mark_t ota_mark = {OTA_MAGIC,
+#if CONFIG_GENBA_XIAO
+  BOARD_XIAO,
+#else
+  BOARD_TERMINAL,
+#endif
+  GENBA_VERSION, 0};
 static settings_t set;
 static terminal me;
 static bool looking, radio, lan;             // radio=LoRaの無線機が動く，lan=現場のWi-Fiも使う
 static TaskHandle_t self;
 static bool rang;                            // 新しい警報で鳴り始めた
-enum { HELLO_MS = 3000, HELLOS = 5, HELLO_ONLY_MS = 20000, HELLO_SLOW_MS = 120000 };
+#ifndef PROVE_MS
+#define PROVE_MS 600000                        // 新しいソフトで，基地局と話せるのを待つ時間
+#endif
+enum { HELLO_MS = 3000, HELLOS = 5, HELLO_ONLY_MS = 20000, HELLO_SLOW_MS = 120000, UPDATE_PERCENT = 40 };
 
 static void send_(void *c, const uint8_t *d, size_t n, bool wor) { if (radio) e220_send(d, n, wor); }
 static void lan_(void *c, const uint8_t *d, size_t n) { if (lan) lan_send(d, n); }
@@ -24,7 +36,13 @@ static void save_(void *c, uint32_t ctr, uint16_t alert) { settings_save_state(c
 static uint32_t random_(void *c) { return esp_random(); }
 static uint32_t shown_at;
 static void show_(void *c, tm_state s, uint8_t kind, bool training) {
+  if (s == TM_ALARM) ota_cancel();                     // 警報が先．更新はやめる
   shown_at = now_ms(); rang |= s == TM_ALARM; sound_alarm(s == TM_ALARM ? kind : 0, training);
+}
+static bool powered(void) { return usb_host() || (PIN_CHARGING >= 0 && !gpio_get_level(PIN_CHARGING)); }
+static void update_(void *c, const uint8_t *d, size_t n) {
+  ota_offer(d, n, lan_from(), me.active ? WHY_ALARM : set.lora && !radio ? WHY_RADIO :
+            !powered() && battery_percent() < UPDATE_PERCENT ? WHY_BATTERY : 0);
 }
 static void light(bool red, bool green, bool blue) {   
   gpio_set_level(PIN_RED, red); gpio_set_level(PIN_GREEN, green); gpio_set_level(PIN_BLUE, blue);
@@ -42,6 +60,12 @@ static uint32_t lights(uint32_t now, bool charging, bool full, bool trouble) {
     case TM_SAFE_WAIT: light(false, t / 250 % 2 == 0, false); return 250 - t % 250;            // 送っている途中
     case TM_SAFE_OK: if (t < 10000) { light(false, true, false); return 10000 - t; }           // 届いた
       light(false, t % 3000 < 60, false); return t % 3000 < 60 ? 60 - t % 3000 : 3000 - t % 3000;
+    default: break;
+  }
+  switch (ota_light(now)) {                            // ソフトの更新: 途中=白のゆっくり点滅，成功=緑の速い点滅，失敗=紫のゆっくり点滅
+    case LIGHT_LOADING: { bool a = now / 1000 % 2; light(a, a, a); return 1000 - now % 1000; }
+    case LIGHT_GOOD: light(false, now / 150 % 2, false); return 150 - now % 150;
+    case LIGHT_BAD: { bool a = now / 1000 % 2; light(a, false, a); return 1000 - now % 1000; }
     default: break;
   }
   if (full) { light(false, true, false); return 1000; }
@@ -66,6 +90,7 @@ static void rest(uint32_t ms) {
   ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));         // 無線機，ボタン，Wi-Fiの電文でも起きる
 }
 void app_main(void) {
+  const uint32_t born = now_ms();                      // 再起動しても，時計が0に戻るとは限らない
   settings_load(&set); battery_start();
   gpio_config_t leds = {.pin_bit_mask = 1ULL << PIN_RED | 1ULL << PIN_GREEN | 1ULL << PIN_BLUE, .mode = GPIO_MODE_OUTPUT};
   light(false, false, false); gpio_config(&leds);
@@ -81,10 +106,11 @@ void app_main(void) {
   uint32_t ctr; uint16_t alert; settings_state(&ctr, &alert);
   if (set.ready && (radio || set.ssid[0])) {
     near_start(&set); lan = lan_start(&set, !radio); if (lan) near_share();
-    tm_init(&me, (tm_io){.send = send_, .lan = lan_, .listen = listen_, .show = show_, .look_near = near_, .save = save_, .random = random_},
+    tm_init(&me, (tm_io){.send = send_, .lan = lan_, .listen = listen_, .show = show_, .look_near = near_, .save = save_, .random = random_, .update = update_},
             set.key, set.site, set.id, ctr, alert, now_ms());
     me.lan_only = !radio;
   }
+  ota_start(&set);
   const bool works = set.ready && (radio || lan);
   if (radio) gpio_wakeup_enable(PIN_AUX, GPIO_INTR_LOW_LEVEL);
   gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL);
@@ -97,12 +123,15 @@ void app_main(void) {
     if (radio) gpio_isr_handler_add(PIN_AUX, on_pin, (void *)PIN_AUX);
     gpio_isr_handler_add(PIN_BUTTON, on_pin, (void *)PIN_BUTTON);
   }
-  uint32_t full_until = 0; bool was_charging = false, stuck = false;
+  uint32_t full_until = 0; bool was_charging = false, stuck = false, was_busy = false;
   uint32_t pressed = 0, sensed = 0, awake_until = now_ms() + 3000; bool held = false;
   for (;;) {
     uint32_t now = now_ms(); uint8_t frame[GA_MAX]; int rssi; size_t n; ga_near near[2];
     esp_task_wdt_reset();
     if (settings_console(&set)) sound_once(1);
+    if (ota_proving()) {                               // 新しいソフトの試し運転．基地局と話せたら確定，10分たっても話せなければ前に戻す
+      if (lan && lan_met() && (radio || !set.lora)) ota_proven(); else if (now - born > PROVE_MS && !me.active) ota_give_up();
+    }
     if (!works) {                         // 設定がまだか，無線機の故障．青を速く点滅
       light(false, false, now / 200 % 2); if (usb_host()) vTaskDelay(pdMS_TO_TICKS(20)); else { light(false, false, now / 3000 % 2); nap(3000); } continue;
     }
@@ -116,7 +145,7 @@ void app_main(void) {
     was_charging = charging; if (full_until && (int32_t)(now - full_until) >= 0) full_until = 0;
     if (rang) { rang = false; if (pressed) held = true; }   // 警報の前から押していたボタンを，退避と受け取らない．一度離してもらう
     if (!gpio_get_level(PIN_BUTTON)) {                  // 退避ボタンは2秒の長押し
-      if (!pressed) { pressed = now | 1; held = false; }
+      if (!pressed) { pressed = now | 1; held = false; ota_seen(); }
       if (!held && now - pressed >= 2000) {
         held = true; tm_sense(&me, battery_percent(), true, charging);
         if (me.active) { tm_hold(&me, now); sound_buzz(); } else sound_once(SOUND_TEST);   // 警報がないときは，音の確認
@@ -143,13 +172,16 @@ void app_main(void) {
       }
       was_lost = me.lost;
     }
+    if (ota_busy() != was_busy) { was_busy = !was_busy; lan_fast(was_busy); }
+    uint8_t news[5]; if (lan && lan_met() && ota_report(news)) tm_say(&me, GA_VERSION, news, sizeof news);
+    if (ota_written() && !me.active && !sound_playing()) { vTaskDelay(pdMS_TO_TICKS(300)); esp_restart(); }
     // LoRaをつけた端末では，無線機の故障も青で知らせる．試作機では，基地局からの答えがあるかを見る
     bool trouble = set.lora && !radio ? true : me.lost || (!radio && !lan_met());
     uint32_t next = tm_tick(&me, now_ms()), other = lights(now_ms(), charging, full_until, trouble);
     if (lan_next < next) next = lan_next;
     if (other < next) next = other;
     other = sound_next(now_ms()); if (other < next) next = other;
-    bool stay = (pressed && !stuck) || usb_host() || sound_playing() || near_busy() || (radio && e220_busy()) || (int32_t)(awake_until - now_ms()) > 0;
+    bool stay = (pressed && !stuck) || ota_busy() || usb_host() || sound_playing() || near_busy() || (radio && e220_busy()) || (int32_t)(awake_until - now_ms()) > 0;
     if (lan && stay != locked) { locked = stay; if (stay) esp_pm_lock_acquire(awake); else esp_pm_lock_release(awake); }
     if (stay || next < 20) vTaskDelay(pdMS_TO_TICKS(next < 5 ? 1 : 5)); else if (lan) rest(next > 20000 ? 20000 : next); else nap(next > 60000 ? 60000 : next);
   }

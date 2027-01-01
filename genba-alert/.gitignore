@@ -4,6 +4,10 @@ __pycache__/
 voice_cache/
 radio.key
 office.key
+release.key
+release/
+updates/*.bin
+updates/*.json
 state/
 firmware/*/build*/
 firmware/*/sdkconfig

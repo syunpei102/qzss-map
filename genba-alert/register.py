@@ -14,6 +14,7 @@ import time
 from base_link import first_number
 from protocol import MAX_RELAYS, MAX_TERMINALS
 from site_radio import read_key
+from update import public_key
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -69,6 +70,7 @@ def main():
         parser.error("--no-lora は，端末に --ssid を付けたときだけ使えます")
     if args.what == "terminal":
         values["lora"] = int(not args.no_lora)
+        values["update_key"] = public_key()
     if args.ssid:
         values.update(ssid=args.ssid, password=getpass.getpass("Wi-Fiの合言葉: "))
     import serial

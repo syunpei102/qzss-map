@@ -13,6 +13,7 @@ typedef struct {
   void (*look_near)(void *);                                 // 近くの中継機のWi-Fiを探す．結果はtm_near_foundへ
   void (*save)(void *, uint32_t ctr, uint16_t alert);        // 電源を切っても残す
   uint32_t (*random)(void *);
+  void (*update)(void *, const uint8_t *, size_t);           // 基地局から，ソフトの更新の問い合わせか指示
 } tm_io;
 
 typedef struct {
@@ -40,4 +41,5 @@ void tm_near_found(terminal *, const ga_near near[2], uint32_t now);
 void tm_hold(terminal *, uint32_t now);                      // 退避ボタンの2秒長押し
 void tm_sense(terminal *, uint8_t battery, bool moving, bool usb);
 void tm_lan(terminal *, bool up, uint32_t now);              // 現場のWi-Fiにつながった，または切れた
+void tm_say(terminal *, uint8_t type, const uint8_t *body, size_t len);   // Wi-Fiだけで基地局へ知らせる
 uint32_t tm_tick(terminal *, uint32_t now);                  // 次に呼んでほしいまでのms

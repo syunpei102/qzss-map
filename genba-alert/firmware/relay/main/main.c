@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "device.h"
+#include "ota.h"
 #include "relay.h"
 #include "driver/gpio.h"
 #include "esp_event.h"
@@ -19,6 +20,7 @@
 
 enum { PIN_USB = 3, PIN_RED = 22, PIN_GREEN = 23, PORT = 47100 };
 typedef struct { uint8_t len, data[GA_MAX]; } packet;    // len 0は，無線機かボタンで起きた印
+const __attribute__((section(".rodata_custom_desc"), used)) ota_mark_t ota_mark = {OTA_MAGIC, BOARD_RELAY, GENBA_VERSION, 0};   // 中継機の更新は，まだUSBだけ
 static settings_t set;
 static relay me;
 static QueueHandle_t queue;

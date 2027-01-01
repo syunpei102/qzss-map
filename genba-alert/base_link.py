@@ -128,6 +128,7 @@ class BaseLink:
         self.path = path                              # 今の警報を残すファイル
         self.ended_at, self.end_told = None, {}       # 警報を終えた時刻と，端末ごとに終わりを伝え直した時刻
         self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
+        self.on_version = None                        # 端末のソフトの版と，更新のようす．update.pyが入れる
 
     # ---- 送る
     def _seal(self, kind, body):
@@ -310,6 +311,11 @@ class BaseLink:
             self._run()
             return self.survey["ends"] - zero
 
+    def tell_update(self, terminal, body=b""):
+        """ソフトの更新の指示．中身がなければ，今の版を聞くだけ．Wi-Fiだけで送る．"""
+        with self.lock:
+            self.lan.send(self._seal(p.UPDATE, bytes((terminal,)) + body), terminal - p.RELAY)
+
     # ---- 受ける
     def receive(self, data, rssi=None, relay=None):
         """relayは，LANで届いたときの中継機の番号(端末なら，番号からp.RELAYを引いた負の数)．電波で届いたときはNone．正しい電文ならTrue．"""
@@ -344,6 +350,9 @@ class BaseLink:
                 number, round_, flags, battery = struct.unpack_from("<HBBB", frame.body)
                 self._reply(number, frame.sender, frame.ctr & 255, flags, battery, rssi, frame.body[5:11], self.names[0], lan)
                 self._end_again(frame.sender, lan)
+            elif frame.type == p.VERSION and len(frame.body) >= 5 and lan:
+                if self.on_version:
+                    self.on_version(frame.sender, *struct.unpack_from("<BHBB", frame.body))
             elif frame.type == p.BEAT and len(frame.body) >= 2:
                 self.hub.terminal_seen(frame.sender, frame.body[0], frame.body[1])
                 self._at(self.clock() + 0.2, lambda: self._beatack(frame.sender, relay is not None))

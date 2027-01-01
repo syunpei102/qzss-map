@@ -127,9 +127,11 @@ bool tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
       plan_near(t, now, now);                      // 答えた中継機は，この電文を機にWi-Fiを出している
       t->quiet_at = now + QUIET_MS; listen(t, true);
     }
-  }
+  } else if (f.type == GA_UPDATE && from_base && f.len >= 1 && f.body[0] == t->id && t->io.update)
+    t->io.update(t->io.ctx, f.body + 1, f.len - 1);
   return from_base;
 }
+void tm_say(terminal *t, uint8_t type, const uint8_t *body, size_t len) { emit(t, type, body, len, 0); }
 void tm_hold(terminal *t, uint32_t now) {
   if (!t->active || t->state >= TM_SAFE_WAIT) return;
   set(t, TM_SAFE_WAIT); t->safe_tries = 0; t->quiet_at = now + QUIET_MS; listen(t, true);

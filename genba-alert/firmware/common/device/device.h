@@ -14,7 +14,9 @@ enum { PIN_BATTERY = 0, PIN_AUX = 1, PIN_BUTTON = 2, PIN_LORA_TX = 18, PIN_LORA_
 typedef struct {
   uint8_t site, id, channel, wifi_channel, key[GA_KEY];
   char ssid[33], password[65];
+  uint8_t update_key[64];            // ソフトの署名を確かめる公開鍵
   bool lora;                         // falseは，LoRaの無線機をつけない試作機
+  bool signed_;                      // 公開鍵が登録してある
   bool ready;                        // 現場，番号，鍵がそろった
 } settings_t;
 
@@ -23,6 +25,8 @@ void settings_state(uint32_t *ctr, uint16_t *alert);
 void settings_save_state(uint32_t ctr, uint16_t alert);
 // USBでつながったパソコンからの1行の命令を処理する．テストの依頼があればtrue
 bool settings_console(settings_t *);
+uint16_t settings_tried(void);        // 入れ替えを試している版．0はなし
+void settings_try(uint16_t version);
 bool usb_host(void);
 
 bool e220_start(uint8_t channel);     // 設定が違うときだけ書き直す

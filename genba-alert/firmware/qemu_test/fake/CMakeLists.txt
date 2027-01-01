@@ -1,0 +1,14 @@
+idf_component_register(SRCS fake.c REQUIRES driver esp_wifi esp_netif esp_event esp_eth esp_pm esp_adc esp_timer lwip WHOLE_ARCHIVE)
+set_source_files_properties(fake.c PROPERTIES COMPILE_DEFINITIONS "TEST_BROKEN=${TEST_BROKEN}+0")
+foreach(f
+  i2s_new_channel i2s_channel_init_std_mode i2s_channel_enable i2s_channel_disable i2s_channel_write
+  gpio_config gpio_set_level gpio_get_level gpio_install_isr_service gpio_isr_handler_add gpio_intr_enable gpio_intr_disable
+  gpio_wakeup_enable gpio_wakeup_disable gpio_sleep_sel_dis
+  adc_oneshot_new_unit adc_oneshot_config_channel adc_oneshot_read adc_cali_create_scheme_curve_fitting adc_cali_raw_to_voltage
+  i2c_new_master_bus i2c_master_bus_add_device i2c_master_transmit i2c_master_transmit_receive
+  esp_pm_configure esp_pm_lock_create esp_pm_lock_acquire esp_pm_lock_release
+  usb_serial_jtag_driver_install usb_serial_jtag_is_connected usb_serial_jtag_read_bytes usb_serial_jtag_write_bytes
+  esp_netif_create_default_wifi_sta esp_wifi_init esp_wifi_deinit esp_wifi_start esp_wifi_stop esp_wifi_connect esp_wifi_disconnect
+  esp_wifi_set_ps esp_wifi_set_mode esp_wifi_set_storage esp_wifi_set_config esp_wifi_set_country_code esp_wifi_set_bandwidth lwip_recvfrom esp_restart_noos)
+  target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${f}")
+endforeach()

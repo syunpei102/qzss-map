@@ -63,6 +63,8 @@ port = "/dev/serial0"
 m0_gpio = 22
 m1_gpio = 27
 aux_gpio = 17
+# 管理者が配信した端末のソフトを，1時間ごとに確かめる．見つかると画面に「アップデートがあります」と出る．"" なら確かめない
+# update_url = "https://..."
 # 退避の状況の画面．screen_lan = true で，同じLANのタブレットからも見る(6桁以上の pin が必要)
 screen_port = 8090
 screen_lan = false

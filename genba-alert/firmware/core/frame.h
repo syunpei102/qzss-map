@@ -34,7 +34,7 @@
 #define GA_ENTRIES 15         // LoRaの1電文に入る返事の数
 
 enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS, GA_LANACK,
-       GA_HOP, GA_SURVEY, GA_RANGES };
+       GA_HOP, GA_SURVEY, GA_RANGES, GA_VERSION, GA_UPDATE };                     // あとの2つは，ソフトの更新．Wi-Fiだけで使う
 enum { GA_F_TRAINING = 1, GA_F_END = 2 };                                       // 警報の印
 enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16, GA_R_ACTIVE = 32 };
 

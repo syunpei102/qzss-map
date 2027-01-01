@@ -23,6 +23,8 @@ bool lan_met(void);                              // つながってから，基�
 void lan_send(const uint8_t *, size_t);
 size_t lan_receive(uint8_t out[GA_MAX]);         // なければ0
 void lan_trust(void);                            // 今受け取った電文は，基地局の新しいもの．返事の宛先にする
+uint32_t lan_from(void);                          // 最後に受け取った電文の送り元
+void lan_fast(bool);                             // ソフトを受け取る間だけ，Wi-Fiを眠らせない
 void lan_forget(void);                           // 答えがない．全員あてに戻す
 uint32_t lan_tick(uint32_t now, bool active, bool usb);
 void lan_pause(void);

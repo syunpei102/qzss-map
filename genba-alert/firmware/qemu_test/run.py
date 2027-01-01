@@ -1,0 +1,358 @@
+"""仮想のマイコンで端末のソフトを動かし，登録，警報の音，ボタン，更新，失敗したときの戻りを，通しで確かめる．
+
+  python3 run.py <qemu-system-riscv32> <試験用のファイルのフォルダー> [123]     1=音とボタン 2=正しい更新 3=失敗する更新
+フォルダーには，flash1_0.bin(最初に書く全体)と，更新用の v2_0.bin(正常)，v3_1.bin(起動してすぐ止まる)，v4_2.bin(Wi-Fiにつながらない)，v5_0.bin(正常)を置く．
+パソコン側は，本物の try_wifi.py，register.py，update.py をそのまま使う．
+"""
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "..")
+sys.path.insert(0, ROOT)
+import numpy as np  # noqa: E402
+from functools import partial  # noqa: E402
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+import publish  # noqa: E402
+import register  # noqa: E402
+import try_wifi  # noqa: E402
+import update  # noqa: E402
+from base_link import first_number  # noqa: E402
+from site_radio import read_key  # noqa: E402
+
+RED, GREEN, BLUE, AMP = 16, 6, 0, 23
+VOICE = os.path.join(HERE, "..", "terminal", "main", "voice")
+
+
+def sound(*names, gain=240):
+    """その並びで鳴るはずの波の，(長さ，確認の値)．"""
+    x = b"".join(open(os.path.join(VOICE, n + ".pcm"), "rb").read() for n in names)
+    wave = ((np.frombuffer(x, np.uint8).astype(np.int32) - 128) * gain).astype("<i2").tobytes()
+    return len(x), f"{zlib.crc32(wave):08x}"
+
+
+class Board:
+    """仮想のマイコン1台．USBの線の代わりにTCPでつなぐ．"""
+
+    def __init__(self, qemu, flash, folder, log):
+        self.log = log
+        efuse = os.path.join(folder, "efuse.bin")
+        with open(efuse, "wb") as f:                 # チップの版 0.3，電池測定の校正済み
+            f.write(bytes(38) + b"\x0c" + bytes(25) + b"\x01" + bytes(1024 - 65))
+        self.monitor = os.path.join(folder, "monitor")
+        self.command = lambda port: [qemu, "-M", "esp32c3", "-display", "none", *os.environ.get("QEMU_MORE", "").split(), "-monitor", f"unix:{self.monitor},server,nowait",
+                                      "-drive", f"file={flash},if=mtd,format=raw", "-drive", f"file={efuse},if=none,format=raw,id=efuse",
+                                      "-global", "driver=nvram.esp32c3.efuse,property=drive,value=efuse",
+                                      "-global", "driver=timer.esp32c3.timg,property=wdt_disable,value=true",
+                                      "-nic", "user,model=open_eth,id=lan", *(["-object", f"filter-dump,id=dump,netdev=lan,file={os.environ['PCAP']}"] if "PCAP" in os.environ else []), "-serial", f"tcp:127.0.0.1:{port}"]
+        self.off = False
+        boards.append(self)
+        self._on()
+        self.text, self.lock, self.in_waiting, self.taken = [], threading.Lock(), 0, 0
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _on(self):
+        server = socket.create_server(("127.0.0.1", 0))
+        server.settimeout(20)
+        self.proc = subprocess.Popen(self.command(server.getsockname()[1]))
+        self.line, _ = server.accept()
+        server.close()
+
+    def stop(self):
+        self.off = True
+        self.proc.kill()
+        self.proc.wait()
+
+    def _read(self):
+        rest = b""
+        while got := self.line.recv(4096):
+            *lines, rest = (rest + got).split(b"\n")
+            with open(self.log, "ab") as f:
+                f.writelines(x + b"\n" for x in lines)
+            with self.lock:
+                self.text += [(time.monotonic(), x.decode("utf-8", "replace").strip("\r")) for x in lines]
+            if any(x.startswith(b"@restart") for x in lines) and not self.off:      # フラッシュメモリーの中身だけを残して，入れ直す
+                self.proc.kill()
+                self.proc.wait()
+                self._on()
+                rest = b""
+
+    def stalled(self):
+        """仮想のマイコン(QEMU 9.0.0)の側の不具合で止まったか．
+        タイマーの割り込みが許可されて発生中で，CPUも受け付ける状態なのに，2秒間ずっと同じ所で待っている．本物のチップでは起こらない．"""
+        seen = set()
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.connect(self.monitor)
+                for _ in range(5):
+                    s.sendall(b"info registers\nxp /1xw 0x60023070\n")
+                    time.sleep(.4)
+                    x = s.recv(1 << 20).decode("latin1").replace("\r", "")
+                    pc, status, st = (re.search(p, x) for p in (r"\n pc +(\w+)", r"\n mstatus +(\w+)", r"\n0+60023070: 0x(\w+)"))
+                    seen.add((pc[1], int(status[1], 16) & 8, int(st[1], 16) & 1))
+        except (OSError, TypeError):
+            return False
+        return len(seen) == 1 and min(seen)[1:] == (8, 1)
+
+    # register.py が使うUSBの口
+    def write(self, data):
+        self.taken = len(self.text)
+        self.line.sendall(data)
+
+    def read(self, _):
+        time.sleep(.02)
+        with self.lock:
+            got = "".join(x + "\n" for _, x in self.text[self.taken:])
+            self.taken = len(self.text)
+        return got.encode()
+
+    def find(self, pattern, since=0):
+        with self.lock:
+            return [(t, m) for t, x in self.text[since:] if (m := re.search(pattern, x))]
+
+    def wait(self, pattern, seconds, since=0):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if got := self.find(pattern, since):
+                return got[0]
+            time.sleep(.02)
+        raise AssertionError(f"「{pattern}」が{seconds}秒以内に出ない．最後の記録:\n" + "\n".join(x for _, x in self.text[-25:]))
+
+    def mark(self):
+        return len(self.text)
+
+    def press(self, seconds):
+        self.line.sendall(b"!button 0\n")
+        time.sleep(seconds)
+        self.line.sendall(b"!button 1\n")
+
+    def blinks(self, pin, seconds):
+        at = self.mark()
+        time.sleep(seconds)
+        return sum(m[1] == "1" for _, m in self.find(rf"^@pin {pin} (\d) ", at))
+
+
+failed, boards = [], []
+
+
+class Stalled(Exception):
+    pass
+
+
+def check(name, ok, more=""):
+    print(("✅ " if ok else "❌ ") + name + (f"  ({more})" if more else ""), flush=True)
+    if not ok:
+        if boards and boards[-1].stalled():
+            raise Stalled
+        failed.append(name)
+
+
+def until(job, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if job():
+            return True
+        time.sleep(.05)
+    return False
+
+
+def heard(board, since, names, seconds):
+    """次に鳴り終わった音が，names のとおりかを確かめる．"""
+    _, m = board.wait(r"^@audio t=\d+ n=(\d+) crc=(\w+) gaps=(\d+)", seconds, since)
+    want = sound(*names)
+    return (int(m[1]), m[2]) == want, f"{int(m[1]) / 16000:.1f}秒，値{m[2]}，途切れ{m[3]}回", int(m[3])
+
+
+def main(qemu, files, parts="123"):
+    folder = tempfile.mkdtemp(prefix="genba-qemu-")
+    flash = os.path.join(folder, "flash.bin")
+    open(os.path.join(files, f"log{parts}.txt"), "wb").close()
+    shutil.copy(os.path.join(files, "flash2_0.bin" if parts == "3" else "flash1_0.bin"), flash)
+    register.make_keys(folder)
+    publish.make_key(folder)
+    feed = os.path.join(folder, "feed")               # 管理者が配信する場所(GitHubの代わり)
+    os.makedirs(feed)
+    web = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=feed))
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    system = try_wifi.make_system(screen=0, folder=folder, home=folder, update_url=f"http://127.0.0.1:{web.server_port}/latest.json")
+    system.start(resume=False)
+    board = Board(qemu, flash, folder, os.path.join(files, f"log{parts}.txt"))
+    status = lambda: system.hub.state()["people"][0].get("code")  # noqa: E731
+    row = lambda: (system.updates.state()["rows"] or [dict(text="", ok=True)])[0]  # noqa: E731
+    try:
+        board.wait(r"^@i2s rate=16000 bclk=22 ws=17 dout=5", 30)
+        check("起動する", True)
+        values = dict(site=1, id=1, channel=0, wifi_channel=1, lora=0, key=read_key(os.path.join(folder, "radio.key")).hex(), ctr=first_number(),
+                      update_key=update.public_key(folder), ssid="test-wifi", password="test-pass")
+        register.write(board, values)
+        at = board.mark()
+        register.ask(board, "restart")
+        check("鍵とWi-Fiの登録が，再起動しても残る", "test-wifi" in board.wait(r"^@wifi ssid=(.*)", 30, at)[1][1])
+        check("パソコンとWi-Fiでつながる", until(lambda: 1 in system.hub.terminals, 30))
+        at = board.mark()
+        board.press(2.5)
+        ok, more, _ = heard(board, at, ["siren", "training"], 20)
+        check("ボタンの長押しで，音の確認が鳴る", ok, more)
+
+        if "1" in parts:
+            for key, kind in zip("1234", ("kind1", "kind2", "kind3", "kind4")):
+                at, began = board.mark(), time.monotonic()
+                try_wifi.act(system, key)
+                t, _ = board.wait(r"^@sound", 10, at)
+                ok, more, gaps = heard(board, at, ["siren", "training", kind], 30)
+                check(f"警報{key}の音が，保存した音とぴったり同じ", ok and not gaps, more + f"，送ってから{t - began:.2f}秒で鳴り始め")
+            check("鳴っている間，赤が点滅する", board.blinks(RED, 2) >= 3)
+            check("鳴ったことがパソコンに届く", until(lambda: status() == "waiting", 15))
+            at = board.mark()
+            board.press(2.4)
+            check("退避のボタンが，パソコンに届く", until(lambda: status() == "safe", 15))
+            at = board.mark()
+            time.sleep(5)
+            check("退避のあとは鳴らない", not board.find(r"^@sound", at))
+            try_wifi.act(system, "0")
+            time.sleep(2)
+            at = board.mark()
+            try_wifi.act(system, "5")
+            ok, more, gaps = heard(board, at, ["chime", "kind5"], 30)
+            check("帰還命令の音が，保存した音とぴったり同じ", ok and not gaps, more)
+            at = board.mark()
+            try_wifi.act(system, "0")
+            time.sleep(4)
+            at = board.mark()
+            time.sleep(4)
+            check("終わりの合図で止まる", not board.find(r"^@sound", at))
+
+        # ---- 更新
+        def put(name, note=""):
+            """管理者が配信し，現場の画面が見つける．"""
+            publish.make([os.path.join(files, name)], note, folder, feed)
+            with system.updates.lock:
+                os.makedirs(os.path.join(folder, "updates"), exist_ok=True)
+                for old in os.listdir(os.path.join(folder, "updates")):
+                    os.remove(os.path.join(folder, "updates", old))
+            system.updates.ask()
+            return until(lambda: "受け取り" in system.updates.state()["checked"], 20)
+
+        def renew(seconds):
+            at = board.mark()
+            system.updates.start()
+            done = until(lambda: not system.updates.state()["busy"], seconds)
+            return at, done, row()
+
+        version = lambda: int(re.search(r"version=(\d+)", register.ask(board, "show"))[1])  # noqa: E731
+        if "2" in parts:
+            check("端末の版が，つながるとすぐ画面に出る", row()["text"] == "版1", row()["text"])
+            check("配信がないうちは，画面に出ない", not system.updates.state()["available"])
+            found = put("v2_0.bin", "音を大きくしました")
+            u = system.updates.state()
+            check("配信すると，画面に「アップデートがあります」と出る", found and u["available"] and u["newest"] == 2 and u["note"] == "音を大きくしました", u["checked"])
+            true_find, other = system.updates.find, tempfile.mkdtemp(dir=folder)
+            publish.make_key(other)                       # 別の鍵で署名した，偽の指示
+            system.updates.find = lambda: {b: (i, publish.sign(i, other)) for b, (i, _) in true_find().items()}
+            _, done, r = renew(60)
+            system.updates.find = true_find
+            check("別の鍵で署名した更新を，端末が断る", done and not r["ok"] and "署名" in r["text"] and version() == 1, r["text"])
+            check("失敗のライト(紫)がつく", board.blinks(RED, 4.2) >= 1 and board.blinks(BLUE, 4.2) >= 1)
+
+            board.line.sendall(b"!usb 0\n!battery 3650\n")
+            _, done, r = renew(60)
+            board.line.sendall(b"!usb 1\n!battery 4000\n")
+            check("電池が少ないと始めない", done and not r["ok"] and "電池" in r["text"], r["text"])
+
+            # 送っている途中に警報
+            at = board.mark()
+            system.updates.start()
+            until(lambda: (system.updates.now or {}).get("percent", 0) >= 10, 60)
+            white = board.find(rf"^@pin {GREEN} 1", at)
+            went, began = (system.updates.now or {}).get("percent"), time.monotonic()
+            at = board.mark()
+            try_wifi.act(system, "1")
+            t, _ = board.wait(r"^@sound", 10, at)
+            ok, more, gaps = heard(board, at, ["siren", "training", "kind1"], 30)
+            check("更新の途中でも，警報が先に鳴る", ok and not gaps, f"{went}%のところで警報，{t - began:.2f}秒で鳴り始め，" + more)
+            until(lambda: not system.updates.state()["busy"], 60)
+            check("更新は中止され，前のソフトのまま", "警報" in row()["text"] and version() == 1, row()["text"])
+            try_wifi.act(system, "0")
+            time.sleep(3)
+
+            at, done, r = renew(150)
+            check("正しい更新が入り，新しいソフトで動く", done and r["ok"] and version() == 2, r["text"])
+            check("更新の途中のライト(白)が点滅した", len(board.find(rf"^@pin {GREEN} 1", at)) >= 2 or bool(white))
+            check("成功のライト(緑の速い点滅)がつく", board.blinks(GREEN, 2) >= 5)
+            at = board.mark()
+            try_wifi.act(system, "2")
+            ok, more, gaps = heard(board, at, ["siren", "training", "kind2"], 30)
+            check("更新したあとも，警報が正しく鳴る", ok and not gaps, more)
+            board.press(2.4)
+            check("更新したあとも，ボタンが届く", until(lambda: status() == "safe", 15))
+            try_wifi.act(system, "0")
+            time.sleep(3)
+            _, done, r = renew(60)
+            check("同じ版は，もう一度送らない", done and r["ok"] and "もう新しい" in r["text"], r["text"])
+
+        if "3" in parts:
+            put("v3_1.bin")
+            at, done, r = renew(200)
+            crashed = board.find(r"abort\(\) was called", at)
+            check("起動してすぐ止まるソフトは，前のソフトに戻る", done and not r["ok"] and len(crashed) == 1 and version() == 2, r["text"])
+            check("戻ったときも，失敗のライト(紫)がつく", board.blinks(RED, 4.2) >= 1 and board.blinks(BLUE, 4.2) >= 1)
+            put("v4_2.bin")
+            at, done, r = renew(200)
+            check("つながらなくなるソフトは，前のソフトに戻る", done and not r["ok"] and version() == 2, r["text"])
+            at = board.mark()
+            try_wifi.act(system, "3")
+            ok, more, gaps = heard(board, at, ["siren", "training", "kind3"], 30)
+            check("戻ったあとも，警報が正しく鳴る", ok and not gaps, more)
+            try_wifi.act(system, "0")
+
+            # 更新の途中で電源が切れた
+            if "v5_0.bin" in os.listdir(files) and put("v5_0.bin"):
+                time.sleep(3)
+                system.updates.start()
+                cut = until(lambda: (system.updates.now or {}).get("percent", 0) >= 50, 60)
+                board.stop()
+                old, board = board, Board(qemu, flash, folder, os.path.join(files, f"log{parts}.txt"))
+                until(lambda: not system.updates.state()["busy"], 90)
+                check("更新の途中で電源が切れても，前のソフトで起動する", cut and version() == 2, row()["text"])
+                time.sleep(3)
+                at = board.mark()
+                try_wifi.act(system, "4")
+                ok, more, gaps = heard(board, at, ["siren", "training", "kind4"], 30)
+                check("そのあとも，警報が正しく鳴る", ok and not gaps, more)
+                try_wifi.act(system, "0")
+                time.sleep(3)
+                _, done, r = renew(150)
+                check("もう一度更新すると，入る", done and r["ok"] and version() == 5, r["text"])
+                board.text[:0] = old.text
+        bad = board.find(r"^@bad|Guru|panic|assert|WDT|Backtrace|Brownout")
+        check("異常な止まり方がない(わざと壊したソフトを除く)", not bad and len(board.find(r"abort\(\) was called")) == ("3" in parts), f"記録{len(board.text)}行" + "".join("，" + m.string[:80] for _, m in bad[:3]))
+    except AssertionError:
+        if board.stalled():
+            raise Stalled from None
+        raise
+    finally:
+        board.stop()
+    print(f"\n{'すべて合格' if not failed else f'不合格 {len(failed)}件: ' + '，'.join(failed)}")
+    return bool(failed)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(*sys.argv[1:4]))
+    except (Exception, KeyboardInterrupt) as e:
+        stall = isinstance(e, Stalled) or bool(boards and boards[-1].stalled())
+        for b in boards:
+            b.stop()
+        if not stall:
+            raise
+        print("⏸ 仮想のマイコンの側の不具合で止まった．この回は数えず，やり直す", flush=True)
+        sys.exit(3)

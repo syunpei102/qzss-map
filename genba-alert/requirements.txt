@@ -2,3 +2,4 @@
 azarashi==0.16.4
 pyserial==3.5
 numpy
+cryptography

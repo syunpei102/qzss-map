@@ -18,11 +18,13 @@ import protocol as p
 import register
 from base_link import first_number, read_state, write_state
 from site_radio import SiteSystem, read_key
+from publish import make_key
+from update import HERE, public_key
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "try_wifi")   # 本番の鍵や記録と混ぜない
 KINDS = {"1": (p.QUAKE, "地震(訓練)"), "2": (p.HIGH_GROUND, "津波・高い所へ(訓練)"),
          "3": (p.SLOPE_RIVER, "大雨・斜面や川から離れる(訓練)"), "4": (p.ASK, "事務所の指示を聞く(訓練)")}
-MENU = "1=地震 2=津波 3=大雨 4=指示を聞く 5=帰還命令 0=終える q=やめる"
+MENU = "1=地震 2=津波 3=大雨 4=指示を聞く 5=帰還命令 0=終える u=端末のソフトを更新 q=やめる"
 
 
 def find_port():
@@ -45,7 +47,7 @@ def setup(number, port, lora, folder=FOLDER):
     register.make_keys(folder)
     values = dict(site=1, id=number, channel=0, wifi_channel=1, lora=int(lora),
                   key=read_key(os.path.join(folder, "radio.key")).hex(), ctr=first_number(),
-                  ssid=ask_name(), password=getpass.getpass("Wi-Fiの合言葉(画面には出ません): "))
+                  update_key=make_key() and public_key(), ssid=ask_name(), password=getpass.getpass("Wi-Fiの合言葉(画面には出ません): "))
     import serial
     with serial.Serial(port or find_port(), 115200, timeout=.2) as line:
         register.write(line, values)
@@ -60,10 +62,10 @@ def highest(folder=FOLDER):
     return int(read_state(os.path.join(folder, "terminals.json")).get("count", 1))
 
 
-def make_system(terminals=1, screen=8090, lan=None, folder=FOLDER):
+def make_system(terminals=1, screen=8090, lan=None, folder=FOLDER, home=HERE, **more):
     config = dict(terminals=dict(site=1, lora=False, screen_port=screen, map_port=0, base_name="パソコン",
-                                 names={str(n): f"試作機{n}" for n in range(1, terminals + 1)}))
-    system = SiteSystem(config, lan=lan, folder=folder)
+                                 names={str(n): f"試作機{n}" for n in range(1, terminals + 1)}, **more))
+    system = SiteSystem(config, lan=lan, folder=folder, home=home)
     system.hub.troubles["試験"] = "Wi-Fiでの試験中です．衛星からの通報は受けていません"
     return system
 
@@ -78,6 +80,9 @@ def act(system, key):
             system.order(True)
         elif key == "0":
             system.link.end()
+        elif key == "u":
+            system.updates.start()
+            print("  更新を始めました．端末のライト: 途中=白のゆっくり点滅，成功=緑の速い点滅，失敗=紫のゆっくり点滅")
     except ValueError as e:
         print(e)
     return key != "q"
@@ -133,6 +138,8 @@ def main():
             time.sleep(6 if key and key in "12345" else .5)
             for n, person in enumerate(system.hub.state()["people"], 1):
                 print(f"  {person['name']}: {status(system, n, person)}")
+            for row in system.updates.state()["rows"]:
+                print(f"  {row['name']}のソフト: {row['text']}")
             for text in list(system.hub.troubles.values())[1:]:
                 print(f"  ⚠️ {text}")
     except (EOFError, KeyboardInterrupt):

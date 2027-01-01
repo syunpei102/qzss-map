@@ -13,8 +13,9 @@
 
 1. 基地局のラズパイに，無線機E220を下の表のとおりにつなぐ．
 2. `python3 register.py keys` で，この現場の鍵を作る．
-3. `config.toml` の `[terminals]` を `enabled = true` にする．
-4. 端末と中継機を1台ずつUSBでつなぎ，番号と鍵を書き込む．
+3. 管理者から受け取った `release.pub` を `genba-alert` フォルダーに置く．ソフトの更新の署名を確かめるのに使う．管理者は，はじめに1回だけ `python3 publish.py key` で作る．
+4. `config.toml` の `[terminals]` を `enabled = true` にする．
+5. 端末と中継機を1台ずつUSBでつなぎ，番号と鍵を書き込む．
 
 ```bash
 python3 register.py terminal 3 --port /dev/ttyACM0

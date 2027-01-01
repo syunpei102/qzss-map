@@ -8,7 +8,7 @@ import hmac
 import struct
 from dataclasses import dataclass
 
-ALERT, REPLY, ACK, BEAT, BEATACK, REPORT, STATUS, LANACK, HOP, SURVEY, RANGES = range(1, 12)
+ALERT, REPLY, ACK, BEAT, BEATACK, REPORT, STATUS, LANACK, HOP, SURVEY, RANGES, VERSION, UPDATE = range(1, 14)
 TRAINING, END = 1, 2                                   # 警報の印
 R_SAFE, R_MOVING, R_LOWBATT, R_USB, R_LAN, R_ACTIVE = 1, 2, 4, 8, 16, 32
 QUAKE, HIGH_GROUND, SLOPE_RIVER, ASK, RETURN = 1, 2, 3, 4, 5   # 端末が鳴らし分ける種類．RETURNは災害ではなく，画面からの帰還命令

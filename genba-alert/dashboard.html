@@ -17,7 +17,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,"Noto Sans JP",sans-serif;overflow-x:clip}
 header,main,#lost,#demo{padding-inline:max(16px,3vw)}
 header{background:var(--band);color:#fff;padding-block:14px 18px}header.calm{background:#24452f}header.back{background:#1d4a80}
-#order{margin:0 0 18px}#order .go{background:#1d4a80;border-color:#1d4a80;color:#fff}#order p{margin:0 0 8px}#sure{border:2px solid var(--ink);border-radius:8px;padding:12px 14px;max-width:640px}
+#order{margin:0 0 18px}#news{border:2px solid #1d4a80;border-radius:8px;padding:12px 14px;margin:0 0 18px;max-width:640px}#news p{margin:0 0 8px;font-weight:700}#news .go{background:#1d4a80;border-color:#1d4a80;color:#fff}#order .go{background:#1d4a80;border-color:#1d4a80;color:#fff}#order p{margin:0 0 8px}#sure{border:2px solid var(--ink);border-radius:8px;padding:12px 14px;max-width:640px}
 h1{font-size:clamp(22px,3.6vw,36px);line-height:1.2;margin:0}header p{margin:2px 0 0;font-size:15px}
 #demo{background:#ffd400;color:#16181b;font-weight:700;font-size:14px;padding-block:6px}
 #lost{background:#16181b;color:#fff;font-weight:700;padding-block:12px}
@@ -75,6 +75,7 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 <main>
 <form id="pin" hidden><h2>暗証番号を入れてください</h2><label for="code">6桁以上の数字</label><input id="code" type="password" inputmode="numeric" autocomplete="off"><button class="go">開く</button><p id="pinmsg" role="alert"></p></form>
 <div id="view" hidden>
+<div id="news" role="status" hidden><p id="n-text"></p><button id="n-go" class="go">端末を更新する</button></div>
 <div id="order" hidden><button id="o-open"></button><div id="sure" role="group" aria-labelledby="o-ask" hidden><p id="o-ask"></p><div class="row"><button id="o-yes" class="go"></button><button id="o-no">やめる</button></div></div><p id="o-msg" class="warn" role="alert"></p></div>
 <ul id="sum" aria-live="polite"></ul>
 <div class="cols">
@@ -84,6 +85,7 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 <details><summary id="dh">確認できた人</summary><ul id="done"></ul></details></section>
 </div>
 <details open><summary>記録</summary><ol id="log"></ol></details>
+<details id="soft" hidden><summary>端末のソフト</summary><p id="u-msg" role="status"></p><ul id="u-list"></ul><div class="row"><button id="u-go">1台ずつ更新する</button><button id="u-look">配信を確かめる</button></div><p id="u-at" class="note"></p><p class="note">更新は1台ずつで，数分かかります．端末のライト: 途中は白のゆっくり点滅，成功は緑の速い点滅，失敗は紫のゆっくり点滅．警報が来たら中止し，警報を先に鳴らします．</p></details>
 </div>
 <div id="place" hidden><div class="cols">
 <section><h2>中継機の位置を決める</h2><div id="pmap"></div><p class="note" id="scale"></p></section>
@@ -141,8 +143,21 @@ function draw(){
     }else{const q=el('p','',p.seen==null?'端末からまだ連絡がありません':`端末の連絡 ${ago(p.seen)}・電池${p.battery}%`);if(p.seen==null||p.seen>5400||p.battery<=20)q.className='old';d.append(q)}l.append(d);return l}));
   $('dh').textContent=`確認できた人 ${ok.length}人`;
   $('done').replaceChildren(...ok.map(p=>el('li','',p.name)));
+  drawSoft();
   $('log').replaceChildren(...S.log.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,e.text);return l}));
 }
+// 端末のソフトの更新．始めるだけで，進み方は基地局が決める
+function drawSoft(){
+  const u=S.updates;$('soft').hidden=!u;$('news').hidden=!u||!!S.alert||!(u.busy||u.available);if(!u)return;
+  const run=u.rows.find(r=>/送って|指示|呼んで|確かめて/.test(r.text));$('n-go').hidden=u.busy;$('u-at').textContent='配信: '+u.checked;
+  $('n-text').textContent=u.busy?`端末を更新しています．${run?run.name+': '+run.text:''}`:`アップデートがあります(版${u.newest})${u.note?'．'+u.note:''}`;
+  $('u-list').replaceChildren(...u.rows.map(r=>el('li','',`${r.name}　${r.text}${r.newer&&!u.busy?'(新しいソフトがあります)':''}`)));
+  $('u-go').disabled=u.busy||!u.ready||!!S.alert;
+  $('u-go').textContent=u.busy?'更新しています':u.ready?`版${u.newest}へ1台ずつ更新する`:'配信されたソフトがありません'}
+const soft=async d=>{$('u-go').disabled=true;$('u-msg').textContent='';
+  try{await ask('/api/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({do:d})});await call()}
+  catch(e){$('u-msg').textContent=/[ぁ-ん]/.test(e.message)?e.message:'始まったか分かりません．下の表示を見てください';$('soft').open=true}if(S)draw()};
+$('u-go').onclick=$('n-go').onclick=()=>soft('start');$('u-look').onclick=()=>soft('look');
 // 帰還命令．災害の警報が出ている間は出せず，災害の警報は止められない
 let asked=null,sending=false;
 function drawOrder(a,back){

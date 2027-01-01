@@ -13,6 +13,7 @@ import protocol as p
 from base_link import BaseLink, Counter, read_state, write_state
 from dashboard import Hub, make_server
 from layout import Layout
+from update import FEED, Updater
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAN_PORT = 47100
@@ -186,7 +187,7 @@ RETURN_TEXT = "緊急の連絡です。ただちに作業を中止し、事務�
 class SiteSystem:
     """[terminals] の設定から，無線，LAN，画面，本社への知らせをまとめて動かす．"""
 
-    def __init__(self, config, radio=None, lan=None, folder=HERE):
+    def __init__(self, config, radio=None, lan=None, folder=HERE, home=HERE):
         c = config["terminals"]
         names = {int(k): str(v) for k, v in c["names"].items()}
         places = {c.get("base_name", "基地局"): tuple(c.get("base_place", (50, 50)))}
@@ -209,9 +210,10 @@ class SiteSystem:
         self.hub.satellite_lost_s = config.get("receiver", {}).get("lost_seconds", 300)
         self.ticked = time.monotonic()
         self.announcer = None                # 事務所の放送．main.pyが入れる
+        self.updates = Updater(self.link, home, c.get("update_port", 47101), c.get("update_url", FEED))
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
-                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout, order=self.order)
+                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout, order=self.order, updates=self.updates)
         self.office = None
         if "office" in config:
             from office import Uploader
@@ -220,7 +222,7 @@ class SiteSystem:
     def start(self, resume=True):
         if resume:
             self.link.resume()
-        jobs = [self._radio_forever, self._tick_forever, self.server.serve_forever, lambda: self.lan.receive_forever(self.link)]
+        jobs = [self._radio_forever, self._tick_forever, self.server.serve_forever, lambda: self.lan.receive_forever(self.link), *self.updates.jobs()]
         if self.office:
             jobs.append(self.office.run_forever)
         for job in jobs:
