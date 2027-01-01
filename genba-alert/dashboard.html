@@ -149,7 +149,7 @@ function drawOrder(a,back){
   const can=(S.order||!!FRAMES)&&(!a||back),want=back?'end':'start';$('order').hidden=!can;if(!can||asked!==want)asked=null;
   $('o-open').textContent=back?'帰還の命令を終える':'帰還を命令する';$('o-open').hidden=!!asked;$('sure').hidden=!asked;
   const left=S.people.filter(open).length,n=S.people.length;
-  $('o-ask').textContent=back?(left?`まだ${left}人の帰還を確認できていません．終えると，呼びかけも，この一覧も消えます．`:'全員の帰還を確認しました．命令を終えます．'):`登録している${n}人の端末すべてに「作業をやめて、事務所へ戻ってください」と流します．事務所の放送でも流します．`;
+  $('o-ask').textContent=back?(left?`まだ${left}人の帰還を確認できていません．終えると，呼びかけも，この一覧も消えます．`:'全員の帰還を確認しました．命令を終えます．'):`登録している${n}人の端末すべてに「緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください」と流します．事務所の放送でも流します．`;
   $('o-yes').textContent=back?'命令を終える':'全員に流す';$('o-yes').disabled=sending}
 $('o-open').onclick=()=>{asked=S.alert?'end':'start';$('o-msg').textContent='';draw();$('o-no').focus()};
 $('o-no').onclick=()=>{asked=null;draw();$('o-open').focus()};

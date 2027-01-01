@@ -155,7 +155,7 @@ def read_key(path):
     return key
 
 
-RETURN_TEXT = "事務所からの連絡です。作業をやめて、事務所へ戻ってください。"
+RETURN_TEXT = "緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください。"
 
 
 class SiteSystem:
