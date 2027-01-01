@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 
+import map_view
 import protocol as p
 from base_link import BaseLink, Counter, read_state, write_state
 from dashboard import Hub, make_server
@@ -216,11 +217,11 @@ class SiteSystem:
                             lambda: public_key(home), c.get("lora", True))
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
-                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout, order=self.order, updates=self.updates, usb=self.usb)
+                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, map_url=c.get("map_url", map_view.PUBLIC) or None, layout=self.layout, order=self.order, updates=self.updates, usb=self.usb)
         self.office = None
         if "office" in config:
             from office import Uploader
-            self.office = Uploader(self.hub, config["office"], folder)
+            self.office = Uploader(self.hub, config["office"], folder, updates=self.updates)
 
     def watch_satellite(self):
         """衛星を受信できない間は，端末にも知らせる．緑(正常)のまま待たせない．"""

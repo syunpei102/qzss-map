@@ -212,6 +212,7 @@ class Handler(BaseHTTPRequestHandler):
     hub, pin, layout = None, None, None
     updates = None               # 端末のソフトの更新(update.py)
     usb = None                   # USBでつないだ端末へのWi-Fiの書き込み(usb_setup.py)
+    map_url = None               # 同じ機械で地図が動いていないときに出す，公開の地図
     map_port, order = None, None     # 同じラズパイで動くQ-STARの地図の番号と，帰還命令を受ける関数(始めるならTrue)
     timeout = 20                 # 何も送ってこない相手を，いつまでも待たない
     missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
@@ -235,8 +236,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": cache,
                            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-                           "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src blob:; frame-src 'self'; base-uri 'none'"}.items():
+                           "Content-Security-Policy": f"default-src 'none'; frame-src 'self' {self.map_url or ''}; style-src 'unsafe-inline'; "
+                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src blob:; base-uri 'none'"}.items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
@@ -281,7 +282,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path != "/" or not map_view.tunnel(self.map_port, self.connection, self.headers):
                 self._send(403, dict(error="つなげません"))
         elif self.path == "/api/map":
-            self._send(200, dict(on=bool(self.map_port), up=bool(self.map_port) and map_view.running(self.map_port)))
+            up = bool(self.map_port) and map_view.running(self.map_port)
+            self._send(200, dict(on=bool(self.map_port or self.map_url), up=up, url=None if up else self.map_url))
         elif self.map_port and map_view.target(self.path):
             self._map(map_view.target(self.path))
         elif self.path == "/":
@@ -292,7 +294,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
         elif self.path == "/api/state":
             if self._allowed():
-                self._send(200, dict(self.hub.state(), layout=bool(self.layout), order=bool(self.order), updates=self.updates and self.updates.state(), wifi=self.usb and dict(self.usb.state(), here=self._here())))
+                state = self.hub.state()              # 離れた所の画面には，現場から届いた更新の様子が入っている
+                self._send(200, dict(state, layout=bool(self.layout), order=bool(self.order), updates=self.updates.state() if self.updates else state.get("updates"), wifi=self.usb and dict(self.usb.state(), here=self._here())))
         elif self.path == "/api/layout" and self.layout:
             if self._allowed():
                 self._send(200, self.layout.state())
@@ -351,8 +354,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None, usb=None):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, updates=updates, usb=usb, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None, usb=None, map_url=None):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, map_url=map_url, layout=layout, updates=updates, usb=usb, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -394,7 +397,7 @@ def main():
     parser.add_argument("--lan", action="store_true", help="同じLANの端末からも見られるようにする(--pinが必要)")
     parser.add_argument("--pin", help="6桁以上の暗証番号")
     parser.add_argument("--port", type=int, default=8090)
-    parser.add_argument("--map-port", type=int, default=8080, help="同じ機械で動くQ-STARの地図の番号(0なら地図の画面を出さない)")
+    parser.add_argument("--map-port", type=int, default=8080, help="同じ機械で動くQ-STARの地図の番号(0か，動いていなければ，公開中の地図を出す)")
     parser.add_argument("--export-demo", metavar="FILE", help="デモの状態を埋め込んだ1枚のHTMLを書き出す")
     args = parser.parse_args()
     if args.export_demo:
@@ -415,7 +418,7 @@ def main():
         parser.error("--lan には --pin が必要です")
     demo = Demo()
     server = make_server(demo.hub, "0.0.0.0" if args.lan else "127.0.0.1", args.port, args.pin,
-                         map_port=args.map_port or None)
+                         map_port=args.map_port or None, map_url=map_view.PUBLIC)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"http://127.0.0.1:{args.port}/ を開いてください(止めるのは Ctrl+C)")
     try:

@@ -21,8 +21,8 @@ class DashboardTest(unittest.TestCase):
         self.hub = dashboard.Hub({1: "一郎", 2: "二郎"}, {"基地局": (10, 10), "坑口": (50, 50)}, clock=lambda: self.now)
         self.hub.start_alert(5, "試験")
 
-    def serve(self, pin=None, map_port=None, order=None):
-        server = dashboard.make_server(self.hub, port=0, pin=pin, map_port=map_port, order=order)
+    def serve(self, pin=None, map_port=None, order=None, **more):
+        server = dashboard.make_server(self.hub, port=0, pin=pin, map_port=map_port, order=order, **more)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -180,14 +180,25 @@ class DashboardTest(unittest.TestCase):
 
     def test_map_that_is_off_or_unused_does_not_stop_the_screen(self):
         self.serve()
-        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=False, up=False))
+        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=False, up=False, url=None))
         self.assertEqual(self.ask("/map/")[0], 404)
         with socket.create_server(("127.0.0.1", 0)) as empty:
             port = empty.getsockname()[1]
         self.serve(map_port=port)
-        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=True, up=False))
+        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=True, up=False, url=None))
         self.assertEqual(self.ask("/map/")[0], 502)
         self.assertEqual(self.ask("/api/state")[0], 200)
+
+    def test_public_map_is_used_only_while_ours_is_not_running(self):
+        port, _ = self.map_server()
+        self.serve(map_port=port, map_url=map_view.PUBLIC)
+        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=True, up=True, url=None))
+        self.serve(map_url=map_view.PUBLIC)
+        self.assertEqual(json.loads(self.ask("/api/map")[1]), dict(on=True, up=False, url=map_view.PUBLIC))
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(self.url, timeout=5) as page:
+            policy = page.headers["Content-Security-Policy"]
+        self.assertIn(f"frame-src 'self' {map_view.PUBLIC};", policy)     # ほかのサイトは画面の中に出せない
+        self.assertIn("connect-src 'self';", policy)
 
     def test_demo_ends_with_the_expected_people_left(self):
         last = dashboard.demo_frames()[-1]

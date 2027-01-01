@@ -17,6 +17,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import map_view
 from dashboard import Handler, make_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,8 +39,8 @@ def sign(key, body):
 
 
 class Uploader:
-    def __init__(self, hub, config, folder=HERE, clock=time.time):
-        self.url, self.hub, self.clock = config["url"], hub, clock
+    def __init__(self, hub, config, folder=HERE, clock=time.time, updates=None):
+        self.url, self.hub, self.clock, self.updates = config["url"], hub, clock, updates
         parts = urllib.parse.urlsplit(self.url)
         if parts.scheme != "https" and parts.hostname not in ("127.0.0.1", "localhost"):
             raise ValueError("本社の url は https:// で始めてください")
@@ -47,9 +48,9 @@ class Uploader:
         self.names, self.ok = config.get("names", True), None
 
     def body(self):
-        state = self.hub.state()
+        state = dict(self.hub.state(), updates=self.updates.state() if self.updates else None)
         if not self.names:                    # 名前を現場の外へ出さない
-            for person in state["people"]:
+            for person in state["people"] + (state["updates"] or dict(rows=[]))["rows"]:
                 person["name"] = f"端末{person['id']}"
             state["log"] = []
         return json.dumps(dict(sent=self.clock(), state=state), ensure_ascii=False).encode()
@@ -119,6 +120,11 @@ class OfficeHandler(Handler):
         """HTTPSの中継が付けた，本当の送り元．全員が中継と同じ扱いだと，1人の間違いで全員が入れなくなる．"""
         return self.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip() or self.client_address[0]
 
+    def end_headers(self):
+        if self.headers and self.headers.get("X-Forwarded-Proto") == "https":      # 一度開いた人は，次から必ずHTTPSでつなぐ
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
+        super().end_headers()
+
     def do_POST(self):
         size = self.headers.get("Content-Length", "")
         if self.path != "/api/report" or not size.isdigit() or int(size) > MAX_BYTES:
@@ -137,13 +143,14 @@ def main():
     parser.add_argument("--pin", help="6桁以上の暗証番号")
     parser.add_argument("--pin-file", help="暗証番号を書いたファイル．ほかの利用者に見えないよう，--pin の代わりに使う")
     parser.add_argument("--port", type=int, default=8091)
+    parser.add_argument("--map-url", default=map_view.PUBLIC, help="「地図」に出すページ．空なら出さない")
     args = parser.parse_args()
     if args.pin_file:
         with open(args.pin_file, encoding="ascii") as f:
             args.pin = f.read().strip()
     if not ((args.pin or "").isdigit() and len(args.pin) >= 6):
         parser.error("--pin は6桁以上の数字にしてください")
-    server = make_server(Mirror(read_key(args.key)), "127.0.0.1", args.port, args.pin, OfficeHandler)
+    server = make_server(Mirror(read_key(args.key)), "127.0.0.1", args.port, args.pin, OfficeHandler, map_url=args.map_url or None)
     print(f"http://127.0.0.1:{args.port}/ で待っています．HTTPSの中継から，ここへつないでください")
     server.serve_forever()
 

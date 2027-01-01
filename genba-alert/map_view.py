@@ -9,6 +9,7 @@ import select
 import socket
 import threading
 
+PUBLIC = "https://eq.shum10.com/"             # ラズパイで地図が動いていないときに出す，公開中の地図
 FILE = re.compile(r"/map/((?:(?:data|fonts|icons|vendor)/(?:[\w-][\w.-]*/)?)?[\w-][\w.-]*\.(?:js|css|json|geojson|bin|pmtiles|woff2|png|svg|ico))")
 SETTINGS = ("/config", "/region-groups")      # 地図が最初に読む表示の設定．読むだけ
 ASK = ("Accept-Encoding", "If-None-Match", "If-Modified-Since", "Range")

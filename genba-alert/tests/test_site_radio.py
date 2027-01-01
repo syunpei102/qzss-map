@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 import urllib.error
 import urllib.request
 from unittest import mock
@@ -290,7 +291,28 @@ class OfficeTest(unittest.TestCase):
         self.assertEqual(code("123456", "203.0.113.1, 203.0.113.2"), 200)
 
     def test_names_can_stay_on_site(self):
-        self.assertNotIn("山田", self.uploader(names=False).body().decode())
+        up = self.uploader(names=False)
+        up.updates = self.updates()
+        self.assertNotIn("山田", up.body().decode())
+
+    def updates(self):
+        return SimpleNamespace(state=lambda: dict(busy=False, available=True, newest=2, rows=[dict(id=1, name="山田", text="版1", newer=True)]))
+
+    def test_office_sees_updates_but_cannot_start_them(self):
+        self.assertIsNone(self.get()["updates"])
+        up = self.uploader()
+        up.updates = self.updates()
+        up.send()
+        self.assertEqual((self.get()["updates"]["newest"], self.get()["updates"]["rows"][0]["name"]), (2, "山田"))
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(urllib.request.Request(self.root + "/api/update", b'{"do":"start"}', {"X-Pin": "123456"}))
+        self.assertEqual(e.exception.code, 404)
+        e.exception.close()
+
+    def test_browsers_are_told_to_stay_on_https(self):
+        for proto, told in (("https", True), ("http", False)):
+            with urllib.request.urlopen(urllib.request.Request(self.root + "/", headers={"X-Forwarded-Proto": proto})) as page:
+                self.assertEqual("Strict-Transport-Security" in page.headers, told)
 
     def test_only_https_is_used(self):
         with self.assertRaises(ValueError):
