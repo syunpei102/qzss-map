@@ -24,8 +24,8 @@ sudo bash genba-src/genba-alert/cloud/install.sh genba.example.com
 
 最後に，URLと12桁の暗証番号が出る．証明書は自動で取る．設定の控えは `/root/genba-caddy.*` に残る．
 
-- **地図と同じサーバー:** 地図のHTTPSの中継(Caddy)に足す．地図の応答がおかしければ元に戻す．`ops/` の中継のひな型を入れ替えたときは，もう一度動かす．
-- **地図と別のサーバー:** Caddyを入れ，サーバーの中の防火壁(iptables)で80番と443番を開ける．80番か443番をほかのソフトが使っているときは，何も変えずに止まる．
+- **DockerのCaddyがすでに動いているサーバー(地図やほかのサイト):** その設定に，この画面の分だけを足す．ほかのサイトの応答が変われば元に戻す．設定のファイルを入れ替えたときは，もう一度動かす．
+- **80番と443番が空いているサーバー:** Caddyを入れ，サーバーの中の防火壁(iptables)で80番と443番を開ける．Caddy以外のソフトが使っているときは，何も変えずに止まる．
 
 ## 現場から送る
 
@@ -38,4 +38,4 @@ python3 try_wifi.py --office https://genba.example.com/api/report
 
 ## やめる
 
-`sudo systemctl disable --now genba-office` で止まる．`/etc/qzss-jp-access/` の `Caddyfile` とひな型(別のサーバーなら `/etc/caddy/Caddyfile`)から，このホスト名の部分を消す．
+`sudo systemctl disable --now genba-office` で止まる．Caddyの設定(地図のサーバーは `/etc/qzss-jp-access/` の `Caddyfile` とひな型，Caddyを新しく入れたサーバーは `/etc/caddy/Caddyfile`)から，このホスト名の部分を消す．
