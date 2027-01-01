@@ -192,6 +192,12 @@ class SiteSystem:
     def __init__(self, config, radio=None, lan=None, folder=HERE, home=HERE):
         c = config["terminals"]
         names = {int(k): str(v) for k, v in c["names"].items()}
+        self.names_at = os.path.join(folder, "state", "names.json")      # 画面で付けた名前．外した番号はnull
+        for number, name in read_state(self.names_at).items():
+            if name is None:
+                names.pop(int(number), None)
+            else:
+                names[int(number)] = str(name)
         places = {c.get("base_name", "基地局"): tuple(c.get("base_place", (50, 50)))}
         for relay in c.get("relays", []):
             places[relay["name"]] = tuple(relay.get("place", (50, 50)))
@@ -214,7 +220,7 @@ class SiteSystem:
         self.announcer = None                # 事務所の放送．main.pyが入れる
         self.updates = Updater(self.link, home, c.get("update_port", 47101), c.get("update_url", FEED))
         self.usb = UsbSetup(self.hub, self.link, dict(site=c.get("site", 1), channel=c.get("channel", 0), wifi_channel=c.get("wifi_channel", 1)),
-                            lambda: public_key(home), c.get("lora", True))
+                            lambda: public_key(home), c.get("lora", True), new=self.register)
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
                                   c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, map_url=c.get("map_url", map_view.PUBLIC) or None, layout=self.layout, order=self.order, updates=self.updates, usb=self.usb)
@@ -222,6 +228,16 @@ class SiteSystem:
         if "office" in config:
             from office import Uploader
             self.office = Uploader(self.hub, config["office"], folder, updates=self.updates)
+
+    def register(self, number, name):
+        """画面から，端末を足す，名前を変える，外す(name=None)．再起動のあとも残す．"""
+        names = {n: v for n, v in self.hub.names.items() if n != number}
+        self.hub.names = dict(sorted({**names, number: name}.items())) if name else names
+        self.hub.troubles.pop("未登録", None)
+        with self.link.lock:
+            self.link.highest = max(self.link.highest, number)
+        if not write_state(self.names_at, {**read_state(self.names_at), str(number): name}):
+            self.hub.troubles["名前"] = "端末の名前を保存できません．基地局を再起動すると，登録が元に戻ります"
 
     def watch_satellite(self):
         """衛星を受信できない間は，端末にも知らせる．緑(正常)のまま待たせない．"""

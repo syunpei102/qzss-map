@@ -135,6 +135,21 @@ class UpdateTest(unittest.TestCase):
         self.assertIn("まだ更新していません", self.text(2))
         self.assertFalse(self.up.state()["busy"])
 
+    def test_one_terminal_can_be_chosen_and_others_wait_their_turn(self):
+        self.release(2)
+        self.up.look()
+        self.assertRaises(ValueError, self.up.start, [9])
+        self.up.start([2])
+        self.up.tick()
+        self.assertEqual([n for n, _ in self.sent], [2])
+        self.assertRaises(ValueError, self.up.start, [2])       # 同じ端末を2回押した
+        self.up.start([1])
+        self.assertEqual((self.up.queue, self.text(1)), ([1], "順番を待っています"))
+        self.link.on_version(2, 2, 2, update.IDLE, 0)
+        self.up.tick()
+        self.up.tick()
+        self.assertEqual(self.sent[-1][0], 1)
+
     def test_base_asks_the_version_after_its_own_restart(self):
         self.link.lan.known = {1 - 200: ("10.0.0.2", 47100), 3: ("10.0.0.3", 47100)}     # 端末1番と中継機3番
         for _ in range(3):

@@ -45,9 +45,11 @@ static uint32_t random_(void *c) { return esp_random(); }
 static uint32_t shown_at;
 static void show_(void *c, tm_state s, uint8_t kind, bool training) {
   if (s == TM_ALARM) ota_cancel();                     // 警報が先．更新はやめる
-  shown_at = now_ms(); rang |= s == TM_ALARM;
+  static bool told;                                    // 完了の声は，1つの警報で1回だけ
+  shown_at = now_ms(); rang |= s == TM_ALARM; if (s == TM_ALARM) told = false;
   if (s == TM_ALARM) sound_alarm(kind, training);
   else if (s == TM_SAFE_OK && ga_two(kind)) sound_guide(false);   // 途中なら続ける
+  else if ((s == TM_SAFE_OK || s == TM_THERE_OK) && !told) { told = true; sound_done(); }   // ボタンを押しただけでなく，基地局に届いてから
   else if (s != TM_SAFE_WAIT || !ga_two(kind)) sound_alarm(0, false);
 }
 static bool powered(void) { return usb_host() || (PIN_CHARGING >= 0 && !gpio_get_level(PIN_CHARGING)); }

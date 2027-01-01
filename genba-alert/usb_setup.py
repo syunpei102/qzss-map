@@ -37,10 +37,19 @@ def check_wifi(ssid, password):
         raise ValueError("Wi-Fiの合言葉は，8〜63文字の英数字と記号で入れてください")
 
 
+def clean_name(name, others):
+    """画面に出す名前．記録の「名前: 動作」と混ざらないよう，:は使わせない．"""
+    if not isinstance(name, str) or not 1 <= len(name := " ".join(name.split())) <= 20 or not name.isprintable() or set(name) & set(":："):
+        raise ValueError("名前は，20文字までで入れてください")
+    if name in others:
+        raise ValueError("同じ名前の端末があります")
+    return name
+
+
 class UsbSetup:
     def __init__(self, hub, link, common, update_key, lora=True, new=None, ports=find_ports, opener=open_port, clock=time.monotonic):
         """common=どの端末にも入れる値(site，channel，wifi_channel)．update_key=管理者の公開鍵を返す関数．
-        new=名前のない番号を使うときに呼ぶ．なければ，登録した番号だけを使える．"""
+        new=番号に名前を付けるときに new(番号, 名前) と呼ぶ．名前がNoneなら登録を外す．newがなければ，登録した番号だけを使える．"""
         self.hub, self.link, self.common, self.update_key, self.lora, self.new = hub, link, common, update_key, lora, new
         self.ports, self.opener, self.clock = ports, opener, clock
         self.lock, self.wrote = threading.Lock(), None          # wrote=(番号, 書き込んだ時刻)
@@ -87,12 +96,22 @@ class UsbSetup:
     def look(self):
         return self._use(self._look)
 
-    def save(self, number, ssid, password, lora):
+    def remove(self, number):
+        """使わなくなった端末を，安否の一覧から外す．端末の中身は変えない．"""
+        if self.link.active:
+            raise ValueError("警報や帰還命令が出ている間は，設定できません")
+        if not self.new or type(number) is not int or number not in self.hub.names:
+            raise ValueError("その番号の端末はありません")
+        self.new(number, None)
+
+    def save(self, number, ssid, password, lora, name=None):
         check_wifi(ssid, password)
         if type(number) is not int or not 1 <= number <= p.MAX_TERMINALS or type(lora) is not bool:
             raise ValueError("端末の番号を選んでください")
         if not self.new and number not in self.hub.names:
             raise ValueError("その番号は登録されていません．config.toml に名前を足してください")
+        if name is not None:
+            name = clean_name(name, [v for n, v in self.hub.names.items() if n != number])
         update_key = self.update_key()
 
         def job(port):
@@ -104,8 +123,9 @@ class UsbSetup:
             if now["number"] != number:                         # はじめて，別の現場から来た，または番号を変える
                 values = dict(values, site=self.common["site"], id=number, key=self.link.key.hex(), ctr=first_number())
             register.write(port, values)
-            if self.new and number not in self.hub.names:
-                self.new(number)
+            label = name or self.hub.names.get(number) or f"端末{number}"
+            if self.new and label != self.hub.names.get(number):
+                self.new(number, label)
             register.ask(port, "restart")
             self.wrote = (number, self.clock() + 1)             # 再起動する前の電文を，つながったと取り違えない
         self._use(job)

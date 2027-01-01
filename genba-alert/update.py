@@ -202,12 +202,19 @@ class Updater:
             if self.link.active:
                 raise ValueError("警報や帰還命令が出ている間は，更新できません")
             self._drain()
+            names = self.link.hub.names
             if self.now or self.queue:
-                raise ValueError("もう更新しています")
+                # ほかの端末を更新している間に押された端末は，順番を待たせる
+                more = [n for n in terminals or () if n in names and n not in self.queue and not (self.now and self.now["id"] == n)]
+                if not more:
+                    raise ValueError("もう更新しています")
+                for n in more:
+                    self.result.pop(n, None)
+                self.queue += more
+                return
             self.images = self.find()
             if not self.images:
                 raise ValueError("配信されたソフトがまだありません")
-            names = self.link.hub.names
             self.queue = [n for n in (names if terminals is None else terminals) if n in names]
             if not self.queue:
                 raise ValueError("その番号の端末はありません")

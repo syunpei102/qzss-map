@@ -331,7 +331,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.order({"start": True, "end": False}[json.loads(data)["do"]])
                 return self._send(200, dict(ok=True))
             if self.path == "/api/update":
-                {"start": self.updates.start, "look": self.updates.ask}[json.loads(data)["do"]]()
+                body = json.loads(data)
+                if body["do"] == "start" and "number" in body:     # 1台だけ
+                    self.updates.start([body["number"]])
+                else:
+                    {"start": self.updates.start, "look": self.updates.ask}[body["do"]]()
                 return self._send(200, dict(ok=True))
             if self.path == "/api/wifi" and not self._here():
                 return self._send(403, dict(error="端末のWi-Fiは，この画面を動かしている機械で開いて設定してください"))
@@ -339,7 +343,10 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(data)
                 if body["do"] == "look":
                     return self._send(200, self.usb.look())
-                {"save": self.usb.save}[body["do"]](body["number"], body["ssid"], body["password"], body["lora"])
+                if body["do"] == "remove":
+                    self.usb.remove(body["number"])
+                else:
+                    {"save": self.usb.save}[body["do"]](body["number"], body["ssid"], body["password"], body["lora"], body.get("name"))
                 return self._send(200, dict(ok=True))
             if self.path == "/api/plan":
                 self.layout.put_plan(data, float(self.headers.get("X-Aspect", "")))
@@ -349,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                 jobs[body["do"]]()
             self._send(200, self.layout.state())
         except (ValueError, KeyError, TypeError, AttributeError) as e:
-            self._send(400, dict(error=str(e) if type(e) is ValueError and str(e).endswith(("です", "ません", "ませんでした", "ください", "あります")) else "受け付けられません"))
+            self._send(400, dict(error=str(e) if type(e) is ValueError and str(e).endswith(("です", "ません", "ませんでした", "ください", "あります", "います")) else "受け付けられません"))
         except OSError:
             self._send(500, dict(error="保存できません．SDカードを確かめてください"))
 
@@ -373,13 +380,13 @@ def sample():
         now[0] = float(second)
         alarm.tick()
     for name in Demo.PLACES:
-        calm.hub.receiver_seen(name, "LAN", None if "基地局" in name else 82, None)
+        calm.hub.receiver_seen(name, "LoRa" if name == "谷の奥" else "LAN", None if "基地局" in name else 82, "沢側" if name == "谷の奥" else None)
     calm.hub.satellite_seen()
     for hub in (calm.hub, alarm.hub):
         for i in hub.names:
             if i != 11:
                 hub.terminal_seen(i, 15 if i == 6 else 96 - 3 * i)
-    rows = [dict(id=i, name=name, version=1, text="版2" if i < 2 else "版1", ok=True, newer=i >= 2) for i, name in calm.hub.names.items() if i != 11]
+    rows = [dict(id=i, name=name, version=2 if i < 2 else 1, text="版2" if i < 2 else "版1", ok=True, newer=i >= 2) for i, name in calm.hub.names.items() if i != 11]
     updates = dict(busy=False, ready=True, newest=2, available=True, note="声を聞き取りやすくしました", checked="見本", rows=rows)
     return {k: dict(hub.state(), office=dict(age=0), updates=updates) for k, hub in (("calm", calm.hub), ("alarm", alarm.hub))}
 

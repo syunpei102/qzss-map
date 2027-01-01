@@ -183,6 +183,12 @@ def heard(board, since, names, seconds):
     return (int(m[1]), m[2]) == want, f"{int(m[1]) / 16000:.1f}秒，値{m[2]}，途切れ{m[3]}回", int(m[3])
 
 
+def finished(board, since):
+    """完了の声が，途切れずに最後まで1回だけ鳴ったか．"""
+    got = [(int(m[1]), m[2], m[3]) for _, m in board.find(r"^@audio t=\d+ n=(\d+) crc=(\w+) gaps=(\d+)", since)]
+    return got.count((*sound("done"), "0")) == 1
+
+
 def main(qemu, files, parts="123"):
     folder = tempfile.mkdtemp(prefix="genba-qemu-")
     flash = os.path.join(folder, "flash.bin")
@@ -247,6 +253,8 @@ def main(qemu, files, parts="123"):
             at = board.mark()
             board.press(2.4)
             check("退避のボタンが，パソコンに届く", until(lambda: status() == "safe", 15))
+            # 途中で止めた警報の音の記録が，先に出ることがある
+            check("届いたら「安否登録が完了しました」と流れる", until(lambda: finished(board, at), 15))
             at = board.mark()
             time.sleep(5)
             check("退避のあとは鳴らない", not board.find(r"^@sound", at))
@@ -270,6 +278,7 @@ def main(qemu, files, parts="123"):
             at = board.mark()
             board.press(2.4)
             check("2回目のボタンで，集合を確認になる", until(lambda: status() == "safe", 15))
+            check("2回目が届いたら，完了の声が流れる", until(lambda: finished(board, at), 15))
             time.sleep(1)
             at = board.mark()
             time.sleep(18)

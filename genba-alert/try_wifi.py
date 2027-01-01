@@ -70,14 +70,6 @@ def make_system(terminals=1, screen=8090, lan=None, folder=FOLDER, home=HERE, of
     system = SiteSystem(config, lan=lan, folder=folder, home=home)
     system.hub.troubles["試験"] = "Wi-Fiでの試験中です．衛星からの通報は受けていません"
     system.usb.lora = False                 # 試作機は，無線機を付けるまで使わない
-
-    def new(number):                        # 画面から，新しい番号の端末を書き込んだ
-        system.hub.names = {**system.hub.names, number: f"試作機{number}"}
-        system.hub.troubles.pop("未登録", None)
-        with system.link.lock:
-            system.link.highest = max(system.hub.names)
-        write_state(os.path.join(folder, "terminals.json"), dict(count=max(number, highest(folder))))
-    system.usb.new = new
     return system
 
 
@@ -124,7 +116,7 @@ def main():
         return setup(args.number, args.port, args.lora)
     os.makedirs(FOLDER, exist_ok=True)
     if not os.path.exists(os.path.join(FOLDER, "radio.key")):
-        register.make_keys(FOLDER)          # はじめて．端末への書き込みは，画面の「端末のWi-Fi」から行う
+        register.make_keys(FOLDER)          # はじめて．端末への書き込みは，画面の「端末を追加」から行う
     make_key()
     try:
         system = make_system(args.terminals, office=args.office)

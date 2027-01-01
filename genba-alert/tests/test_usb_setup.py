@@ -133,10 +133,33 @@ class UsbSetupTest(unittest.TestCase):
         self.system.hub.terminal_seen(1, 80)
         self.assertIn("ほかの端末が使っています", self.save()[1]["error"])
         self.assertEqual(self.save(number=2)[0], 200)
-        self.assertEqual([x["name"] for x in self.system.hub.state()["people"]], ["試作機1", "試作機2"])
-        self.assertEqual((self.system.link.highest, try_wifi.highest(self.folder)), (2, 2))
+        self.assertEqual([x["name"] for x in self.system.hub.state()["people"]], ["試作機1", "端末2"])
+        self.assertEqual(self.system.link.highest, 2)
         self.usb.new = None                                     # 本番は，登録した番号だけ
         self.assertIn("登録されていません", self.save(number=5)[1]["error"])
+
+    def test_add_rename_and_remove_survive_a_restart(self):
+        for name in ("", " ", "あ" * 21, "甲:乙", "a\x00b", 5, "試作機1"):
+            self.assertEqual(self.save(number=2, name=name)[0], 400, name)
+        self.assertEqual(self.device.got, [])                   # 名前が使えないときは，端末にも書かない
+        self.assertEqual(self.save(number=3, name=" A班　山田 ")[0], 200)
+        self.system.hub.terminals.clear()
+        self.assertEqual(self.save(number=1, name="B班 佐藤")[0], 200)
+
+        def again():
+            lan = Lan(port=0, host="127.0.0.1", everyone="127.0.0.1")
+            self.addCleanup(lan.sock.close)
+            system = try_wifi.make_system(screen=0, lan=lan, folder=self.folder, home=self.folder)
+            self.addCleanup(system.server.server_close)
+            return system
+        self.assertEqual(again().hub.names, {1: "B班 佐藤", 3: "A班 山田"})
+        self.assertEqual(again().link.highest, 3)
+        self.system.link.start(p.QUAKE, "試験")
+        self.assertEqual(self.post(do="remove", number=1)[0], 400)      # 警報の間に，確認の対象から消さない
+        self.system.link.end()
+        self.assertEqual(self.post(do="remove", number=9)[0], 400)
+        self.assertEqual(self.post(do="remove", number=1)[0], 200)
+        self.assertEqual((self.system.hub.names, again().hub.names), ({3: "A班 山田"},) * 2)
 
     def test_other_pages_cannot_write(self):
         self.assertEqual(self.post(headers={}, do="look")[0], 403)

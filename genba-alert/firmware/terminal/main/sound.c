@@ -8,8 +8,8 @@
 #include "freertos/task.h"
 
 #define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_adpcm_start"), n##_z[] asm("_binary_" #n "_adpcm_end");
-CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(next) CLIP(training) CLIP(chime)
-static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}};
+CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
+static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}};
 enum { SIREN = 0 };     // 帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
 enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300,
        GUIDE_LIMIT_MS = 1800000 };
@@ -64,18 +64,18 @@ static void run(void *arg) {
     }
     if (!want) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }
     uint32_t mine = serial, now = now_ms();
-    const bool guide = want == SOUND_NEXT;         // 集合の案内．警報と間違えないよう，サイレンなしで，震えるのは初めだけ
+    const bool guide = want == SOUND_NEXT, calm = guide || want == SOUND_DONE;   // 集合の案内と登録の完了．警報と間違えないよう，サイレンなしで，震えるのは初めだけ
     if (!once && now - began > (guide ? GUIDE_LIMIT_MS : LIMIT_MS)) { want = 0; continue; }
     int32_t wait = next_at - now;
     if (wait > 0) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait)); continue; }
     pulse = now; playing = true; failed = false; gpio_set_level(PIN_MOTOR, 1);
     if (out) i2s_channel_enable(out);
     gpio_set_level(PIN_AMP, 1); vTaskDelay(pdMS_TO_TICKS(10));
-    if (guide) {
+    if (calm) {
       for (int ms = 0; ms < BUZZ_MS && mine == serial; ms += 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); }
       if (MOTOR_ALONE) gpio_set_level(PIN_MOTOR, 0);
     }
-    bool whole = guide ? play(SOUND_NEXT, mine) : play(want == GA_RETURN ? SOUND_CHIME : SIREN, mine) && (!drill || play(SOUND_TEST, mine)) && play(want, mine);
+    bool whole = calm ? play(want, mine) : play(want == GA_RETURN ? SOUND_CHIME : SIREN, mine) && (!drill || play(SOUND_TEST, mine)) && play(want, mine);
     if (whole) { vTaskDelay(pdMS_TO_TICKS(120)); broken = false; }   // たまっている分を鳴らし切る
     bool bad = failed && mine == serial;
     if (bad) for (int ms = 0; ms < SHAKE_MS && mine == serial; ms += 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); }   // 音の代わりに，振動だけで知らせる
@@ -107,6 +107,7 @@ static void begin(uint8_t kind, bool training, bool single) {
 void sound_alarm(uint8_t kind, bool training) { begin(kind, training, false); }
 void sound_once(uint8_t kind) { begin(kind, false, true); }
 void sound_guide(bool again) { if (again || want != SOUND_NEXT) begin(SOUND_NEXT, false, false); }
+void sound_done(void) { begin(SOUND_DONE, false, true); }
 void sound_wake(void) { if (want) xTaskNotifyGive(task); }
 void sound_buzz(int times) { buzz = times; xTaskNotifyGive(task); }
 bool sound_broken(void) { return broken; }
