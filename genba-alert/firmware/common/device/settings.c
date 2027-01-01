@@ -15,7 +15,7 @@ void settings_load(settings_t *s) {
   if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) { ESP_ERROR_CHECK(nvs_flash_erase()); e = nvs_flash_init(); }
   ESP_ERROR_CHECK(e); ESP_ERROR_CHECK(nvs_open("genba", NVS_READWRITE, &nvs));
   memset(s, 0, sizeof *s);
-  s->site = number("site", 0); s->id = number("id", 0); s->channel = number("channel", 0); s->wifi_channel = number("wifi_channel", 1);
+  s->site = number("site", 0); s->id = number("id", 0); s->channel = number("channel", 0); s->wifi_channel = number("wifi_channel", 1); s->lora = number("lora", 1);
   size_t n = sizeof s->key; bool key = nvs_get_blob(nvs, "key", s->key, &n) == ESP_OK && n == sizeof s->key;
   n = sizeof s->ssid; nvs_get_str(nvs, "ssid", s->ssid, &n); n = sizeof s->password; nvs_get_str(nvs, "password", s->password, &n);
   s->ready = key && s->site && s->id;
@@ -42,14 +42,14 @@ static bool set(const char *name, const char *value) {
   if (!strcmp(name, "ssid")) return strlen(value) <= 32 && nvs_set_str(nvs, name, value) == ESP_OK;
   if (!strcmp(name, "password")) return strlen(value) <= 64 && nvs_set_str(nvs, name, value) == ESP_OK;
   static const struct { const char *name; int low, high; } numbers[] = {   // チャンネルは，起こす合図が使える0〜14
-    {"site", 1, 255}, {"id", 1, GA_TERMINALS}, {"channel", 0, 14}, {"wifi_channel", 1, 13}};
+    {"site", 1, 255}, {"id", 1, GA_TERMINALS}, {"channel", 0, 14}, {"wifi_channel", 1, 13}, {"lora", 0, 1}};
   char *end; long v = strtol(value, &end, 10);
-  for (int i = 0; i < 4; i++) if (!strcmp(name, numbers[i].name))
+  for (int i = 0; i < 5; i++) if (!strcmp(name, numbers[i].name))
     return *value && !*end && v >= numbers[i].low && v <= numbers[i].high && nvs_set_u8(nvs, name, v) == ESP_OK;
   return false;
 }
 bool settings_console(settings_t *s) {
-  static char line[160]; static size_t n; char c, out[128];
+  static char line[160]; static size_t n; char c, out[160];
   while (usb_serial_jtag_read_bytes(&c, 1, 0) == 1) {
     if (c != '\n' && c != '\r') { if (n < sizeof line - 1) line[n++] = c; continue; }
     line[n] = 0; bool any = n; n = 0; if (!any) continue;
@@ -57,13 +57,13 @@ bool settings_console(settings_t *s) {
     if (name) { *name++ = 0; value = strchr(name, ' '); if (value) *value++ = 0; }
     if (!strcmp(line, "show")) {
       uint8_t mark[32]; ga_hmac(s->key, (const uint8_t *)"mark", 4, mark);   // 鍵そのものは出さない
-      snprintf(out, sizeof out, "site=%d id=%d channel=%d wifi_channel=%d key=%02x%02x ssid=%s battery=%d%% ready=%d",
-               s->site, s->id, s->channel, s->wifi_channel, mark[0], mark[1], s->ssid, battery_percent(), s->ready);
+      snprintf(out, sizeof out, "site=%d id=%d channel=%d wifi_channel=%d key=%02x%02x ssid=%s lora=%d battery=%d%% ready=%d",
+               s->site, s->id, s->channel, s->wifi_channel, mark[0], mark[1], s->ssid, s->lora, battery_percent(), s->ready);
       say(out);
     } else if (!strcmp(line, "set") && value) { bool ok = set(name, value); nvs_commit(nvs); say(ok ? "ok" : "error"); }
     else if (!strcmp(line, "restart")) { say("ok"); vTaskDelay(pdMS_TO_TICKS(100)); esp_restart(); }
     else if (!strcmp(line, "test")) { say("ok"); return true; }
-    else say("show | set <site|id|channel|wifi_channel|ctr|key|ssid|password> <value> | test | restart");
+    else say("show | set <site|id|channel|wifi_channel|lora|ctr|key|ssid|password> <value> | test | restart");
   }
   return false;
 }

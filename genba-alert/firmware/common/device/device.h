@@ -8,6 +8,7 @@ enum { PIN_BATTERY = 0, PIN_AUX = 1, PIN_BUTTON = 2, PIN_LORA_TX = 18, PIN_LORA_
 typedef struct {
   uint8_t site, id, channel, wifi_channel, key[GA_KEY];
   char ssid[33], password[65];
+  bool lora;                         // falseは，LoRaの無線機をつけない試作機
   bool ready;                        // 現場，番号，鍵がそろった
 } settings_t;
 

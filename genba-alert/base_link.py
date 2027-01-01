@@ -18,6 +18,7 @@ from safety_check import Heard
 
 ACK_WAIT_S, LAN_RETRY_S, LAN_TRIES = 0.5, 0.5, 4
 END_ALL_SAFE_S, END_S = 600, 7200
+PEOPLE_AGAIN_S = (0.4, 1.2)
 
 
 def terminal_kind(alert):
@@ -125,6 +126,12 @@ class BaseLink:
             self.lan.send(frame, i)
             self.lan_wait[i, ctr] = [frame, self.clock() + LAN_RETRY_S, LAN_TRIES - 1]
 
+    def _lan_people(self, frame):
+        """現場のWi-Fiにいる端末へ．聞き逃しに備えて同じ電文を3回送る．端末は番号で見分け，鳴るのは1回だけ．"""
+        self.lan.people(frame)
+        for later in PEOPLE_AGAIN_S:
+            self._at(self.clock() + later, lambda: self.lan.people(frame))
+
     def _at(self, when, job):
         self.jobs.append((when, job))
 
@@ -140,7 +147,9 @@ class BaseLink:
         def on_air():
             if self.active is a or flags & p.END:
                 self.radio.send(self._seal(p.ALERT, body(self.clock() - zero + 1.0 + p.airtime(size))), True)
-        self._lan_all(self._seal(p.ALERT, body(0)))
+        first = self._seal(p.ALERT, body(0))
+        self._lan_all(first)
+        self._lan_people(first)
         for turn in range(p.passes(self.relays)):
             self._at(zero + p.send_at(self.relays, turn, 0), on_air)
         self._run()
@@ -264,6 +273,7 @@ class BaseLink:
             frame = self._seal(p.ACK, struct.pack("<H", a["number"]) + p.bitmap(safe, self.highest))
             self.radio.send(frame, False)
             self._lan_all(frame)
+            self._lan_people(frame)
 
     # ---- 中継機どうしの距離を測る
     def start_survey(self):
@@ -287,7 +297,7 @@ class BaseLink:
 
     # ---- 受ける
     def receive(self, data, rssi=None, relay=None):
-        """relayは，LANで届いたときの中継機の番号．電波で届いたときはNone．正しい電文ならTrue．"""
+        """relayは，LANで届いたときの中継機の番号(端末なら，番号からp.RELAYを引いた負の数)．電波で届いたときはNone．正しい電文ならTrue．"""
         frame = p.unseal(self.key, self.site, data)
         if frame is None:
             return False
@@ -295,16 +305,19 @@ class BaseLink:
             index = frame.sender - p.RELAY
             from_relay = 1 <= index <= self.relays
             if relay is not None:
-                if index != relay or not from_relay:
+                if index != relay:
                     return False
+            if relay is not None and from_relay:
                 if frame.type == p.LANACK:
                     self.lan_wait.pop((index, *struct.unpack("<I", frame.body)), None) if len(frame.body) == 4 else None
                     return True
                 self.lan.send(self._seal(p.LANACK, struct.pack("<I", frame.ctr)), index)
             if not (from_relay or frame.sender in self.hub.names):
                 return False
-            if not self.windows.setdefault(frame.sender, p.Window()).fresh(frame.ctr):
-                return True
+            # 端末は同じ電文をWi-FiとLoRaの両方で送る．場所はLoRaの強さで決めるので，両方とも受ける
+            lan = relay is not None and not from_relay
+            if not self.windows.setdefault((frame.sender, lan), p.Window()).fresh(frame.ctr):
+                return not lan
             if from_relay:
                 self._from_relay(frame, index, "LoRa" if relay is None else "LAN")
                 if relay is None and not self.active and (frame.type == p.STATUS or frame.type == p.HOP and frame.body[:1] == b"\xff"):
@@ -312,10 +325,10 @@ class BaseLink:
                     self._at(self.clock() + 0.2, lambda: self.radio.send(self._seal(p.LANACK, struct.pack("<I", frame.ctr)), False))
             elif frame.type == p.REPLY and len(frame.body) >= 11:
                 number, round_, flags, battery = struct.unpack_from("<HBBB", frame.body)
-                self._reply(number, frame.sender, frame.ctr & 255, flags, battery, rssi, frame.body[5:11], self.names[0])
+                self._reply(number, frame.sender, frame.ctr & 255, flags, battery, rssi, frame.body[5:11], self.names[0], lan)
             elif frame.type == p.BEAT and len(frame.body) >= 2:
                 self.hub.terminal_seen(frame.sender, frame.body[0], frame.body[1])
-                self._at(self.clock() + 0.2, lambda: self._beatack(frame.sender))
+                self._at(self.clock() + 0.2, lambda: self._beatack(frame.sender, relay is not None))
                 if len(frame.body) >= 4:
                     self._number_seen(struct.unpack_from("<H", frame.body, 2)[0])
             return True
@@ -328,11 +341,14 @@ class BaseLink:
             if a:
                 self.start(a["kind"], self.hub.title, a["training"], a["alert"])
 
-    def _beatack(self, terminal):
+    def _beatack(self, terminal, lan):
         a = self.active
         flags = p.TRAINING if a and a["training"] else 0
-        self.radio.send(self._seal(p.BEATACK, struct.pack(
-            "<BHBB", terminal, a["number"] if a else 0, a["kind"] if a else 0, flags)), False)
+        frame = self._seal(p.BEATACK, struct.pack("<BHBB", terminal, a["number"] if a else 0, a["kind"] if a else 0, flags))
+        if lan:
+            self.lan.send(frame, terminal - p.RELAY)
+        else:
+            self.radio.send(frame, False)
 
     def _from_relay(self, frame, index, link):
         kind, body, via = frame.type, frame.body, None
@@ -373,7 +389,7 @@ class BaseLink:
         """今の経路を変えない．LANなら，間に入る中継機はない．"""
         return (None if link == "LAN" else self.hub.receivers[self.names[index]].get("via"),)
 
-    def _reply(self, number, terminal, seq, flags, battery, rssi, wifi, receiver):
+    def _reply(self, number, terminal, seq, flags, battery, rssi, wifi, receiver, lan=False):
         a = self.active
         if not a or number != a["number"] or terminal not in self.hub.names:
             return
@@ -383,7 +399,8 @@ class BaseLink:
             at = self.said[terminal, seq] = now
         near = tuple((self.names[r], s, d) for r, s, d in p.near(wifi) if r <= self.relays)
         self.hub.heard(Heard(number, terminal, at, receiver, -130 if rssi is None else rssi,
-                             safe=bool(flags & p.R_SAFE), moving=bool(flags & p.R_MOVING), near=near))
+                             safe=bool(flags & p.R_SAFE), moving=bool(flags & p.R_MOVING), near=near,
+                             via=terminal if lan else None))     # Wi-Fiで届いた返事からは，場所は分からない
         self.hub.terminal_seen(terminal, battery, flags)
         if flags & p.R_SAFE and not a["ack_due"]:         # 返事の順番が終わってから，まとめて受け取りの合図を出す
             a["ack_due"] = True

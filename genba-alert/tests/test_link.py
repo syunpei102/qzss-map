@@ -353,6 +353,55 @@ class SiteTest(unittest.TestCase):
         site.run(30)
         self.assertEqual((len(got), site.status(1)), (1, "waiting"))
 
+    def test_wifi_alone_carries_everything(self):
+        for silent in (False, True):                       # 全員あての電文を通さないWi-Fiでも動く
+            site = Site([(20, 0), (30, 0)])
+            site.lora_up, site.no_broadcast = False, silent
+            for name in (1, 2):
+                site.join(name)
+            site.run(5)
+            site.link.start(p.QUAKE, "地震", True)
+            site.run(20)
+            self.assertEqual([len(site.rang(n)) for n in (1, 2)], [1, 1])
+            self.assertEqual([site.status(n) for n in (1, 2)], ["waiting", "waiting"])
+            self.assertIsNone(site.hub.check.place(1))     # Wi-Fiの返事からは，場所を決めない
+            site.hold(1)
+            site.run(20)
+            self.assertEqual((site.status(1), site.nodes[1].shown[-1][1]), ("safe", 3))
+            site.link.end()
+            site.run(5)
+            site.link.order_return()
+            site.run(10)
+            self.assertEqual([len(site.rang(n)) for n in (1, 2)], [2, 2])
+
+    def test_wifi_and_lora_together_ring_once_and_keep_the_place(self):
+        site = Site([(20, 0), (400, 0)], relays=[(380, 0)])
+        for name in (1, 2):
+            site.join(name)
+        site.run(40)
+        began = site.now
+        site.link.start(p.QUAKE, "地震")
+        site.run(30)
+        for n in (1, 2):
+            self.assertEqual(len(site.rang(n)), 1)
+            self.assertLess(site.rang(n)[0] - began, .1)   # LoRaの起こす合図を待たずに鳴る
+        self.assertEqual(site.hub.check.place(2).receivers, ("中継1",))
+        site.join(1, False)                                # 途中でWi-Fiが切れても，LoRaで続く
+        site.hold(1)
+        site.run(30)
+        self.assertEqual(site.status(1), "safe")
+
+    def test_joining_wifi_finds_a_missed_alert(self):
+        site = Site([(20, 0)])
+        site.lora_up = False
+        site.link.start(p.RETURN, "帰還")
+        site.run(20)
+        self.assertEqual(site.rang(1), [])
+        site.join(1)
+        site.run(10)
+        self.assertEqual(len(site.rang(1)), 1)
+        self.assertEqual(site.status(1), "waiting")
+
     def test_garbage_does_not_break_anything(self):
         site = Site([(100, 0)], relays=[(50, 0)])
         rng = random.Random(3)

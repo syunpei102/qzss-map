@@ -56,6 +56,8 @@ channel = 0
 wifi_channel = 1
 # 鍵は python3 register.py keys で作る
 key_file = "radio.key"
+# LoRaの無線機をつながず，現場のWi-Fiだけで端末とつなぐときは false
+lora = true
 # 無線機E220のつなぎ先．GPIOはBCM番号(配線は hardware/README.md)
 port = "/dev/serial0"
 m0_gpio = 22

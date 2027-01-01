@@ -10,10 +10,13 @@ enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_WORK_MS = 600000, BEAT_REST
 static void keep(terminal *t) {
   t->io.save(t->io.ctx, t->ctr_saved, t->active && t->state != TM_SAFE_OK ? (uint16_t)(t->alert - 1) : t->alert);
 }
-static void emit(terminal *t, uint8_t type, const uint8_t *body, size_t len, bool wor) {
+enum { LORA = 1, WAKE = 2 };            // どちらもなければ，Wi-Fiだけへ送る
+static void emit(terminal *t, uint8_t type, const uint8_t *body, size_t len, int how) {
   uint8_t out[GA_MAX];
   if (++t->ctr >= t->ctr_saved) { t->ctr_saved = t->ctr + 256; keep(t); }
-  t->io.send(t->io.ctx, out, ga_seal(out, t->key, type, t->site, t->id, t->ctr, body, len), wor);
+  size_t n = ga_seal(out, t->key, type, t->site, t->id, t->ctr, body, len);
+  t->io.lan(t->io.ctx, out, n);                    // LoRaは送り終わるまで待つので，Wi-Fiを先にする
+  if (how & LORA) t->io.send(t->io.ctx, out, n, how & WAKE);
 }
 static void set(terminal *t, tm_state s) {
   t->state = s; t->io.show(t->io.ctx, s, t->kind, t->flags & GA_F_TRAINING);
@@ -26,10 +29,14 @@ static uint8_t flags(const terminal *t) {
   return (t->state >= TM_SAFE_WAIT ? GA_R_SAFE : 0) | (t->moving ? GA_R_MOVING : 0) |
          (t->battery <= 20 ? GA_R_LOWBATT : 0) | (t->usb ? GA_R_USB : 0);
 }
-static void reply(terminal *t) {
+static void reply(terminal *t, int how) {
   uint8_t b[11] = {t->alert, t->alert >> 8, t->round, flags(t), t->battery};
   for (int i = 0; i < 2; i++) memcpy(b + 5 + 3 * i, &t->near[i], 3);
-  emit(t, GA_REPLY, b, sizeof b, false);
+  emit(t, GA_REPLY, b, sizeof b, how);
+}
+static void beat(terminal *t, int how) {
+  uint8_t b[4] = {t->battery, flags(t), t->alert, t->alert >> 8};
+  emit(t, GA_BEAT, b, sizeof b, how);
 }
 static void learn(terminal *t, uint16_t alert, uint8_t kind, uint8_t fl, uint32_t now) {
   t->alert = alert; t->kind = kind; t->flags = fl; t->active = true; t->alarm_at = now;
@@ -120,14 +127,20 @@ void tm_hold(terminal *t, uint32_t now) {
   // みんなの返事の順番が終わるまでは，ぶつからないように待つ
   t->safe_at = DUE(t->window_end, now) ? now + t->io.random(t->io.ctx) % 300 : t->window_end + t->io.random(t->io.ctx) % 4000;
 }
+void tm_lan(terminal *t, bool up, uint32_t now) {
+  if (up) {                                        // 居場所を基地局に教える．警報を聞き逃していたら，その答えで鳴る
+    beat(t, 0);
+    if (t->active) reply(t, 0);
+  } else if (!t->active && !t->beat_wait && !DUE(t->beat_at, now + 60000)) t->beat_at = now + 60000 + t->io.random(t->io.ctx) % 20000;
+}                                                  // 切れたら，LoRaでつながるかを早めに確かめる
 uint32_t tm_tick(terminal *t, uint32_t now) {
   if (t->active) {
     if (DUE(t->alarm_at + GIVE_UP_MS, now)) finish(t);
     if (t->near_due && DUE(t->near_at, now)) { t->near_due = false; t->io.look_near(t->io.ctx); }
-    if (t->reply_due && DUE(t->reply_at, now)) { t->reply_due = false; t->answered = true; reply(t); }
+    if (t->reply_due && DUE(t->reply_at, now)) { t->reply_due = false; t->answered = true; reply(t, LORA); }
     if (t->safe_due && !DUE(t->window_end, now) && DUE(t->safe_at, now)) t->safe_at = t->window_end + t->io.random(t->io.ctx) % 4000;
     if (t->safe_due && DUE(t->safe_at, now)) {
-      reply(t);
+      reply(t, LORA);
       t->safe_due = ++t->safe_tries < SAFE_TRIES;
       t->safe_at = now + 2000 + t->io.random(t->io.ctx) % 3000;
     }
@@ -139,10 +152,9 @@ uint32_t tm_tick(terminal *t, uint32_t now) {
       else { t->link_ok = false; t->beat_tries = 0; t->beat_at = now + BEAT_RETRY_MS * 5; listen(t, false); }
     }
     if (!t->beat_wait && DUE(t->beat_at, now)) {
-      uint8_t b[4] = {t->battery, flags(t), t->alert, t->alert >> 8};
       if (t->link_ok) t->beat_tries = 0;
       // 1回目は短く送り，答えがなければ，眠っている中継機を起こす合図をつける
-      listen(t, true); emit(t, GA_BEAT, b, sizeof b, t->beat_tries > 0);
+      listen(t, true); beat(t, t->beat_tries ? LORA | WAKE : LORA);
       t->beat_wait = (now + BEAT_WAIT_MS + (t->beat_tries ? 1100 : 0)) | 1;
       t->beat_at = now + (t->moving ? BEAT_WORK_MS : BEAT_REST_MS) + t->io.random(t->io.ctx) % 20000;
       t->link_ok = false;

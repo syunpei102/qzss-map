@@ -23,7 +23,7 @@ python3 -m esptool --chip esp32c6 write_flash 0x0 genba_terminal.bin
 python3 -m esptool --chip esp32c6 write_flash 0x0 genba_relay.bin
 ```
 
-- この方法で書くと，**登録した番号と鍵が消える．** 書いたあとに，基地局のラズパイにつないで `register.py` で付け直す(`README.md`)．
+- この方法で書くと，**登録した番号と鍵が消える．** 書いたあとに，基地局のラズパイにつないで `register.py` で付け直す(`README.md`)．パソコンだけで試すときは `try_wifi.py setup`(`DEVBOARD.md`)．
 - 見つからないときは，`--port COM3`(Windows)や `--port /dev/ttyACM0`(ラズパイ)を `write_flash` の前に足す．
 - 専用の基板は，先に `pcb/README.md` の「最初に電源を入れるとき」を済ませる．
 - 実物への書き込みは，まだ試していない．

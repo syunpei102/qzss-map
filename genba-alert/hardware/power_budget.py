@@ -116,6 +116,13 @@ def main():
             print(f"{capacity}mAh，警報の電流が想定の{scale}倍: " + "，".join(row))
     use = dict(terminal_day(**dict(AFTER, alarm_min=0)))
     print(f"警報が1回もない日が続くとき 約{days(use):.0f}日")
+    print("\n端末を現場のWi-Fiにもつなぐとき(1000mAh，警報は1日1回，2.1分)")
+    for name, wifi in [("つながらない所に1日いる", 0), *WIFI_SLEEP_MA.items()]:
+        # つながらなければ，10分ごとに約2.5秒探す(80mAの仮定)．つながれば，眠りながら合図を待つ
+        extra = wifi * 24 if wifi else 80 * 2.5 / 3600 * 6 * 24
+        use = terminal_day(**dict(AFTER, alarm_min=once))
+        use["Wi-Fi"] = extra
+        print(f"{name}: Wi-Fiの分は1日{extra:.1f}mAh → 約{days(use):.0f}日")
     print("\n中継機(6800mAh，LANにつないだまま)")
     for name, wifi, scale in [("マイコンを眠らせない", WIFI_AWAKE_MA, 1),
                               *[(f"眠らせる({k})", v, 1) for k, v in WIFI_SLEEP_MA.items()],

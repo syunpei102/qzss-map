@@ -2,6 +2,7 @@
 #include "app.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include "esp_pm.h"
 #include "esp_random.h"
 #include "esp_sleep.h"
 #include "esp_task_wdt.h"
@@ -10,10 +11,13 @@
 
 static settings_t set;
 static terminal me;
-static bool looking;
+static bool looking, radio, lan;             // radio=LoRaの無線機が動く，lan=現場のWi-Fiも使う
+static TaskHandle_t self;
+enum { HELLO_MS = 3000, HELLOS = 5 };
 
-static void send_(void *c, const uint8_t *d, size_t n, bool wor) { e220_send(d, n, wor); }
-static void listen_(void *c, bool always) { e220_listen(always); }
+static void send_(void *c, const uint8_t *d, size_t n, bool wor) { if (radio) e220_send(d, n, wor); }
+static void lan_(void *c, const uint8_t *d, size_t n) { if (lan) lan_send(d, n); }
+static void listen_(void *c, bool always) { if (radio) e220_listen(always); }
 static void near_(void *c) { looking = true; near_look(); }
 static void save_(void *c, uint32_t ctr, uint16_t alert) { settings_save_state(ctr, alert); }
 static uint32_t random_(void *c) { return esp_random(); }
@@ -47,9 +51,18 @@ static uint32_t lights(uint32_t now, bool charging, bool full, bool trouble) {
   return at < 15 ? 15 - at : every - at;
 }
 static void nap(uint32_t ms) {
-  uart_wait_tx_idle_polling(UART_NUM_1);
+  if (radio) uart_wait_tx_idle_polling(UART_NUM_1);
   esp_sleep_enable_timer_wakeup((uint64_t)ms * 1000);
   esp_light_sleep_start();                             // 無線機のAUXかボタンでも起きる
+}
+static void IRAM_ATTR on_pin(void *pin) {
+  gpio_intr_disable((int)pin); BaseType_t up = pdFALSE; vTaskNotifyGiveFromISR(self, &up); if (up) portYIELD_FROM_ISR();
+}
+// Wi-Fiにつなぐ端末は，つないだまま自動で眠らせる．napで眠らせると，Wi-Fiが切れてしまう
+static void rest(uint32_t ms) {
+  if (radio) gpio_intr_enable(PIN_AUX);
+  if (gpio_get_level(PIN_BUTTON)) gpio_intr_enable(PIN_BUTTON);
+  ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));         // 無線機，ボタン，Wi-Fiの電文でも起きる
 }
 void app_main(void) {
   settings_load(&set); battery_start();
@@ -58,27 +71,38 @@ void app_main(void) {
   gpio_config_t in = {.pin_bit_mask = 1ULL << PIN_BUTTON | 1ULL << PIN_CHARGING, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
   gpio_config(&in);
   sound_start(); motion_start();
-  keep_in_sleep((int[]){PIN_RED, PIN_GREEN, PIN_BLUE, PIN_CHARGING, PIN_AMP, PIN_MOTOR}, 6);
-  bool radio = e220_start(set.channel);
+  keep_in_sleep((int[]){PIN_RED, PIN_GREEN, PIN_BLUE, PIN_CHARGING, PIN_AMP, PIN_MOTOR, PIN_BUTTON}, 7);
+  radio = set.lora && e220_start(set.channel); self = xTaskGetCurrentTaskHandle();
   uint32_t ctr; uint16_t alert; settings_state(&ctr, &alert);
-  if (set.ready && radio) {
-    near_start(&set);
-    tm_init(&me, (tm_io){.send = send_, .listen = listen_, .show = show_, .look_near = near_, .save = save_, .random = random_},
+  if (set.ready && (radio || set.ssid[0])) {
+    near_start(&set); lan = lan_start(&set); if (lan) near_share();
+    tm_init(&me, (tm_io){.send = send_, .lan = lan_, .listen = listen_, .show = show_, .look_near = near_, .save = save_, .random = random_},
             set.key, set.site, set.id, ctr, alert, now_ms());
   }
-  gpio_wakeup_enable(PIN_AUX, GPIO_INTR_LOW_LEVEL); gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL);
+  const bool works = set.ready && (radio || lan);
+  if (radio) gpio_wakeup_enable(PIN_AUX, GPIO_INTR_LOW_LEVEL);
+  gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL);
   esp_sleep_enable_gpio_wakeup(); esp_task_wdt_add(NULL);
+  esp_pm_lock_handle_t awake = NULL; bool locked = false, was_up = false; int hellos = 0; uint32_t hello_at = 0;
+  if (lan) {
+    esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "work", &awake);
+    esp_pm_config_t pm = {.max_freq_mhz = 160, .min_freq_mhz = 40, .light_sleep_enable = true}; ESP_ERROR_CHECK(esp_pm_configure(&pm));
+    gpio_install_isr_service(0);
+    if (radio) gpio_isr_handler_add(PIN_AUX, on_pin, (void *)PIN_AUX);
+    gpio_isr_handler_add(PIN_BUTTON, on_pin, (void *)PIN_BUTTON);
+  }
   uint32_t full_until = 0; bool was_charging = false, stuck = false;
   uint32_t pressed = 0, sensed = 0, awake_until = now_ms() + 3000; bool held = false;
   for (;;) {
     uint32_t now = now_ms(); uint8_t frame[GA_MAX]; int rssi; size_t n; ga_near near[2];
     esp_task_wdt_reset();
     if (settings_console(&set)) sound_once(1);
-    if (!set.ready || !radio) {                         // 設定がまだか，無線機の故障．青を速く点滅
+    if (!works) {                         // 設定がまだか，無線機の故障．青を速く点滅
       light(false, false, now / 200 % 2); if (usb_host()) vTaskDelay(pdMS_TO_TICKS(20)); else { light(false, false, now / 3000 % 2); nap(3000); } continue;
     }
-    if (e220_busy()) awake_until = now + 60;
-    while ((n = e220_receive(frame, &rssi))) tm_receive(&me, frame, n, now_ms());
+    if (radio && e220_busy()) awake_until = now + 60;
+    while (radio && (n = e220_receive(frame, &rssi))) tm_receive(&me, frame, n, now_ms());
+    while (lan && (n = lan_receive(frame))) tm_receive(&me, frame, n, now_ms());
     if (looking && near_result(near)) { looking = false; tm_near_found(&me, near, now_ms()); }
     bool charging = !gpio_get_level(PIN_CHARGING);
     if (!sensed || now - sensed > 60000) { sensed = now | 1; tm_sense(&me, battery_percent(), motion_recent(now), charging); }
@@ -96,10 +120,24 @@ void app_main(void) {
       if (stuck) { stuck = false; gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL); }
       pressed = 0;
     }
-    uint32_t next = tm_tick(&me, now_ms()), other = lights(now_ms(), charging, full_until, me.beat_tries && !me.link_ok && !me.beat_wait);
+    uint32_t lan_next = 60000;
+    if (lan) {
+      lan_next = lan_tick(now_ms(), me.active, charging || usb_host());
+      bool up = lan_up();
+      if (up != was_up) { was_up = up; hellos = up ? HELLOS : 0; hello_at = now_ms(); if (!up) tm_lan(&me, false, now_ms()); }
+      if (hellos && (int32_t)(now_ms() - hello_at) >= 0) { tm_lan(&me, true, now_ms()); hello_at = now_ms() + HELLO_MS; hellos--; }
+      if (lan_met()) hellos = 0;                        // 基地局から答えが来た
+      if (hellos && lan_next > 200) lan_next = 200;
+    }
+    // LoRaをつけた端末では，無線機の故障も青で知らせる．試作機では，基地局からの答えがあるかを見る
+    bool trouble = set.lora && !radio ? true : me.beat_tries && !me.link_ok && !me.beat_wait;
+    if (!set.lora) trouble = !lan_met();
+    uint32_t next = tm_tick(&me, now_ms()), other = lights(now_ms(), charging, full_until, trouble);
+    if (lan_next < next) next = lan_next;
     if (other < next) next = other;
     other = sound_next(now_ms()); if (other < next) next = other;
-    bool stay = (pressed && !stuck) || usb_host() || sound_playing() || near_busy() || e220_busy() || (int32_t)(awake_until - now_ms()) > 0;
-    if (stay || next < 20) vTaskDelay(pdMS_TO_TICKS(next < 5 ? 1 : 5)); else nap(next > 60000 ? 60000 : next);
+    bool stay = (pressed && !stuck) || usb_host() || sound_playing() || near_busy() || (radio && e220_busy()) || (int32_t)(awake_until - now_ms()) > 0;
+    if (lan && stay != locked) { locked = stay; if (stay) esp_pm_lock_acquire(awake); else esp_pm_lock_release(awake); }
+    if (stay || next < 20) vTaskDelay(pdMS_TO_TICKS(next < 5 ? 1 : 5)); else if (lan) rest(next > 20000 ? 20000 : next); else nap(next > 60000 ? 60000 : next);
   }
 }

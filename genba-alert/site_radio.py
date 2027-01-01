@@ -119,7 +119,7 @@ class Pins:
 
 
 class Lan:
-    """構内LAN．中継機のアドレスは，正しい電文が届いたときに覚える．それまでは全体へ送る．"""
+    """構内LAN．中継機と端末のアドレスは，正しい電文が届いたときに覚える．それまでは全体へ送る．"""
 
     def __init__(self, port=LAN_PORT, host="0.0.0.0", everyone="255.255.255.255"):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -132,6 +132,14 @@ class Lan:
             self.sock.sendto(frame, self.known.get(relay, self.everyone))
         except OSError:
             pass                             # LANがなくても，LoRaで届ける
+
+    def people(self, frame):
+        """Wi-Fiにいる端末へ．全体へ送り，アドレスを知っている端末へは1台ずつも送る(全体への電文を通さないWi-Fiがあるため)．"""
+        for to in [self.everyone, *(to for n, to in list(self.known.items()) if n < 0)]:
+            try:
+                self.sock.sendto(frame, to)
+            except OSError:
+                pass
 
     def receive_forever(self, link):
         while True:
@@ -175,7 +183,7 @@ class SiteSystem:
         if c.get("screen_lan", False) and not (pin.isdigit() and len(pin) >= 6):
             raise ValueError("画面をLANで見るには，6桁以上の数字の pin が必要です")
         self.settings, self.hub = c, Hub(names, places, time.monotonic)
-        self.radio = radio or _Later(c)
+        self.radio = radio or (_Later(c) if c.get("lora", True) else NoRadio())
         self.lan = lan or Lan()
         os.makedirs(os.path.join(folder, "state"), exist_ok=True)
         self.link = BaseLink(self.hub, self.radio, self.lan, read_key(os.path.join(folder, c.get("key_file", "radio.key"))),
@@ -233,7 +241,8 @@ class SiteSystem:
         while True:
             try:
                 self.radio.start()
-                print("✅ 端末用の無線機とつながりました")
+                if not isinstance(self.radio, NoRadio):
+                    print("✅ 端末用の無線機とつながりました")
                 self.hub.troubles.pop("無線機", None)
                 while True:
                     got = self.radio.step()
@@ -244,7 +253,7 @@ class SiteSystem:
                         time.sleep(.004)
             except Exception as e:
                 print(f"⚠️ 端末用の無線機が使えません．端末には直接届きません: {e}", file=sys.stderr)
-                self.hub.troubles["無線機"] = "基地局の無線機が動いていません．端末には中継機からしか届きません"
+                self.hub.troubles["無線機"] = "基地局の無線機が動いていません．端末には中継機か現場のWi-Fiからしか届きません"
                 time.sleep(10)
 
     def _tick_forever(self):
@@ -260,6 +269,19 @@ class SiteSystem:
                 print(f"❌ 無線の処理で異常: {e!r}", file=sys.stderr)
                 time.sleep(1)
             time.sleep(.02)
+
+
+class NoRadio:
+    """LoRaの無線機をつながないとき(lora = false)．現場のWi-Fiだけで端末とつながる．"""
+
+    def start(self):
+        pass
+
+    def send(self, frame, wor):
+        pass
+
+    def step(self):
+        return None
 
 
 class _Later:

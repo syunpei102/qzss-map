@@ -38,7 +38,7 @@ def core():
         _core.make.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int,
                                ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32, CALLBACK]
         for name, args in dict(drop=[], receive=[ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint32],
-                               tick=[ctypes.c_uint32], hold=[ctypes.c_uint32], sense=[ctypes.c_int] * 3, ranged=[ctypes.c_char_p, ctypes.c_int, ctypes.c_uint32],
+                               tick=[ctypes.c_uint32], hold=[ctypes.c_uint32], sense=[ctypes.c_int] * 3, on_lan=[ctypes.c_int, ctypes.c_uint32], ranged=[ctypes.c_char_p, ctypes.c_int, ctypes.c_uint32],
                                near_found=[ctypes.c_char_p, ctypes.c_uint32]).items():
             getattr(_core, name).argtypes = [ctypes.c_void_p, *args]
             getattr(_core, name).restype = ctypes.c_uint32 if name == "tick" else None
@@ -67,6 +67,10 @@ class Site:
         self.link = BaseLink(self.hub, self, self, KEY, SITE, Counter(), lambda: self.now, random.Random(seed))
         self.lan = self.radio = self
         self.offline = set()                               # LANにつながらない中継機
+        self.on_wifi = set()                               # 現場のWi-Fiにつながっている端末
+        self.known = set()                                 # 基地局が，LANの宛先を知っている端末
+        self.no_broadcast = False                          # 全員あての電文を通さないWi-Fi
+        self.lora_up = True
         self.lan_queue = []
         for name in self.nodes:
             if name != "base":
@@ -78,6 +82,14 @@ class Site:
             self._queue("base", frame, how)
         else:
             self.lan_queue.append((self.now + .02, 200 + how, frame))
+
+    def people(self, frame):
+        for name in self.on_wifi if not self.no_broadcast else self.on_wifi & self.known:
+            self.lan_queue.append((self.now + .02, name, frame))
+
+    def join(self, name, up=True):
+        (self.on_wifi.add if up else self.on_wifi.discard)(name)
+        self.lib.on_lan(self.nodes[name].device, up, int(self.now * 1000))
 
     def boot(self, name):
         node = self.nodes[name]
@@ -102,11 +114,12 @@ class Site:
         elif what == NEAR and self.wifi:
             node.looks += 1
             self.log.append((self.now + .3, who))              # 立ち上がりを待ってから，中継機が出しているかを見る
-        elif what == LAN:
+        elif what == LAN and (who > 200 or who in self.on_wifi):
             self.lan_queue.append((self.now + .02, "base", (who - 200, data)))
 
     def _queue(self, who, frame, wor):
-        self.nodes[who].queue.append((frame, wor))
+        if self.lora_up:
+            self.nodes[who].queue.append((frame, wor))
 
     def rssi(self, a, b):
         away = max(1, math.dist(self.nodes[a].xy, self.nodes[b].xy))
@@ -135,7 +148,8 @@ class Site:
             self.lan_queue.remove(due)
             if self.lan_up and (due[2][0] + 200 if due[1] == "base" else due[1]) not in self.offline:
                 if due[1] == "base":
-                    self.link.receive(due[2][1], relay=due[2][0])
+                    if self.link.receive(due[2][1], relay=due[2][0]) and due[2][0] < 0:
+                        self.known.add(due[2][0] + 200)
                 elif self.nodes[due[1]].device:
                     self.lib.receive(self.nodes[due[1]].device, due[2], len(due[2]), 0, 1, int(now * 1000))
         for due in [m for m in self.log if m[0] <= now]:

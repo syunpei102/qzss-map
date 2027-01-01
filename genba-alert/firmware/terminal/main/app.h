@@ -10,7 +10,16 @@ void sound_once(uint8_t kind);
 void sound_buzz(void);                           // 退避ボタンを受け付けた合図．短く1回震える
 bool sound_playing(void);
 uint32_t sound_next(uint32_t now);               // 次に鳴らすまでのms
+bool lan_start(const settings_t *);              // Wi-Fiの名前を登録したときだけtrue
+bool lan_up(void);
+bool lan_met(void);                              // つながってから，基地局の電文が届いたか
+void lan_send(const uint8_t *, size_t);
+size_t lan_receive(uint8_t out[GA_MAX]);         // なければ0
+uint32_t lan_tick(uint32_t now, bool active, bool usb);
+void lan_pause(void);
+void lan_resume(void);
 void near_start(const settings_t *);
+void near_share(void);                           // lan.cがWi-Fiを使っているとき
 void near_look(void);
 bool near_result(ga_near out[2]);
 bool near_busy(void);

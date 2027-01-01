@@ -7,6 +7,7 @@ typedef enum { TM_IDLE, TM_ALARM, TM_SAFE_WAIT, TM_SAFE_OK } tm_state;
 typedef struct {
   void *ctx;
   void (*send)(void *, const uint8_t *, size_t, bool wor);   // worは，眠っている相手を起こす合図つき
+  void (*lan)(void *, const uint8_t *, size_t);              // 同じ電文を現場のWi-Fiへ．つながっていなければ何もしない
   void (*listen)(void *, bool always);                       // falseなら1秒ごとに確かめる
   void (*show)(void *, tm_state, uint8_t kind, bool training); // 状態が変わったとき
   void (*look_near)(void *);                                 // 近くの中継機のWi-Fiを探す．結果はtm_near_foundへ
@@ -36,4 +37,5 @@ void tm_receive(terminal *, const uint8_t *, size_t, uint32_t now);
 void tm_near_found(terminal *, const ga_near near[2], uint32_t now);
 void tm_hold(terminal *, uint32_t now);                      // 退避ボタンの2秒長押し
 void tm_sense(terminal *, uint8_t battery, bool moving, bool usb);
+void tm_lan(terminal *, bool up, uint32_t now);              // 現場のWi-Fiにつながった，または切れた
 uint32_t tm_tick(terminal *, uint32_t now);                  // 次に呼んでほしいまでのms
