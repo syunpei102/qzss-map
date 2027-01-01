@@ -165,7 +165,7 @@ body:is([data-tab=home],[data-tab=device],[data-tab=soft],[data-tab=log],[data-t
 <ul id="list" class="items"></ul><p id="fine" class="good" hidden>確認が必要なものはありません</p><button id="more" hidden></button></section>
 <section class="card" id="c-wifi" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>端末を追加</h2></header>
 <p id="w-how"></p><p class="row" style="margin-top:12px"><button id="w-look" class="go">端末を追加</button></p><p id="w-msg" role="status" style="margin-top:12px"></p>
-<form id="wf" hidden autocomplete="off"><label>使う人の名前<input id="w-name" maxlength="20" required placeholder="例: A班 山田"></label><label>端末の番号<select id="w-no"></select></label><label>Wi-Fiの名前(2.4GHz)<input id="w-ssid" maxlength="32" required autocapitalize="off" spellcheck="false"></label><label>Wi-Fiの合言葉<input id="w-pass" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label><label class="check"><input id="w-show" type="checkbox">合言葉を表示する</label><label class="check"><input id="w-lora" type="checkbox">LoRaの無線機とアンテナを付けている</label><button id="w-go" class="go"></button><p class="note">合言葉は端末に書き込むだけで，この機械には残しません．</p></form></section>
+<form id="wf" hidden autocomplete="off"><label id="w-kind">端末の種類<select id="w-board"></select></label><label>使う人の名前<input id="w-name" maxlength="20" required placeholder="例: A班 山田"></label><label>端末の番号<select id="w-no"></select></label><label>Wi-Fiの名前(2.4GHz)<input id="w-ssid" maxlength="32" required autocapitalize="off" spellcheck="false"></label><label>Wi-Fiの合言葉<input id="w-pass" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label><label class="check"><input id="w-show" type="checkbox">合言葉を表示する</label><label class="check"><input id="w-lora" type="checkbox">LoRaの無線機とアンテナを付けている</label><button id="w-go" class="go"></button><p class="note">合言葉は端末に書き込むだけで，この機械には残しません．</p></form></section>
 <section class="card" id="c-dev" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2 id="v-h"></h2></header>
 <div class="tools"><input id="d-q" type="search" placeholder="名前で探す" aria-label="名前で探す" autocomplete="off"><select id="d-code" aria-label="状態で絞り込む"></select><select id="d-team" aria-label="班で絞り込む"></select><select id="d-sort" aria-label="並べ替え"><option value="name">登録の順</option><option value="battery">電池が少ない順</option><option value="seen">連絡が古い順</option></select></div><div id="d-now" class="now" role="status"></div><p id="d-msg" class="warn" role="alert"></p>
 <ul id="v-list" class="items tiles"></ul></section>
@@ -293,7 +293,7 @@ function redraw(){
   $('v-list').replaceChildren(...(gear.length?gear.map(p=>item(named(p),p.fault?'故障':weak(p)?'要確認':'正常',p.fault?'silent':weak(p)?'waiting':'safe',p.fault&&el('p','old',p.fault),p.seen==null?weak(p):`最後の連絡 ${ago(p.seen)}・電池の残り ${p.battery}%`,upd(p,'d'))):[nothing('d','この条件に合う端末はありません')]));
   $('r-list').replaceChildren(...S.receivers.map((r,i)=>{const off=r.link==='切断',low=r.battery!=null&&r.battery<=20;   // 予備の電池は，少ないときだけ出す
     return item(r.name,off?'つながらない':low?'要確認':'正常',off?'silent':low?'waiting':'safe',off?'電源と電波を確かめてください':!i?'警報を端末へ送る親機です':r.via?`${r.via}を経由して，事務所とつながっています`:'事務所とつながっています',low&&el('p','old',`予備の電池が残り${r.battery}%です`))}));
-  drawSoft();drawWifi();
+  drawSoft();drawWifi();plugged();
   const off=F.g.off.split('|'),notes=tab==='log'?S.log.filter(e=>(!F.g.q||norm(e.text).includes(norm(F.g.q)))&&!off.includes(kindof(e.text))):S.log.slice(0,12);
   for(const b of $('g-show').querySelectorAll('button'))b.setAttribute('aria-pressed',!off.includes(b.textContent));if(tab==='log')applied('g',notes.length,S.log.length,'件',(n,v)=>n==='off'?`映さない: ${v.replaceAll('|','・')}`:v,0);
   $('log').hidden=!notes.length;$('l-none').hidden=!!S.log.length;
@@ -331,26 +331,28 @@ $('u-go').onclick=()=>renew();$('u-look').onclick=()=>soft({do:'look'});
 let wbusy=false,wnote='';const usb=()=>sample?{here:true,free:true}:S.wifi;
 function drawWifi(){
   const w=usb();$('w-look').hidden=!w||!w.here;if(!w||!w.here){$('wf').hidden=true;$('w-how').textContent='端末の追加とWi-Fiの設定は，現場の基地局の画面で行います．端末をUSBケーブルでつないで書き込むため，ほかの画面からはできません．';$('w-msg').textContent='';return}
-  $('w-how').textContent=sample?'見本です．実際は，端末をUSBケーブルで基地局につないでから押します．':'端末をUSBケーブルでこの機械につないでから押します．追加した端末のWi-Fiや名前を変えるときも同じです．';
+  $('w-how').textContent=sample?'見本です．実際は，端末をUSBケーブルで基地局につないでから押します．':'端末をUSBケーブルでこの機械につなぐと，自動で始まります．新しい端末には，必要なソフトもサーバーから取ってきて入れます．追加した端末のWi-Fiや名前を変えるときも同じです．';
   $('w-look').disabled=$('w-go').disabled=wbusy;
   const name=S.people.find(p=>p.id===w.wrote)?.name||`${w.wrote}番`;
-  $('w-msg').textContent=wnote||(!w.wrote?'':w.joined?`✅ ${name}がWi-Fiにつながりました．USBを抜いて使えます`:w.late?`${name}がWi-Fiにつながりません．名前と合言葉，2.4GHzか，この機械も同じWi-Fiにいるかを確かめて，もう一度書き込んでください`:`${name}に書き込みました．つながるのを待っています(1分ほど)`)}
-const wifi=async(d,doing)=>{wbusy=true;wnote=doing;draw();let r=null;
-  try{r=await ask('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});wnote='';await call()}
+  $('w-msg').textContent=w.step?w.step+'．USBを抜かないでください':wnote||(!w.wrote?'':w.joined?`✅ ${name}がWi-Fiにつながりました．USBを抜いて使えます`:w.late?`${name}がWi-Fiにつながりません．名前と合言葉，2.4GHzか，この機械も同じWi-Fiにいるかを確かめて，もう一度書き込んでください`:`${name}に書き込みました．つながるのを待っています(1分ほど)`)}
+let plug=0,plugAt=0;function plugged(){   // USBを挿したら，ボタンを押さなくても調べ始める
+  const w=S.wifi;if(sample||FRAMES||!w||!w.here)return;if(!w.plugged){plug=0;return}if(plug||S.alert||wbusy||tab!=='device')return;plug=1;if(Date.now()>plugAt&&$('wf').hidden)$('w-look').onclick()}
+const wifi=async(d,doing,ms)=>{wbusy=true;wnote=doing;draw();let r=null;
+  try{r=await ask('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)},ms);wnote='';await call()}
   catch(e){wnote=/[ぁ-ん]/.test(e.message)?e.message:'終わったか分かりません．「端末を追加」を押して調べ直してください'}
   wbusy=false;if(S)draw();return r};
 const known=()=>S.people.find(p=>p.id===+$('w-no').value),pick=()=>{const p=known();$('w-name').value=p?p.name:'';$('w-go').textContent=p?'この端末に書き込む':'この端末を追加する'};$('w-no').onchange=pick;
-$('w-look').onclick=async()=>{$('wf').hidden=true;const t=sample?{same:false,ssid:'見本のWi-Fi',lora:true}:await wifi({do:'look'},'端末を調べています');if(!t||!S)return;
+let blank=false;$('w-look').onclick=async()=>{$('wf').hidden=true;const t=sample?{same:false,blank:true,boards:[[2,'試作の端末']],ssid:'見本のWi-Fi',lora:true}:await wifi({do:'look'},'端末を調べています');if(!t||!S)return;
   const ids=S.people.map(p=>[p.id,p.name]),top=Math.max(0,...ids.map(i=>i[0]));if(usb().free&&top<96)ids.push([top+1,'新しい端末']);
   $('w-no').replaceChildren(...ids.map(([n,name])=>{const o=el('option','',`${n}番　${name}`);o.value=n;return o}));
   const unused=!sample&&S.people.find(p=>p.seen==null);$('w-no').value=ids.some(i=>i[0]===t.number)?t.number:unused?unused.id:ids.at(-1)[0];pick();
-  $('w-ssid').value=t.ssid;$('w-pass').value=sample?'mihon-mihon':'';$('w-ssid').disabled=$('w-pass').disabled=!!sample;$('w-lora').checked=t.lora;$('wf').hidden=false;
-  wnote=t.same?`${known()?known().name+'の':t.number+'番の'}端末です．電池の残り${t.battery}%．今のWi-Fi: ${t.ssid||'なし'}`:'新しい端末が見つかりました．使う人の名前とWi-Fiを入れてください';draw();$('w-name').focus()};
+  blank=!!t.blank;$('w-kind').hidden=!blank||t.boards.length<2;$('w-board').required=!$('w-kind').hidden;$('w-board').replaceChildren(...(blank?t.boards.length>1?[['','選んでください'],...t.boards]:t.boards:[]).map(([n,name])=>{const o=el('option','',name);o.value=n;return o}));$('w-ssid').value=t.ssid;$('w-pass').value=sample?'mihon-mihon':'';$('w-ssid').disabled=$('w-pass').disabled=!!sample;$('w-lora').checked=t.lora;$('wf').hidden=false;
+  wnote=t.same?`${known()?known().name+'の':t.number+'番の'}端末です．電池の残り${t.battery}%．今のWi-Fi: ${t.ssid||'なし'}`:blank?'まだソフトの入っていない端末が見つかりました．名前とWi-Fiを入れると，ソフトもサーバーから取ってきて入れます．端末に別のソフトが入っていたら，消えます':'新しい端末が見つかりました．使う人の名前とWi-Fiを入れてください';draw();$('w-name').focus()};
 $('w-show').onchange=()=>{$('w-pass').type=$('w-show').checked?'text':'password'};
-$('wf').onsubmit=async e=>{e.preventDefault();if(wbusy)return;
+$('wf').onsubmit=async e=>{e.preventDefault();if(wbusy)return;plugAt=Date.now()+450000;
   if(sample){const id=+$('w-no').value,name=$('w-name').value.trim(),p=known();if(!name)return;if(p)p.name=name;else{S.people.push({id,name,code:null,fault:null,battery:100,seen:0});S.updates.rows.push({id,name,version:S.updates.newest,text:'版'+S.updates.newest,ok:true,newer:false})}
     $('wf').hidden=true;wnote=`✅ ${name}の端末を${p?'書き換え':'追加し'}ました(見本)`;draw();return}
-  const ok=await wifi({do:'save',name:$('w-name').value,number:+$('w-no').value,ssid:$('w-ssid').value,password:$('w-pass').value,lora:$('w-lora').checked},'書き込んでいます．USBを抜かないでください');
+  const ok=await wifi({do:'save',name:$('w-name').value,number:+$('w-no').value,ssid:$('w-ssid').value,password:$('w-pass').value,lora:$('w-lora').checked,...(blank?{board:+$('w-board').value}:{})},'書き込んでいます．USBを抜かないでください',blank?420000:20000);plugAt=Date.now()+30000;
   if(ok){$('w-pass').value='';$('w-show').checked=false;$('w-pass').type='password';$('wf').hidden=true}};
 // 帰還命令．災害の警報が出ている間は出せず，災害の警報は止められない
 let asked=null,sending=false;
@@ -399,7 +401,7 @@ function takeplace(l,first){
   if(first){spots={};for(const r of S.receivers)spots[r.name]=l.spots[r.name]||[r.x,r.y];flip=l.flip;hand=new Set(l.pinned.length?l.pinned:l.age==null?l.names:[l.names[0]])}
   else if(fresh&&l.age!=null&&hand.size===l.names.length)hand=new Set([l.names[0]]);   // 測り終えたら，残りは計算に任せる
   drawplace()}
-async function ask(url,o={}){const r=await fetch(url,{...o,headers:{'X-Pin':pin,...o.headers},signal:AbortSignal.timeout(20000)}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+async function ask(url,o={},ms=20000){const r=await fetch(url,{...o,headers:{'X-Pin':pin,...o.headers},signal:AbortSignal.timeout(ms)}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
 const act=b=>ask('/api/layout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 async function openplace(){
   saving='';try{const l=FRAMES?FRAMES[0].place:await ask('/api/layout');placing=true;takeplace(l,true);draw();$('pmap').scrollIntoView({block:'nearest'})}catch(e){alert('基地局と通信できません')}}

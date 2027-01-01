@@ -12,7 +12,7 @@ import os
 import subprocess
 import sys
 
-from update import BOARDS, HERE, head, public_key, read_image, signed
+from update import APP_AT, BOARDS, HERE, message, parse, public_key, read_image, signed
 
 REPO, TAG = "syunpei102/qzss-map", "genba-firmware"
 
@@ -31,13 +31,13 @@ def make_key(folder=HERE):
     return True
 
 
-def sign(image, folder=HERE):
+def sign(image, folder=HERE, boot=None):
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
     with open(os.path.join(folder, "release.key"), encoding="ascii") as f:
         key = ec.derive_private_key(int(f.read().strip(), 16), ec.SECP256R1())
-    r, s = decode_dss_signature(key.sign(b"genba-update" + head(image), ec.ECDSA(hashes.SHA256())))
+    r, s = decode_dss_signature(key.sign(message(image, boot), ec.ECDSA(hashes.SHA256())))
     return r.to_bytes(32, "big") + s.to_bytes(32, "big")
 
 
@@ -55,12 +55,22 @@ def make(paths, note="", folder=HERE, out=None):
         s = sign(image, folder)
         if not signed(image, s, public):
             raise ValueError("release.key と release.pub が合いません")
-        files.append(dict(board=image.board, version=image.version, sign=s.hex()))
-        made.append(os.path.join(out, f"terminal-{image.board}-v{image.version}.bin"))
+        about, name = dict(sign=s.hex()), os.path.join(out, f"terminal-{image.board}-v{image.version}")
+        with open(path, "rb") as f:
+            whole = f.read(8 << 20)
+        if whole[0] == 0xE9 and parse(whole[APP_AT:]):           # まとめたファイルなら，はじめての端末にもUSBで入れられる
+            about["first"] = sign(image, folder, whole[:APP_AT]).hex()
+            made.append(name + ".boot")
+            with open(made[-1], "wb") as f:
+                f.write(whole[:APP_AT])
+        else:
+            print("⚠️ まとめたファイルではないので，はじめての端末には使えません．更新だけに使います")
+        files.append(dict(board=image.board, version=image.version, **about))
+        made.append(name + ".bin")
         with open(made[-1], "wb") as f:
             f.write(image.data)
         with open(made[-1][:-4] + ".json", "w", encoding="utf-8") as f:      # ネットのない現場へ，.binと一緒に手で運ぶとき
-            json.dump(dict(sign=s.hex(), note=note[:200]), f, ensure_ascii=False)
+            json.dump(dict(about, note=note[:200]), f, ensure_ascii=False)
         print(f"✅ {BOARDS[image.board]} 版{image.version} {len(image.data) // 1024}KB")
     made.append(os.path.join(out, "latest.json"))
     with open(made[-1], "w", encoding="utf-8") as f:

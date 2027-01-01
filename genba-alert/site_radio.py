@@ -220,7 +220,7 @@ class SiteSystem:
         self.announcer = None                # 事務所の放送．main.pyが入れる
         self.updates = Updater(self.link, home, c.get("update_port", 47101), c.get("update_url", FEED))
         self.usb = UsbSetup(self.hub, self.link, dict(site=c.get("site", 1), channel=c.get("channel", 0), wifi_channel=c.get("wifi_channel", 1)),
-                            lambda: public_key(home), c.get("lora", True), new=self.register)
+                            lambda: public_key(home), c.get("lora", True), new=self.register, first=self.updates.first)
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
                                   c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, map_url=c.get("map_url", map_view.PUBLIC) or None, layout=self.layout, order=self.order, updates=self.updates, usb=self.usb)

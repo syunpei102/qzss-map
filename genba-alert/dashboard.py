@@ -346,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body["do"] == "remove":
                     self.usb.remove(body["number"])
                 else:
-                    {"save": self.usb.save}[body["do"]](body["number"], body["ssid"], body["password"], body["lora"], body.get("name"))
+                    {"save": self.usb.save}[body["do"]](body["number"], body["ssid"], body["password"], body["lora"], body.get("name"), body.get("board"))
                 return self._send(200, dict(ok=True))
             if self.path == "/api/plan":
                 self.layout.put_plan(data, float(self.headers.get("X-Aspect", "")))

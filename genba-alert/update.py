@@ -67,15 +67,19 @@ def head(image):
     return struct.pack("<BHI", image.board, image.version, len(image.data)) + image.sha
 
 
-def signed(image, sign, public):
-    """管理者の署名が正しいか．publicは，公開鍵の16進128文字．"""
+def message(image, boot=None):
+    return b"genba-update" + head(image) if boot is None else b"genba-first" + head(image) + hashlib.sha256(boot).digest()
+
+
+def signed(image, sign, public, boot=None):
+    """管理者の署名が正しいか．publicは，公開鍵の16進128文字．bootは，はじめての端末に一緒に書く起動の部分．"""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
     try:
         key = ec.EllipticCurvePublicNumbers(int(public[:64], 16), int(public[64:], 16), ec.SECP256R1()).public_key()
-        key.verify(encode_dss_signature(int.from_bytes(sign[:32], "big"), int.from_bytes(sign[32:], "big")), b"genba-update" + head(image), ec.ECDSA(hashes.SHA256()))
+        key.verify(encode_dss_signature(int.from_bytes(sign[:32], "big"), int.from_bytes(sign[32:], "big")), message(image, boot), ec.ECDSA(hashes.SHA256()))
         return len(sign) == 64
     except (InvalidSignature, ValueError):
         return False
@@ -106,6 +110,7 @@ class Updater:
         self.queue, self.now = [], None         # これから更新する端末と，今の1台 dict(id, step, at, sent, image, body)
         self.images, self.looked = {}, None
         self.sock, self.trouble = None, None
+        self.looking, self.kit = threading.Lock(), ()          # kit=一式に入っている，まとめたソフトの場所
         try:
             self.sock = socket.create_server((host, port))
         except OSError as e:                    # 警報には関係ないので，止めない
@@ -154,6 +159,16 @@ class Updater:
 
     def look(self):
         """配信を確かめ，新しいものを updates フォルダーに受け取る．受け取るだけで，端末には送らない．"""
+        with self.looking:
+            self._look()
+
+    def _save(self, name, data):
+        path = os.path.join(self.images_at, name)
+        with open(path + ".new", "wb") as out:
+            out.write(data)
+        os.replace(path + ".new", path)
+
+    def _look(self):
         try:
             public, got = public_key(self.home), 0
             latest = json.loads(self._get(self.feed, 20000))
@@ -162,15 +177,22 @@ class Updater:
                 have = {b: i.version for b, (i, _) in self.find().items()}
             for f in latest["files"]:
                 board, version, name = int(f["board"]), int(f["version"]), f"terminal-{int(f['board'])}-v{int(f['version'])}"
-                if board not in BOARDS or version <= have.get(board, 0):
+                first = f.get("first")                            # 古い配信には，はじめての端末用の部分がない
+                lacks = first and not os.path.exists(os.path.join(self.images_at, name + ".boot"))
+                if board not in BOARDS or version < have.get(board, 0) or version == have.get(board, 0) and not lacks:
                     continue
                 image, sign = parse(self._get(self.feed.rsplit("/", 1)[0] + f"/{name}.bin", SIZE_MAX)), bytes.fromhex(f["sign"])
                 if not image or (image.board, image.version) != (board, version) or not signed(image, sign, public):
                     raise ValueError("配信されたソフトの署名が正しくないので，使いません")
-                for end, data in ((".bin", image.data), (".json", json.dumps(dict(sign=f["sign"], note=str(latest.get("note", ""))[:200])).encode())):
-                    with open(os.path.join(self.images_at, name + end + ".new"), "wb") as out:
-                        out.write(data)
-                    os.replace(os.path.join(self.images_at, name + end + ".new"), os.path.join(self.images_at, name + end))
+                about = dict(sign=f["sign"], note=str(latest.get("note", ""))[:200])
+                if first:
+                    boot = self._get(self.feed.rsplit("/", 1)[0] + f"/{name}.boot", APP_AT)
+                    if len(boot) != APP_AT or not signed(image, bytes.fromhex(first), public, boot):
+                        raise ValueError("配信されたソフトの署名が正しくないので，使いません")
+                    self._save(name + ".boot", boot)
+                    about["first"] = first
+                self._save(name + ".bin", image.data)
+                self._save(name + ".json", json.dumps(about, ensure_ascii=False).encode())
                 got += 1
             self.checked = "最新の配信を受け取りました" if got else "新しい配信はありません"
         except urllib.error.HTTPError as e:
@@ -181,6 +203,39 @@ class Updater:
             self.checked = "ネットにつながらないので，配信を確かめられません"
         with self.lock:
             self.looked = None
+
+    def first(self, board):
+        """まだソフトのない端末に，USBで書く中身: (版, 先頭から書くデータ)．配信と，一式に入っているもののうち，新しい方．"""
+        if self.feed:
+            self.look()
+        found = []
+        for path in self.kit:                                  # この機械に自分で置いたもの
+            try:
+                with open(path, "rb") as f:
+                    whole = f.read(8 << 20)
+            except OSError:
+                continue
+            image = parse(whole[APP_AT:])
+            if image and image.board == board and whole[0] == 0xE9:
+                found.append((image.version, 0, whole))
+        with self.lock:
+            best = self.find()
+        if board in best:
+            image = best[board][0]
+            base = os.path.join(self.images_at, f"terminal-{board}-v{image.version}")
+            try:
+                with open(base + ".boot", "rb") as f:
+                    boot = f.read(APP_AT + 1)
+                with open(base + ".json", encoding="utf-8") as f:
+                    sign = bytes.fromhex(json.load(f)["first"])
+                if len(boot) == APP_AT and signed(image, sign, public_key(self.home), boot):
+                    found.append((image.version, 1, boot + image.data))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if not found:
+            raise ValueError("はじめての端末に入れるソフトがありません．ネットにつなぐか，管理者にソフトの配信を頼んでください")
+        version, _, whole = max(found, key=lambda x: x[:2])
+        return version, whole
 
     def _look_forever(self):
         while True:

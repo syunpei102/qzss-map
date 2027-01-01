@@ -69,6 +69,8 @@ def make_system(terminals=1, screen=8090, lan=None, folder=FOLDER, home=HERE, of
         config["office"] = dict(url=office)
     system = SiteSystem(config, lan=lan, folder=folder, home=home)
     system.hub.troubles["試験"] = "Wi-Fiでの試験中です．衛星からの通報は受けていません"
+    system.usb.boards = (2,)                # 市販のマイコンで作った端末だけ
+    system.updates.kit = [os.path.join(HERE, "..", "genba_terminal_xiao.bin")]      # ネットがなくても，一式のソフトを使える
     system.usb.lora = False                 # 試作機は，無線機を付けるまで使わない
     return system
 

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 import threading
@@ -16,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 import protocol as p  # noqa: E402
 import register  # noqa: E402
+import usb_setup  # noqa: E402
 import try_wifi  # noqa: E402
 from site_radio import Lan  # noqa: E402
 
@@ -26,10 +28,12 @@ class FakeUsb:
 
     def __init__(self):
         self.has = dict(site="0", id="0", channel="0", wifi_channel="1", ssid="", lora="1")
-        self.got, self.out, self.restarts = [], b"", 0
+        self.got, self.out, self.restarts, self.blank = [], b"", 0, False
 
     def write(self, data):
         line = data.decode().rstrip("\n")
+        if self.blank:
+            return
         if line == "show":
             h = self.has
             mark = hmac.new(bytes.fromhex(h.get("key", "00" * 16)), b"mark", hashlib.sha256).hexdigest()[:4]
@@ -170,6 +174,70 @@ class UsbSetupTest(unittest.TestCase):
         code, answer = self.save()
         self.assertEqual((code, self.device.got), (403, []))
         self.assertIn("この画面を動かしている機械", answer["error"])
+
+    def blank(self):
+        """まだソフトのない端末をつなぐ．書き込むと，答えるようになる．"""
+        self.device.blank, self.flashed = True, []
+        ask = register.ask
+        patch = mock.patch.object(register, "ask", lambda port, line, seconds=3: ask(port, line, .05))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        def flash(port, whole):
+            self.flashed.append((port, whole, self.usb.state()["step"]))
+            self.device.blank = False
+        self.usb.flash, self.usb.first = flash, lambda board: (3, b"soft%d" % board)
+
+    def test_blank_terminal_gets_software_then_number(self):
+        self.blank()
+        t = self.post(do="look")[1]
+        self.assertEqual((t["blank"], t["boards"], t["number"]), (True, [[2, "試作の端末"]], None))
+        self.assertEqual(self.save()[0], 400)                   # 画面で知らせる前に，勝手に消して書かない
+        self.assertEqual(self.save(board=1)[0], 400)            # 選べない種類
+        self.assertEqual(self.flashed, [])
+        self.assertEqual(self.save(board=2, name="A班 山田")[0], 200)
+        self.assertEqual([f[:2] for f in self.flashed], [("usb", b"soft2")])
+        self.assertIn("ソフトを入れています", self.flashed[0][2])
+        self.assertEqual((self.device.has["id"], self.device.restarts, self.usb.state()["step"]), ("1", 1, ""))
+        self.assertEqual(bytes.fromhex(self.device.has["key"]), self.system.link.key)
+        self.assertEqual(self.system.hub.names[1], "A班 山田")
+        self.assertEqual(self.save(board=2)[0], 200)            # もう動いている端末には，ソフトを書き直さない
+        self.assertEqual(len(self.flashed), 1)
+
+    def test_failed_software_leaves_nothing_registered(self):
+        self.blank()
+
+        def none(_):
+            raise ValueError("はじめての端末に入れるソフトがありません")
+        good, self.usb.first = self.usb.first, none
+        self.assertIn("ソフトがありません", self.save(number=2, board=2, name="乙")[1]["error"])
+
+        def alarm(board):
+            self.system.link.start(p.QUAKE, "試験")
+            return good(board)
+        self.usb.first = alarm                                  # 取ってくる間に警報が来た
+        self.assertIn("警報", self.save(number=2, board=2, name="乙")[1]["error"])
+        self.system.link.end()
+        self.assertEqual((self.flashed, self.device.got, 2 in self.system.hub.names, self.usb.state()["step"]), ([], [], False, ""))
+
+    def test_screen_notices_the_cable(self):
+        self.usb.clock = lambda: self.now
+        for self.now, self.found, want in ((100, [], 0), (101, ["usb"], 0), (103, ["usb"], 1), (106, [], 0)):
+            self.assertEqual(self.usb.state()["plugged"], want)
+
+    def test_writing_tool_is_called_and_its_failures_are_told(self):
+        def run(args, **_):
+            self.assertEqual(args[1:3] + args[-3:-1], ["-m", "esptool", "write_flash", "0x0"])
+            with open(args[-1], "rb") as f:
+                self.assertEqual(f.read(), b"whole")
+            return mock.Mock(returncode=self.code, stdout=self.said)
+        with mock.patch.object(usb_setup.subprocess, "run", run):
+            self.code, self.said = 0, b""
+            usb_setup.flash("usb", b"whole")
+            self.code = 2
+            self.assertRaisesRegex(ValueError, "BOOT", usb_setup.flash, "usb", b"whole")
+            self.said = b"No module named esptool"
+            self.assertRaisesRegex(ValueError, "pip install", usb_setup.flash, "usb", b"whole")
 
     def test_unplugged_while_writing(self):
         self.device.write = lambda _: (_ for _ in ()).throw(OSError("gone"))

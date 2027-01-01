@@ -100,6 +100,37 @@ class UpdateTest(unittest.TestCase):
         self.up.look()
         self.assertEqual(self.up.find(), {})
 
+    def test_first_software_for_a_blank_terminal(self):
+        app, boot = firmware(4), b"\xe9" + bytes(update.APP_AT - 1)
+        path = os.path.join(self.admin, "whole.bin")
+        with open(path, "wb") as f:
+            f.write(boot + app)
+        self.assertRaisesRegex(ValueError, "ソフトがありません", self.up.first, 2)
+        publish.make([path], "", self.admin, self.feed)
+        self.assertEqual(self.up.first(2), (4, boot + app))     # サーバーから取ってくる
+        self.assertEqual(self.up.find()[2][0].version, 4)       # 無線の更新にも同じものを使える
+        self.assertRaises(ValueError, self.up.first, 1)
+        kept = os.path.join(self.up.images_at, "terminal-2-v4.boot")
+        self.up.feed = ""
+        with open(kept, "r+b") as f:                           # 起動の部分だけ変えられた
+            f.seek(100)
+            f.write(b"x")
+        self.assertRaises(ValueError, self.up.first, 2)
+        self.up.kit = [path, "/ない"]                           # ネットがなければ，一式に入っているもの
+        self.assertEqual(self.up.first(2), (4, boot + app))
+
+    def test_bad_first_part_on_the_server_is_not_used(self):
+        path = os.path.join(self.admin, "whole.bin")
+        with open(path, "wb") as f:
+            f.write(b"\xe9" + bytes(update.APP_AT - 1) + firmware(4))
+        publish.make([path], "", self.admin, self.feed)
+        with open(os.path.join(self.feed, "terminal-2-v4.boot"), "r+b") as f:
+            f.seek(100)
+            f.write(b"x")
+        self.assertRaises(ValueError, self.up.first, 2)
+        self.assertIn("署名", self.up.checked)
+        self.assertEqual(self.up.find(), {})
+
     def test_files_can_be_carried_by_hand_and_are_served(self):
         data = self.release(5)
         os.makedirs(self.up.images_at)

@@ -29,6 +29,10 @@ def make_keys(folder=HERE):
             print(f"{name} はもうあるので，変えません")
 
 
+class NoAnswer(OSError):
+    """端末のソフトが動いていない．まだ書き込んでいないか，別の機械．"""
+
+
 def ask(port, line, seconds=3):
     """1行送り，答えの1行を返す．"""
     port.write(line.encode() + b"\n")
@@ -38,7 +42,7 @@ def ask(port, line, seconds=3):
         for text in got.decode("utf-8", "replace").splitlines()[:None if got.endswith(b"\n") else -1]:
             if text.strip() in ("ok", "error") or text.startswith("site="):
                 return text.strip()
-    raise OSError("答えがありません．ケーブルが充電専用でないか確かめてください")
+    raise NoAnswer("答えがありません．ケーブルが充電専用でないか確かめてください")
 
 
 def write(port, values):
