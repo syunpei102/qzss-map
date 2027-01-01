@@ -5,6 +5,6 @@ voice_cache/
 radio.key
 office.key
 state/
-firmware/*/build/
+firmware/*/build*/
 firmware/*/sdkconfig
 firmware/*/sdkconfig.old
