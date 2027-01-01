@@ -180,7 +180,7 @@ class BaseLink:
                 active = dict(number=int(s["number"]), kind=int(s["kind"]), training=bool(s["training"]),
                               round=int(s["round"]), started=self.clock() - elapsed, all_safe=None, ack_due=False,
                               alert=alert, zero=self.clock(), called=0)
-                self.hub.resume_alert(active["number"], str(s["title"]), active["started"], s["safe"])
+                self.hub.resume_alert(active["number"], str(s["title"]), active["started"], s["safe"], active["kind"] == p.RETURN)
             except (KeyError, TypeError, ValueError):
                 return False
             self.active = active
@@ -196,7 +196,7 @@ class BaseLink:
             self.said.clear()
             self.active = dict(number=self.counter.next_alert(), kind=kind, training=training, round=0,
                                started=now, all_safe=None, ack_due=False, alert=alert)
-            self.hub.start_alert(self.active["number"], title)
+            self.hub.start_alert(self.active["number"], title, kind == p.RETURN)
             self._broadcast(list(self.hub.names))
 
     def end(self):
@@ -210,6 +210,25 @@ class BaseLink:
                 self.active = None
                 self.said.clear()
                 self.hub.finish_alert()
+
+    # ---- 画面からの帰還命令
+    def order_return(self):
+        """全員へ帰還を命じる．もう命じていれば何もしない．新しく始めたらTrue．"""
+        with self.lock:
+            a = self.active
+            if a and a["kind"] == p.RETURN:
+                return False
+            if a and not a["training"]:               # 端末は1つの指示しか出せない．災害の指示を必ず残す
+                raise ValueError("災害の警報が出ている間は，帰還を命令できません")
+            self.start(p.RETURN, "帰還を命令しています")
+            return True
+
+    def end_return(self):
+        """帰還命令だけを終える．災害の警報は，画面から止められない．"""
+        with self.lock:
+            if self.active and self.active["kind"] != p.RETURN:
+                raise ValueError("災害の警報は，画面から終わらせられません")
+            self.end()
 
     def on_alert(self, alert):
         """放送する通報を受け取る．急を要するものだけを端末へ送る．"""
@@ -229,6 +248,8 @@ class BaseLink:
         a = self.active
         if not a or a["training"] and not alert.training:
             return True
+        if a["kind"] == p.RETURN:                         # 災害は帰還命令より先．訓練では，本当の命令を消さない
+            return not alert.training
         if a["kind"] == p.HIGH_GROUND:                    # 津波の避難中は，Jアラートのほかは上書きしない
             return terminal_kind(alert) == p.HIGH_GROUND or alert.key.removeprefix("training|").startswith("jalert")
         # 緊急地震速報のすぐ後に来る震度の情報で，退避の確認をやり直させない

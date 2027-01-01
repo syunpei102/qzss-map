@@ -76,6 +76,39 @@ class SiteTest(unittest.TestCase):
         self.assertEqual([site.status(i) for i in (1, 2, 3)], ["waiting", "safe", "waiting"])
         self.assertEqual(site.nodes[2].shown[-1][1:3], (3, p.HIGH_GROUND))   # TM_SAFE_OK
 
+    def test_return_order_rings_replies_and_ends(self):
+        for lan in (True, False):
+            with self.subTest(lan=lan):
+                site = self.far(lan=lan)
+                site.run(70)
+                self.assertTrue(site.link.order_return())
+                self.assertFalse(site.link.order_return())       # 二度押しでは出し直さない
+                site.run(20)
+                self.assertEqual({site.nodes[i].shown[-1][1:3] for i in (1, 2, 3, 4)}, {(1, p.RETURN)})
+                self.assertEqual({site.status(i) for i in (1, 2, 3, 4)}, {"waiting"})
+                site.hold(4)
+                site.run(12)
+                self.assertEqual(site.status(4), "safe")
+                site.link.end_return()
+                site.run(15)
+                self.assertEqual({site.nodes[i].shown[-1][1] for i in (1, 2, 3, 4)}, {0})
+
+    def test_disaster_replaces_a_return_order_even_for_those_back(self):
+        site = self.far()
+        site.run(70)
+        site.link.order_return()
+        site.run(15)
+        site.hold(1)
+        site.run(10)
+        site.link.on_alert(Alert("eew|1", 2, "地震です"))
+        site.run(10)
+        self.assertEqual({site.nodes[i].shown[-1][1:3] for i in (1, 2, 3, 4)}, {(1, p.QUAKE)})
+        self.assertEqual(site.status(1), "waiting")
+        for job in (site.link.order_return, site.link.end_return):
+            with self.assertRaises(ValueError):
+                job()
+        self.assertEqual(site.link.active["kind"], p.QUAKE)
+
     def test_button_before_the_reply_turn_is_carried_by_it(self):
         site = Site(self.crowd(40))
         site.run(20)

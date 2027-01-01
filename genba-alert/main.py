@@ -355,6 +355,9 @@ def main():
         else alarm.get("light_seconds", 180),
         repeat=1 if args.test == "all" else alarm.get("repeat", 2))
 
+    if terminals:
+        terminals.announcer = announcer
+
     if not args.dry_run and not missing:
         # 受信を待たせないよう裏で行う
         def prepare_quietly():

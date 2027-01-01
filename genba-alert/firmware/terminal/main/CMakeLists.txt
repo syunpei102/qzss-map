@@ -1,1 +1,1 @@
-idf_component_register(SRCS main.c sound.c near.c motion.c INCLUDE_DIRS . REQUIRES core device driver esp_wifi esp_netif esp_event EMBED_FILES voice/siren.pcm voice/kind1.pcm voice/kind2.pcm voice/kind3.pcm voice/kind4.pcm voice/training.pcm)
+idf_component_register(SRCS main.c sound.c near.c motion.c INCLUDE_DIRS . REQUIRES core device driver esp_wifi esp_netif esp_event EMBED_FILES voice/siren.pcm voice/kind1.pcm voice/kind2.pcm voice/kind3.pcm voice/kind4.pcm voice/kind5.pcm voice/training.pcm voice/chime.pcm)

@@ -276,6 +276,7 @@ class Announcer:
         self._cond = threading.Condition()
         self._playing = None  # (danger, text, alert)．alertは災害以外のお知らせならNone
         self._drop_playing = False  # 読み上げ中の情報が古くなり，読み直さない
+        self._order = None          # 帰還命令の文
         self._light_until = 0.0
         self._light_kind = None
         self._closed = False
@@ -287,6 +288,7 @@ class Announcer:
         danger = alert.level == DANGER and not alert.clear
         with self._cond:
             if danger:
+                self._drop_order()          # 災害の指示のあとに「戻ってください」と流さない
                 self._light_until = self.clock() + self.light_seconds
                 self._light_kind = kind
             elif alert.clear and kind == self._light_kind:
@@ -306,7 +308,7 @@ class Announcer:
                 position = 0 if updated else sum(1 for i in self._queue if i[0])
                 self._queue.insert(position, item)
                 if playing and (updated or not playing[0]):
-                    self._drop_playing = self._replaced(playing, alert)
+                    self._drop_playing = self._drop_playing or self._replaced(playing, alert)
                     self.speaker.interrupt()
             else:
                 self._queue.append(item)
@@ -316,6 +318,23 @@ class Announcer:
     def _replaced(item, alert):
         old = item[2]
         return bool(old and alert.updates(old) and set(old.keys) <= set(alert.keys))
+
+    def _drop_order(self):
+        if self._order:
+            self._queue = collections.deque(i for i in self._queue if i[1] != self._order)
+            if self._playing and self._playing[1] == self._order:
+                self._drop_playing = True
+                self.speaker.interrupt()
+            self._order = None
+
+    def order(self, text):
+        """帰還命令を，くり返して放送する．Noneならやめる．災害の放送が始まったときもやめる．"""
+        with self._cond:
+            self._drop_order()
+            if text:
+                self._order = text
+                self._queue.append((False, text, None))
+                self._cond.notify_all()
 
     def say(self, text):
         """受信状態など，災害以外のお知らせ．"""
@@ -351,7 +370,7 @@ class Announcer:
             finished = True
             try:
                 self.broadcast.set(True)
-                finished = self.speaker.play(text, danger, self.repeat if alert else 1)
+                finished = self.speaker.play(text, danger, self.repeat if alert or text == self._order else 1)
             except Exception as e:
                 print(f"❌ 音声の処理に失敗しました: {e}")
             finally:

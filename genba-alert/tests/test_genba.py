@@ -202,6 +202,16 @@ class Output(unittest.TestCase):
         self.assertEqual(self.light.log, [True, False])   # 時間が来れば消える
         self.assertEqual(self.contact.log, [True, False])
 
+    def test_return_order_is_never_read_after_a_disaster(self):
+        self.a.order("戻ってください。")
+        time.sleep(0.1)
+        self.a.submit(classify(*sample("eew"), Site())[0])
+        self.a.wait_idle()
+        self.assertEqual([("緊急" in t, d) for t, d in self.speaker.log], [(False, False), (True, True)])
+        self.a.order("戻ってください。")
+        self.a.wait_idle()
+        self.assertEqual(self.speaker.log[-1], ("戻ってください。", True))
+
     def test_light_works_when_speaker_is_broken(self):
         def broken(*_):
             raise OSError("no speaker")

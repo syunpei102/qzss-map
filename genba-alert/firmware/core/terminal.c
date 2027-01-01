@@ -104,7 +104,7 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     t->beat_wait = 0; t->link_ok = true;
     if (!t->active) listen(t, false);
     uint16_t alert = ga_u16(f.body + 1);           // 警報を聞き逃していたら，ここで鳴らす
-    if (alert && (!t->alert || (int16_t)(alert - t->alert) > 0) && f.body[3] >= 1 && f.body[3] <= 4) {
+    if (alert && (!t->alert || (int16_t)(alert - t->alert) > 0) && f.body[3] >= 1 && f.body[3] <= GA_KINDS) {
       learn(t, alert, f.body[3], f.body[4], now);
       t->reply_due = true; t->reply_at = now + 1500 + t->io.random(t->io.ctx) % 3000;
       plan_near(t, now, now);                      // 答えた中継機は，この電文を機にWi-Fiを出している

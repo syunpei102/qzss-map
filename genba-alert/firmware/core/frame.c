@@ -80,7 +80,7 @@ bool ga_read_alert(ga_alert *a, const ga_frame *f) {
   *a = (ga_alert){.alert = ga_u16(b), .elapsed = ga_u16(b + 5), .kind = b[2], .flags = b[3], .round = b[4],
                   .relays = b[7], .map_len = f->len - 8};
   memcpy(a->map, b + 8, a->map_len);
-  return a->alert && a->kind >= 1 && a->kind <= 4 && a->relays <= GA_RELAYS;
+  return a->alert && a->kind >= 1 && a->kind <= GA_KINDS && a->relays <= GA_RELAYS;
 }
 size_t ga_write_alert(uint8_t *b, const ga_alert *a) {
   b[0] = a->alert; b[1] = a->alert >> 8; b[2] = a->kind; b[3] = a->flags; b[4] = a->round;

@@ -24,6 +24,7 @@ from safety_check import NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
+RETURNING = {SAFE: "帰還を確認", NO_BUTTON: "受信したが帰還未確認", NO_REPLY: NO_REPLY}   # 帰還命令のときの言い方
 CODES = {SAFE: "safe", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
              "family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap\">\n")
@@ -46,32 +47,34 @@ class Hub:
         self.satellite_at, self.satellite_lost_s = None, SATELLITE_LOST_S   # 衛星を最後に受信した時刻
         self.troubles = {}                       # 直るまで画面に出す故障 {場所: 説明}
         self.plan = None                         # 図面: dict(id, aspect=横÷縦)．中継機の位置を画面で決めたとき
+        self.returning = False                   # 今の知らせが，災害ではなく帰還命令か
         self.log = []
 
     def _note(self, text):
         self.log = [dict(at=self.clock(), text=text), *self.log][:LOG_MAX]
 
-    def start_alert(self, number, title):
+    def start_alert(self, number, title, returning=False):
         with self.lock:
             self.check, self.title = SafetyCheck(number, self.names, self.clock()), title
-            self.log = []
-            self._note(f"警報を送信: {title}")
+            self.returning, self.log = returning, []
+            self._note("帰還の命令を送信" if returning else f"警報を送信: {title}")
 
-    def resume_alert(self, number, title, started_at, safe):
+    def resume_alert(self, number, title, started_at, safe, returning=False):
         """再起動の前の警報を続ける．場所の手がかりは残していない．"""
         with self.lock:
             self.check, self.title = SafetyCheck(number, self.names, started_at), title
+            self.returning = returning
             for terminal in safe:
                 if terminal in self.names:
                     self.check.people[terminal].safe_at = started_at
             self.check.call_now()
-            self._note("基地局が再起動しました．警報を続けています")
+            self._note("基地局が再起動しました．" + ("帰還の命令" if returning else "警報") + "を続けています")
 
     def finish_alert(self):
         """対応の終わり．場所の記録も一緒に捨てる．"""
         with self.lock:
             self.check = self.title = None
-            self.log = []
+            self.returning, self.log = False, []
 
     def heard(self, heard):
         with self.lock:
@@ -81,7 +84,7 @@ class Hub:
             if not self.check.add(heard):
                 return False
             if before != SAFE and self.check.status(heard.terminal) == SAFE:
-                self._note(f"{self.names[heard.terminal]}: 退避ボタン")
+                self._note(f"{self.names[heard.terminal]}: {'帰還' if self.returning else '退避'}ボタン")
             return True
 
     def satellite_seen(self):
@@ -120,7 +123,7 @@ class Hub:
                 if self.check:
                     person, place = self.check.people[number], self.check.place(number)
                     status = self.check.status(number)
-                    row.update(code=CODES[status], status=status, moving=person.moving)
+                    row.update(code=CODES[status], status=RETURNING[status] if self.returning else status, moving=person.moving)
                     if place and status in (NO_BUTTON, NO_REPLY):   # 確認できた人の場所は出さない
                         age = max(0, now - place.at)
                         row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S,
@@ -133,7 +136,7 @@ class Hub:
             return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join(self.troubles.values()) or None,
                         demo=self.demo, now=now, people=people, receivers=spots, plan=self.plan,
                         log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],
-                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at)) if self.check else None)
+                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning) if self.check else None)
 
 
 class Demo:
@@ -141,7 +144,7 @@ class Demo:
     PLACES = {"事務所(基地局)": (16, 74), "資材置場": (40, 30), "坑口": (66, 62), "沢側": (86, 24), "谷の奥": (90, 66)}
     LENGTH = 420
 
-    def __init__(self, clock=time.time, seed=4):
+    def __init__(self, clock=time.time, seed=4, returning=False):
         self.rng = random.Random(seed)
         names = {i: f"{'ABC'[i // 4]}班 作業員{i % 4 + 1}" for i in range(12)}
         self.hub = Hub(names, self.PLACES, clock, demo=True)
@@ -151,7 +154,10 @@ class Demo:
         self.press.update({6: 190, 8: None, 10: None, 11: None})   # ボタンを押さない人
         self.start = clock()
         self.done, self.asked = set(), []
-        self.hub.start_alert(1, "緊急地震速報(訓練) 強い揺れに警戒")
+        if returning:                                  # 帰還命令では，歩いて戻るので時間がかかる
+            self.press = {i: t and t * 3 for i, t in self.press.items()}
+            self.press.update({6: 300, 10: 280})
+        self.hub.start_alert(1, "帰還を命令しています" if returning else "緊急地震速報(訓練) 強い揺れに警戒", returning)
 
     def _reply(self, i, at, safe=False):
         x, y = self.homes[i]
@@ -184,7 +190,8 @@ class Demo:
 
 
 class Handler(BaseHTTPRequestHandler):
-    hub, pin, map_port, layout = None, None, None, None      # map_port: 同じラズパイで動くQ-STARの地図の番号
+    hub, pin, layout = None, None, None
+    map_port, order = None, None     # 同じラズパイで動くQ-STARの地図の番号と，帰還命令を受ける関数(始めるならTrue)
     missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
     guard = threading.Lock()
 
@@ -251,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
         elif self.path == "/api/state":
             if self._allowed():
-                self._send(200, dict(self.hub.state(), layout=bool(self.layout)))
+                self._send(200, dict(self.hub.state(), layout=bool(self.layout), order=bool(self.order)))
         elif self.path == "/api/layout" and self.layout:
             if self._allowed():
                 self._send(200, self.layout.state())
@@ -266,9 +273,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, dict(error="ありません"))
 
     def do_POST(self):
-        """中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
+        """帰還命令と，中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
         self.close_connection = True
-        if self.path not in ("/api/layout", "/api/plan") or not self.layout:
+        if not (self.path == "/api/return" and self.order or self.path in ("/api/layout", "/api/plan") and self.layout):
             return self._send(404, dict(error="ありません"))
         if self.headers.get("X-Pin") is None:
             return self._send(403, dict(error="画面から操作してください"))
@@ -280,6 +287,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(413, dict(error="大きすぎます"))
             self.connection.settimeout(20)
             data = self.rfile.read(size)
+            if self.path == "/api/return":
+                self.order({"start": True, "end": False}[json.loads(data)["do"]])
+                return self._send(200, dict(ok=True))
             if self.path == "/api/plan":
                 self.layout.put_plan(data, float(self.headers.get("X-Aspect", "")))
             else:
@@ -296,8 +306,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, missed={}, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -310,6 +320,20 @@ def demo_frames(step=3):
         demo.tick()
         if second % step == 0:
             frames.append(demo.hub.state())
+    now[0] = 0.0
+    demo = Demo(clock=lambda: now[0], returning=True)
+    demo.hub.finish_alert()
+    for i in demo.hub.names:
+        demo.hub.terminal_seen(i, 96 - 3 * i)
+    demo.tick()
+    back = [demo.hub.state()]                             # 先頭は，命令の前の待機中
+    demo = Demo(clock=lambda: now[0], returning=True)
+    for second in range(Demo.LENGTH + 1):
+        now[0] = float(second)
+        demo.tick()
+        if second % 6 == 0:
+            back.append(demo.hub.state())
+    frames[0]["back"] = back
     names, rng = list(Demo.PLACES), random.Random(2)      # 中継機の位置を決める画面の見本
     at = [(x * 3.6, y * 2.4) for x, y in Demo.PLACES.values()]
     found = relay_map.shape({(a, b): ((at[a][0] - at[b][0]) ** 2 + (at[a][1] - at[b][1]) ** 2) ** .5 + rng.gauss(0, 3)

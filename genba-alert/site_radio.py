@@ -155,6 +155,9 @@ def read_key(path):
     return key
 
 
+RETURN_TEXT = "事務所からの連絡です。作業をやめて、事務所へ戻ってください。"
+
+
 class SiteSystem:
     """[terminals] の設定から，無線，LAN，画面，本社への知らせをまとめて動かす．"""
 
@@ -180,9 +183,10 @@ class SiteSystem:
                              path=os.path.join(folder, "state", "alert.json"))
         self.hub.satellite_lost_s = config.get("receiver", {}).get("lost_seconds", 300)
         self.ticked = time.monotonic()
+        self.announcer = None                # 事務所の放送．main.pyが入れる
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
-                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout)
+                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout, order=self.order)
         self.office = None
         if "office" in config:
             from office import Uploader
@@ -198,6 +202,21 @@ class SiteSystem:
             threading.Thread(target=job, daemon=True).start()
         print(f"📟 端末{len(self.hub.names)}台，中継機{self.link.relays}台．画面: http://127.0.0.1:{self.server.server_port}/")
 
+    def order(self, on):
+        """画面からの帰還命令．"""
+        if not on:
+            self.link.end_return()
+            if self.announcer:
+                self.announcer.order(None)
+        elif self.link.order_return() and self.announcer:
+            self.announcer.order(RETURN_TEXT)
+            self._keep_disaster()                # ちょうど災害が来ていたら，すぐ取り消す
+
+    def _keep_disaster(self):
+        a = self.link.active
+        if self.announcer and a and a["kind"] != p.RETURN:
+            self.announcer.order(None)
+
     def alive(self):
         return time.monotonic() - self.ticked < 60
 
@@ -205,6 +224,7 @@ class SiteSystem:
         """放送を止めないよう，ここで起きた異常は記録だけする．"""
         try:
             self.link.on_alert(alert)
+            self._keep_disaster()
         except Exception as e:
             print(f"❌ 端末へ送れませんでした: {e!r}", file=sys.stderr)
 

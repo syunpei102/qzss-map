@@ -7,8 +7,9 @@
 #include "freertos/task.h"
 
 #define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_pcm_start"), n##_z[] asm("_binary_" #n "_pcm_end");
-CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(training)
-static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {training_a, training_z}};
+CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(training) CLIP(chime)
+static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {training_a, training_z}, {chime_a, chime_z}};
+enum { SIREN = 0, CHIME = SOUND_TEST + 1 };     // 帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
 enum { STEADY_MS = 30000, EVERY_MS = 30000, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300 };
 static i2s_chan_handle_t out;
 static TaskHandle_t task;
@@ -41,7 +42,7 @@ static void run(void *arg) {
     if (wait > 0) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait)); continue; }
     playing = true; gpio_set_level(PIN_MOTOR, 1);
     i2s_channel_enable(out); gpio_set_level(PIN_AMP, 1); vTaskDelay(pdMS_TO_TICKS(10));
-    bool whole = play(0, mine) && (!drill || play(5, mine)) && play(want, mine);
+    bool whole = play(want == GA_RETURN ? CHIME : SIREN, mine) && (!drill || play(SOUND_TEST, mine)) && play(want, mine);
     if (whole) vTaskDelay(pdMS_TO_TICKS(120));   // たまっている分を鳴らし切る
     gpio_set_level(PIN_AMP, 0); i2s_channel_disable(out); gpio_set_level(PIN_MOTOR, 0);
     if (whole) { if (once) want = 0; else next_at = now_ms() - began < STEADY_MS ? now_ms() + 300 : now_ms() + EVERY_MS; }

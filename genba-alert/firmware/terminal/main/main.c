@@ -28,7 +28,11 @@ static void light(bool red, bool green, bool blue) {
 static uint32_t lights(uint32_t now, bool charging, bool full, bool trouble) {
   uint32_t t = now - shown_at;
   switch (me.state) {
-    case TM_ALARM: if (t > 600000) { light(t % 3000 < 60, false, false); return t % 3000 < 60 ? 60 - t % 3000 : 3000 - t % 3000; }  // 音が止まったら，光も節約する
+    case TM_ALARM: if (me.kind == GA_RETURN) {         // 帰還命令は黄のゆっくりした点滅．赤は災害だけに使う
+        uint32_t every = t > 600000 ? 3000 : 1000, lit = t > 600000 ? 60 : 500, at = t % every;
+        light(at < lit, at < lit, false); return at < lit ? lit - at : every - at;
+      }
+      if (t > 600000) { light(t % 3000 < 60, false, false); return t % 3000 < 60 ? 60 - t % 3000 : 3000 - t % 3000; }  // 音が止まったら，光も節約する
       light(t / 250 % 2 == 0, false, false); return 250 - t % 250;
     case TM_SAFE_WAIT: light(false, t / 250 % 2 == 0, false); return 250 - t % 250;            // 送っている途中
     case TM_SAFE_OK: if (t < 10000) { light(false, true, false); return 10000 - t; }           // 届いた
@@ -84,7 +88,7 @@ void app_main(void) {
       if (!pressed) { pressed = now | 1; held = false; }
       if (!held && now - pressed >= 2000) {
         held = true; tm_sense(&me, battery_percent(), true, charging);
-        if (me.active) { tm_hold(&me, now); sound_buzz(); } else sound_once(5);   // 警報がないときは，音の確認
+        if (me.active) { tm_hold(&me, now); sound_buzz(); } else sound_once(SOUND_TEST);   // 警報がないときは，音の確認
       }
       if (now - pressed > 15000 && !stuck) { stuck = true; gpio_wakeup_disable(PIN_BUTTON); }   // 押されたままなら，眠って電池を守る
     } else {

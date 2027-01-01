@@ -38,6 +38,7 @@ enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS
 enum { GA_F_TRAINING = 1, GA_F_END = 2 };                                       // 警報の印
 enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16 };
 
+enum { GA_RETURN = 5, GA_KINDS = 5 };              // 帰還命令と，種類の数
 typedef struct { uint8_t relay, rssi, dist; } ga_near;                          // distは1m単位．255は不明
 
 typedef struct { uint8_t relay, rssi; uint16_t dm; } ga_range;                  // 距離は0.1m単位．65535は不明
@@ -53,7 +54,7 @@ typedef struct { uint32_t last, seen; } ga_window;                              
 
 typedef struct {
   uint16_t alert, elapsed;                                                      // elapsedは10ms単位
-  uint8_t kind, flags, round, relays, map_len;
+  uint8_t kind, flags, round, relays, map_len;   // kind: 1〜4は災害，5は帰還命令(protocol.pyと同じ)
   uint8_t map[GA_MAP];
 } ga_alert;
 

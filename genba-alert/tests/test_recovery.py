@@ -119,6 +119,24 @@ class BaseRestart(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path))
         self.assertFalse(self.link().resume())
 
+    def test_return_order_survives_and_gives_way_to_disasters(self):
+        first = self.link()
+        first.order_return()
+        first.on_alert(Alert("training|eew|1", 2, "訓練", training=True))
+        self.assertEqual(first.active["kind"], p.RETURN)          # 訓練は，本当の命令を消さない
+        again = self.link()
+        self.assertTrue(again.resume())
+        self.assertTrue(again.hub.state()["alert"]["returning"])
+        again.on_alert(Alert("weather|1|", 2, "大雨"))
+        self.assertEqual(again.active["kind"], p.ASK)
+        self.assertFalse(again.hub.state()["alert"]["returning"])
+
+    def test_return_order_replaces_a_drill(self):
+        link = self.link()
+        link.on_alert(Alert("training|eew|1", 2, "訓練", training=True))
+        link.order_return()
+        self.assertEqual((link.active["kind"], link.active["training"]), (p.RETURN, False))
+
     def test_old_or_broken_record_is_not_resumed(self):
         self.link().on_alert(Alert("eew|1", 2, "地震です"))
         with mock.patch("base_link.time.time", return_value=time.time() + 8000):

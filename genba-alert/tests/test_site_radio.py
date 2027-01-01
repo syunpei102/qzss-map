@@ -16,6 +16,7 @@ import main as alarm
 import office
 import protocol as p
 import register
+import site_radio
 from alert_rules import Alert
 from base_link import BaseLink, Counter
 from dashboard import Hub, make_server
@@ -147,6 +148,20 @@ class SystemTest(unittest.TestCase):
         opened = p.unseal(system.link.key, 1, frame)
         self.assertEqual((opened.type, opened.body[2]), (p.ALERT, p.QUAKE))
         self.assertEqual(lan.send.call_args.args[1], 1)
+
+    def test_return_order_is_broadcast_until_a_disaster(self):
+        system = SiteSystem(self.config(), mock.Mock(), mock.Mock(), self.folder)
+        self.addCleanup(system.server.server_close)
+        system.announcer = mock.Mock()
+        system.order(True)
+        system.order(True)
+        self.assertEqual(system.announcer.order.call_args_list, [mock.call(site_radio.RETURN_TEXT)])
+        for sentence in site_radio.RETURN_TEXT.split("。")[:-1]:
+            self.assertIn(sentence + "。", alarm.FIXED_SENTENCES)
+        system.on_alert(Alert("eew|1", 2, "緊急地震速報です。"))
+        self.assertEqual(system.announcer.order.call_args, mock.call(None))
+        with self.assertRaises(ValueError):
+            system.order(True)
 
     def test_radio_trouble_never_stops_the_speaker(self):
         radio, announcer = mock.Mock(), mock.Mock()

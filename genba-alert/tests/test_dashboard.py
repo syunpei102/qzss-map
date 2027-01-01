@@ -21,8 +21,8 @@ class DashboardTest(unittest.TestCase):
         self.hub = dashboard.Hub({1: "一郎", 2: "二郎"}, {"基地局": (10, 10), "坑口": (50, 50)}, clock=lambda: self.now)
         self.hub.start_alert(5, "試験")
 
-    def serve(self, pin=None, map_port=None):
-        server = dashboard.make_server(self.hub, port=0, pin=pin, map_port=map_port)
+    def serve(self, pin=None, map_port=None, order=None):
+        server = dashboard.make_server(self.hub, port=0, pin=pin, map_port=map_port, order=order)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -62,6 +62,32 @@ class DashboardTest(unittest.TestCase):
         self.serve()
         self.assertEqual(self.ask("/api/confirm", {"id": 1, "on": True})[0], 404)
         self.assertEqual(json.loads(self.ask("/api/state")[1])["people"][0]["code"], "silent")
+
+    def test_return_order_needs_the_pin_and_our_page(self):
+        got = []
+        self.serve(pin="123456", order=got.append)
+        self.assertEqual(self.ask("/api/return", {"do": "start"})[0], 403)
+        self.assertEqual(self.ask("/api/return", {"do": "start"}, X_Pin="000000")[0], 401)
+        for body in ({"do": "stop"}, {}, [], {"do": []}, b"x"):
+            self.assertEqual(self.ask("/api/return", body, X_Pin="123456")[0], 400)
+        self.assertEqual(got, [])
+        self.assertEqual(self.ask("/api/return", {"do": "start"}, X_Pin="123456")[0], 200)
+        self.assertEqual(self.ask("/api/return", {"do": "end"}, X_Pin="123456")[0], 200)
+        self.assertEqual(got, [True, False])
+        self.assertTrue(json.loads(self.ask("/api/state", X_Pin="123456")[1])["order"])
+
+    def test_return_order_is_absent_where_it_cannot_be_given(self):
+        self.serve()
+        self.assertEqual(self.ask("/api/return", {"do": "start"}, X_Pin="")[0], 404)
+        self.assertFalse(json.loads(self.ask("/api/state")[1])["order"])
+
+    def test_words_change_for_a_return_order(self):
+        self.hub.start_alert(6, "帰還", True)
+        self.hub.heard(Heard(6, 1, 100, "坑口", -70))
+        state = self.hub.state()
+        self.assertEqual((state["alert"]["returning"], state["people"][0]["status"]), (True, "受信したが帰還未確認"))
+        self.hub.start_alert(7, "地震")
+        self.assertFalse(self.hub.state()["alert"]["returning"])
 
     def test_only_listed_fonts_are_served(self):
         self.serve()

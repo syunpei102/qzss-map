@@ -15,6 +15,7 @@ SENTENCES = {
     "kind2": "ただちに高い所へ避難してください。",
     "kind3": "斜面と川から離れてください。",
     "kind4": "作業を止めて、責任者に確認してください。",
+    "kind5": "作業をやめて、事務所へ戻ってください。戻ったら、ボタンを長く押してください。",
     "training": "これは訓練です。",
 }
 
@@ -30,7 +31,7 @@ def pcm(x, rate):
 def main():
     folder = os.path.join(HERE, "terminal", "main", "voice")
     speaker = Speaker(dry_run=True)
-    made = {"siren": speaker.first_siren, **{k: speaker.synthesize(v) for k, v in SENTENCES.items()}}
+    made = {"siren": speaker.first_siren, "chime": speaker.chime, **{k: speaker.synthesize(v) for k, v in SENTENCES.items()}}
     for name, path in made.items():
         data = pcm(sounds.load(path), sounds.RATE)
         with open(os.path.join(folder, name + ".pcm"), "wb") as f:
