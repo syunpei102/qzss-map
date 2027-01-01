@@ -200,6 +200,15 @@ class DashboardTest(unittest.TestCase):
         self.assertIn(f"frame-src 'self' {map_view.PUBLIC};", policy)     # ほかのサイトは画面の中に出せない
         self.assertIn("connect-src 'self';", policy)
 
+    def test_sample_is_marked_and_has_no_controls(self):
+        self.serve(pin="123456")
+        code, body = self.ask("/api/sample")
+        self.assertEqual(code, 200)
+        for state in json.loads(body).values():
+            self.assertTrue(state["demo"])
+            self.assertFalse({"order", "layout", "wifi"} & set(state))
+        self.assertNotIn("一郎", body)
+
     def test_demo_ends_with_the_expected_people_left(self):
         last = dashboard.demo_frames()[-1]
         self.assertTrue(last["demo"])

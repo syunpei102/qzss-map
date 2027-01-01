@@ -8,6 +8,7 @@
 本番は，config.toml の [terminals] を設定すると main.py がこの画面を動かす．
 """
 import argparse
+import functools
 import hmac
 import json
 import os
@@ -292,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in FONTS:
             with open(os.path.dirname(PAGE) + self.path, "rb") as font:
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
+        elif self.path == "/api/sample":
+            self._send(200, sample())                 # 作り物だけなので，暗証番号は要らない
         elif self.path == "/api/state":
             if self._allowed():
                 state = self.hub.state()              # 離れた所の画面には，現場から届いた更新の様子が入っている
@@ -357,6 +360,28 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None, usb=None, map_url=None):
     handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, map_url=map_url, layout=layout, updates=updates, usb=usb, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
+
+
+@functools.lru_cache(1)
+def sample():
+    """現場がまだつながっていないときに見せる，作り物の状態．"""
+    now = [0.0]
+    calm = Demo(clock=lambda: now[0], returning=True)
+    calm.hub.finish_alert()
+    alarm = Demo(clock=lambda: now[0])
+    for second in range(127):
+        now[0] = float(second)
+        alarm.tick()
+    for name in Demo.PLACES:
+        calm.hub.receiver_seen(name, "LAN", None if "基地局" in name else 82, None)
+    calm.hub.satellite_seen()
+    for hub in (calm.hub, alarm.hub):
+        for i in hub.names:
+            if i != 11:
+                hub.terminal_seen(i, 15 if i == 6 else 96 - 3 * i)
+    rows = [dict(id=i, name=name, version=1, text="版2" if i < 2 else "版1", ok=True, newer=i >= 2) for i, name in calm.hub.names.items() if i != 11]
+    updates = dict(busy=False, ready=True, newest=2, available=True, note="声を聞き取りやすくしました", checked="見本", rows=rows)
+    return {k: dict(hub.state(), office=dict(age=0), updates=updates) for k, hub in (("calm", calm.hub), ("alarm", alarm.hub))}
 
 
 def demo_frames(step=3):
