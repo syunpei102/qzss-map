@@ -62,11 +62,22 @@ def highest(folder=FOLDER):
     return int(read_state(os.path.join(folder, "terminals.json")).get("count", 1))
 
 
-def make_system(terminals=1, screen=8090, lan=None, folder=FOLDER, home=HERE, **more):
+def make_system(terminals=1, screen=8090, lan=None, folder=FOLDER, home=HERE, office=None, **more):
     config = dict(terminals=dict(site=1, lora=False, screen_port=screen, map_port=0, base_name="パソコン",
                                  names={str(n): f"試作機{n}" for n in range(1, terminals + 1)}, **more))
+    if office:                              # 離れた所でも見る(office.py)
+        config["office"] = dict(url=office)
     system = SiteSystem(config, lan=lan, folder=folder, home=home)
     system.hub.troubles["試験"] = "Wi-Fiでの試験中です．衛星からの通報は受けていません"
+    system.usb.lora = False                 # 試作機は，無線機を付けるまで使わない
+
+    def new(number):                        # 画面から，新しい番号の端末を書き込んだ
+        system.hub.names = {**system.hub.names, number: f"試作機{number}"}
+        system.hub.troubles.pop("未登録", None)
+        with system.link.lock:
+            system.link.highest = max(system.hub.names)
+        write_state(os.path.join(folder, "terminals.json"), dict(count=max(number, highest(folder))))
+    system.usb.new = new
     return system
 
 
@@ -105,15 +116,20 @@ def main():
     parser.add_argument("--port", help="端末のUSBの名前(自動で見つからないとき)")
     parser.add_argument("--lora", action="store_true", help="LoRaの無線機とアンテナを付けた端末を書き込むとき")
     parser.add_argument("--terminals", type=int, default=highest(), help="試す台数(指定がなければ，書き込んだ番号まで)")
+    parser.add_argument("--office", metavar="URL", help="クラウドの画面にも送る．例: https://genba.example.com/api/report")
     args = parser.parse_args()
     if not 1 <= args.number <= p.MAX_TERMINALS or not 1 <= args.terminals <= p.MAX_TERMINALS:
         parser.error(f"番号と台数は1〜{p.MAX_TERMINALS}です")
     if args.what == "setup":
         return setup(args.number, args.port, args.lora)
+    os.makedirs(FOLDER, exist_ok=True)
     if not os.path.exists(os.path.join(FOLDER, "radio.key")):
-        raise SystemExit("先に python3 try_wifi.py setup で，端末に書き込んでください")
+        register.make_keys(FOLDER)          # はじめて．端末への書き込みは，画面の「端末のWi-Fi」から行う
+    make_key()
     try:
-        system = make_system(args.terminals)
+        system = make_system(args.terminals, office=args.office)
+    except ValueError as e:
+        raise SystemExit(str(e))
     except OSError as e:
         raise SystemExit(f"始められません．もう動いていないか確かめてください: {e}")
     if system.link.resume():                # 前の警報を終わらせずに止まっていた

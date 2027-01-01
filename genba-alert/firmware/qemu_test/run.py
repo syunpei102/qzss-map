@@ -4,6 +4,10 @@
 フォルダーには，flash1_0.bin(最初に書く全体)と，更新用の v2_0.bin(正常)，v3_1.bin(起動してすぐ止まる)，v4_2.bin(Wi-Fiにつながらない)，v5_0.bin(正常)を置く．
 パソコン側は，本物の try_wifi.py，register.py，update.py をそのまま使う．
 """
+import contextlib
+import json
+import urllib.error
+import urllib.request
 import os
 import re
 import shutil
@@ -198,9 +202,30 @@ def main(qemu, files, parts="123"):
         check("起動する", True)
         values = dict(site=1, id=1, channel=0, wifi_channel=1, lora=0, key=read_key(os.path.join(folder, "radio.key")).hex(), ctr=first_number(),
                       update_key=update.public_key(folder), ssid="test-wifi", password="test-pass")
-        register.write(board, values)
-        at = board.mark()
-        register.ask(board, "restart")
+        if "6" in parts:                                  # 管理画面から，まだ何も入っていない端末に書き込む
+            def web_post(**body):
+                r = urllib.request.Request(f"http://127.0.0.1:{system.server.server_port}/api/wifi", json.dumps(body).encode(), {"X-Pin": ""})
+                try:
+                    with urllib.request.urlopen(r, timeout=30) as a:
+                        return json.load(a)
+                except urllib.error.HTTPError as e:
+                    return json.load(e)
+            system.usb.ports, system.usb.opener = lambda: ["usb"], lambda _: contextlib.nullcontext(board)
+            t = web_post(do="look")
+            check("画面から，新しい端末を調べられる", t.get("same") is False and t["ssid"] == "", str(t))
+            at = board.mark()
+            t = web_post(do="save", number=1, ssid="現場 2F", password="pass word#1", lora=False)
+            check("画面から，番号とWi-Fiを書き込める", t == dict(ok=True), str(t))
+            check("日本語と空白のある名前が，そのまま入る", board.wait(r"^@wifi ssid=(.*)", 30, at)[1][1] == "現場 2F")
+            check("つながったことが，画面に出る", until(lambda: system.usb.state()["joined"], 30))
+            t = web_post(do="look")
+            check("もう一度調べると，今の番号とWi-Fiが出る", (t.get("number"), t.get("ssid")) == (1, "現場 2F"), str(t))
+            at = board.mark()
+            web_post(do="save", number=1, ssid="test-wifi", password="test-pass", lora=False)
+        else:
+            register.write(board, values)
+            at = board.mark()
+            register.ask(board, "restart")
         check("鍵とWi-Fiの登録が，再起動しても残る", "test-wifi" in board.wait(r"^@wifi ssid=(.*)", 30, at)[1][1])
         check("パソコンとWi-Fiでつながる", until(lambda: 1 in system.hub.terminals, 30))
         at = board.mark()

@@ -202,10 +202,11 @@ sudo systemctl start genba-alert
 | `dashboard.py` `dashboard.html` | 退避の状況を見る画面([説明](hardware/README.md#ダッシュボード)) |
 | `protocol.py` `base_link.py` `site_radio.py` | 端末と中継機への無線とLANのやりとり |
 | `register.py` | 鍵を作り，端末と中継機に番号を書き込む |
+| `usb_setup.py` | 管理画面から，USBでつないだ端末に番号とWi-Fiを書き込む |
 | `update.py` `publish.py` | 端末のソフトの更新と，管理者による署名と配信([説明](hardware/DEVBOARD.md#2回目からは無線でソフトを更新するota)) |
 | `relay_map.py` `layout.py` | 中継機どうしの距離から位置を計算し，図面と位置を覚える |
 | `map_view.py` | 画面の中に，Q-STARの地図を出すための中継 |
-| `office.py` | ネットがある現場で，本社からも状況を見る |
+| `office.py` | ネットがある現場で，本社からも状況を見る．[クラウドに載せる手順](cloud/README.md) |
 | `firmware/` | 端末と中継機のソフト(ESP-IDF) |
 | `hardware/` | [端末と中継機の設計，基板，測定手順](hardware/README.md) |
 | `main.py` | 全体の起動，受信機の自動検出，受信断の監視 |

@@ -202,6 +202,7 @@ class Demo:
 class Handler(BaseHTTPRequestHandler):
     hub, pin, layout = None, None, None
     updates = None               # 端末のソフトの更新(update.py)
+    usb = None                   # USBでつないだ端末へのWi-Fiの書き込み(usb_setup.py)
     map_port, order = None, None     # 同じラズパイで動くQ-STARの地図の番号と，帰還命令を受ける関数(始めるならTrue)
     timeout = 20                 # 何も送ってこない相手を，いつまでも待たない
     missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
@@ -231,6 +232,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _source(self):
+        return self.client_address[0]
+
+    def _here(self):
+        """この機械の画面から開いているか．合言葉を，暗号にしていないLANに流さないため．"""
+        return self.client_address[0] in ("127.0.0.1", "::1")
+
     def _allowed(self):
         """暗証番号を確かめる．5回続けて間違えた送り元は，30秒受け付けない．"""
         cls = type(self)
@@ -241,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 return True
             self._send(403, dict(error="この機械の画面から操作してください"))
             return False
-        source = self.client_address[0]
+        source = self._source()
         with cls.guard:
             misses, until = cls.missed.get(source, (0, 0.0))
             if time.monotonic() < until:
@@ -275,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
         elif self.path == "/api/state":
             if self._allowed():
-                self._send(200, dict(self.hub.state(), layout=bool(self.layout), order=bool(self.order), updates=self.updates and self.updates.state()))
+                self._send(200, dict(self.hub.state(), layout=bool(self.layout), order=bool(self.order), updates=self.updates and self.updates.state(), wifi=self.usb and dict(self.usb.state(), here=self._here())))
         elif self.path == "/api/layout" and self.layout:
             if self._allowed():
                 self._send(200, self.layout.state())
@@ -290,9 +298,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, dict(error="ありません"))
 
     def do_POST(self):
-        """帰還命令，端末のソフトの更新，中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
+        """帰還命令，端末のソフトの更新，端末のWi-Fi，中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
         self.close_connection = True
-        if not (self.path == "/api/return" and self.order or self.path == "/api/update" and self.updates or self.path in ("/api/layout", "/api/plan") and self.layout):
+        if not (self.path == "/api/return" and self.order or self.path == "/api/update" and self.updates or self.path == "/api/wifi" and self.usb or self.path in ("/api/layout", "/api/plan") and self.layout):
             return self._send(404, dict(error="ありません"))
         if self.headers.get("X-Pin") is None:
             return self._send(403, dict(error="画面から操作してください"))
@@ -310,6 +318,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/update":
                 {"start": self.updates.start, "look": self.updates.ask}[json.loads(data)["do"]]()
                 return self._send(200, dict(ok=True))
+            if self.path == "/api/wifi" and not self._here():
+                return self._send(403, dict(error="端末のWi-Fiは，この画面を動かしている機械で開いて設定してください"))
+            if self.path == "/api/wifi":                     # 合言葉は，返事にも記録にも残さない
+                body = json.loads(data)
+                if body["do"] == "look":
+                    return self._send(200, self.usb.look())
+                {"save": self.usb.save}[body["do"]](body["number"], body["ssid"], body["password"], body["lora"])
+                return self._send(200, dict(ok=True))
             if self.path == "/api/plan":
                 self.layout.put_plan(data, float(self.headers.get("X-Aspect", "")))
             else:
@@ -318,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
                 jobs[body["do"]]()
             self._send(200, self.layout.state())
         except (ValueError, KeyError, TypeError, AttributeError) as e:
-            self._send(400, dict(error=str(e) if type(e) is ValueError and str(e).endswith(("です", "ません", "ください", "あります")) else "受け付けられません"))
+            self._send(400, dict(error=str(e) if type(e) is ValueError and str(e).endswith(("です", "ません", "ませんでした", "ください", "あります")) else "受け付けられません"))
         except OSError:
             self._send(500, dict(error="保存できません．SDカードを確かめてください"))
 
@@ -326,8 +342,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, updates=updates, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None, usb=None):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, layout=layout, updates=updates, usb=usb, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 

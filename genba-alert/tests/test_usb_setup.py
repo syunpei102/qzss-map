@@ -1,0 +1,157 @@
+"""管理画面から，USBでつないだ端末にWi-Fiを書き込む．端末の代わりに，同じ答え方をする作り物のUSBを使う．"""
+import contextlib
+import hashlib
+import hmac
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+import threading
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..")]
+import protocol as p  # noqa: E402
+import register  # noqa: E402
+import try_wifi  # noqa: E402
+from site_radio import Lan  # noqa: E402
+
+
+class FakeUsb:
+    """settings.c と同じ答え方をする端末．"""
+    in_waiting = 0
+
+    def __init__(self):
+        self.has = dict(site="0", id="0", channel="0", wifi_channel="1", ssid="", lora="1")
+        self.got, self.out, self.restarts = [], b"", 0
+
+    def write(self, data):
+        line = data.decode().rstrip("\n")
+        if line == "show":
+            h = self.has
+            mark = hmac.new(bytes.fromhex(h.get("key", "00" * 16)), b"mark", hashlib.sha256).hexdigest()[:4]
+            ready = int("key" in h and h["id"] != "0")
+            self.out = (f"site={h['site']} id={h['id']} channel={h['channel']} wifi_channel={h['wifi_channel']} key={mark} ssid={h['ssid']} "
+                        f"lora={h['lora']} battery=80% ready={ready} version=1\r\n").encode()
+            return
+        if line == "restart":
+            self.restarts += 1
+        else:
+            _, name, value = line.split(" ", 2)
+            self.has[name] = value
+            self.got.append(name)
+        self.out = b"ok\r\n"
+
+    def read(self, _):
+        out, self.out = self.out, b""
+        return out
+
+
+class UsbSetupTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        register.make_keys(self.folder)
+        with open(os.path.join(self.folder, "release.pub"), "w") as f:
+            f.write("ab" * 64)
+        lan = Lan(port=0, host="127.0.0.1", everyone="127.0.0.1")
+        self.addCleanup(lan.sock.close)
+        self.system = try_wifi.make_system(screen=0, lan=lan, folder=self.folder, home=self.folder)
+        self.addCleanup(self.system.server.server_close)
+        self.addCleanup(self.system.server.shutdown)
+        threading.Thread(target=self.system.server.serve_forever, daemon=True).start()
+        self.device, self.found = FakeUsb(), ["usb"]
+        self.usb = self.system.usb
+        self.usb.ports, self.usb.opener = lambda: self.found, lambda _: contextlib.nullcontext(self.device)
+
+    def post(self, headers=None, **body):
+        r = urllib.request.Request(f"http://127.0.0.1:{self.system.server.server_port}/api/wifi", json.dumps(body).encode(),
+                                   {"X-Pin": ""} if headers is None else headers)
+        try:
+            with urllib.request.urlopen(r, timeout=10) as a:
+                return a.status, json.load(a)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+
+    def save(self, **more):
+        return self.post(**dict(dict(do="save", number=1, ssid="現場 2F", password="pass word#1", lora=False), **more))
+
+    def test_new_terminal_then_only_wifi_is_changed(self):
+        code, t = self.post(do="look")
+        self.assertEqual((code, t["same"], t["number"], t["lora"]), (200, False, None, False))
+        self.assertEqual(self.save()[0], 200)
+        h = self.device.has
+        self.assertEqual((h["id"], h["ssid"], h["password"], h["lora"], h["update_key"]), ("1", "現場 2F", "pass word#1", "0", "ab" * 64))
+        self.assertEqual(bytes.fromhex(h["key"]), self.system.link.key)
+        self.assertEqual(self.device.restarts, 1)
+        self.assertEqual(self.post(do="look")[1]["number"], 1)
+        self.device.got.clear()                                 # 同じ端末なら，鍵や電文の番号は書き直さない
+        self.assertEqual(self.save(ssid="別のWi-Fi")[0], 200)
+        self.assertEqual(self.device.got, ["channel", "wifi_channel", "update_key", "ssid", "password", "lora"])
+
+    def test_password_is_never_shown_or_kept(self):
+        self.save()
+        screen = json.dumps([self.system.hub.state(), self.usb.state(), self.post(do="look")[1]], ensure_ascii=False)
+        self.assertNotIn("pass word#1", screen)
+        for root, _, files in os.walk(self.folder):
+            for name in files:
+                with open(os.path.join(root, name), "rb") as f:
+                    self.assertNotIn(b"pass word#1", f.read())
+
+    def test_joined_only_after_wifi_message_from_the_restarted_terminal(self):
+        self.save()
+        link, now = self.system.link, time.monotonic()
+        self.assertFalse(self.usb.state()["joined"])
+        link.lan_heard[1] = now                                 # 再起動の前の電文
+        self.assertFalse(self.usb.state()["joined"])
+        self.usb.clock = lambda: now + 200
+        self.assertTrue(self.usb.state()["late"])
+        link.clock = lambda: now + 5
+        beat = p.seal(link.key, p.BEAT, 1, 1, 1, bytes(8))
+        self.assertTrue(link.receive(beat, relay=1 - p.RELAY))
+        self.assertTrue(self.usb.state()["joined"])
+
+    def test_bad_input_and_wrong_moment_are_refused_without_writing(self):
+        for more in (dict(ssid=""), dict(ssid="あ" * 11), dict(ssid="a\nset id 9"), dict(password="short"), dict(password="a" * 64), dict(password="12345678\nx"),
+                     dict(password="ぱすわーどです"), dict(number=0), dict(number=97), dict(number=True), dict(lora="1"), dict(ssid=5)):
+            with self.subTest(more):
+                self.assertEqual(self.save(**more)[0], 400)
+        for found, word in (([], "見つかりません"), (["a", "b"], "1台だけ")):
+            self.found = found
+            self.assertIn(word, self.save()[1]["error"])
+        self.found = ["usb"]
+        self.system.link.start(p.QUAKE, "試験")
+        self.assertIn("警報", self.save()[1]["error"])
+        self.system.link.end()
+        self.assertEqual(self.device.got, [])
+
+    def test_number_in_use_is_refused_and_new_number_appears(self):
+        self.system.hub.terminal_seen(1, 80)
+        self.assertIn("ほかの端末が使っています", self.save()[1]["error"])
+        self.assertEqual(self.save(number=2)[0], 200)
+        self.assertEqual([x["name"] for x in self.system.hub.state()["people"]], ["試作機1", "試作機2"])
+        self.assertEqual((self.system.link.highest, try_wifi.highest(self.folder)), (2, 2))
+        self.usb.new = None                                     # 本番は，登録した番号だけ
+        self.assertIn("登録されていません", self.save(number=5)[1]["error"])
+
+    def test_other_pages_cannot_write(self):
+        self.assertEqual(self.post(headers={}, do="look")[0], 403)
+        self.assertEqual(self.post(headers={"X-Pin": "", "Host": "evil.example"}, do="look")[0], 403)
+
+    def test_only_the_screen_of_this_machine_can_write(self):
+        self.system.server.RequestHandlerClass._here = lambda _: False      # LANのほかの機械から開いた
+        code, answer = self.save()
+        self.assertEqual((code, self.device.got), (403, []))
+        self.assertIn("この画面を動かしている機械", answer["error"])
+
+    def test_unplugged_while_writing(self):
+        self.device.write = lambda _: (_ for _ in ()).throw(OSError("gone"))
+        self.assertIn("挿し直して", self.save()[1]["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

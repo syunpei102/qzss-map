@@ -13,7 +13,8 @@ import protocol as p
 from base_link import BaseLink, Counter, read_state, write_state
 from dashboard import Hub, make_server
 from layout import Layout
-from update import FEED, Updater
+from update import FEED, Updater, public_key
+from usb_setup import UsbSetup
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAN_PORT = 47100
@@ -211,9 +212,11 @@ class SiteSystem:
         self.ticked = time.monotonic()
         self.announcer = None                # 事務所の放送．main.pyが入れる
         self.updates = Updater(self.link, home, c.get("update_port", 47101), c.get("update_url", FEED))
+        self.usb = UsbSetup(self.hub, self.link, dict(site=c.get("site", 1), channel=c.get("channel", 0), wifi_channel=c.get("wifi_channel", 1)),
+                            lambda: public_key(home), c.get("lora", True))
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
-                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout, order=self.order, updates=self.updates)
+                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, layout=self.layout, order=self.order, updates=self.updates, usb=self.usb)
         self.office = None
         if "office" in config:
             from office import Uploader

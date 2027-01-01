@@ -21,6 +21,8 @@
 python3 register.py terminal 3 --port /dev/ttyACM0
 ```
 
+   端末は，基地局の画面の「端末のWi-Fi」からも書き込める．USBは基地局につなぎ，画面は基地局の機械そのもので開く(合言葉を，暗号にしていないLANに流さないため)．名前は先に `config.toml` へ書く．中継機は画面からは書き込めない．
+
 ```bash
 python3 register.py relay 1 --port /dev/ttyACM0 --ssid 現場のWi-Fi
 ```

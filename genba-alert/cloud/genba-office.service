@@ -1,0 +1,24 @@
+[Unit]
+Description=離れた所で退避の状況を見る画面
+After=network.target
+
+[Service]
+# 鍵と暗証番号はrootだけが読める．動かすのは，権限のない使い捨ての利用者
+DynamicUser=yes
+LoadCredential=office.key:/etc/genba-office/office.key
+LoadCredential=pin:/etc/genba-office/pin
+WorkingDirectory=/opt/genba-office
+ExecStart=/usr/bin/python3 office.py --port 8091 --key ${CREDENTIALS_DIRECTORY}/office.key --pin-file ${CREDENTIALS_DIRECTORY}/pin
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+ProtectHome=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# 同じサーバーの地図を邪魔しない
+MemoryMax=128M
+CPUQuota=20%
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

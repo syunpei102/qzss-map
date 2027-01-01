@@ -127,6 +127,7 @@ class BaseLink:
         self.survey, self.on_survey = None, None      # 中継機どうしの距離: dict(id, ends, ranges)．終わったら on_survey(ranges)
         self.path = path                              # 今の警報を残すファイル
         self.ended_at, self.end_told = None, {}       # 警報を終えた時刻と，端末ごとに終わりを伝え直した時刻
+        self.lan_heard = {}                           # 端末 -> Wi-Fiで最後に聞いた時刻
         self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
         self.blind = lambda: False                    # 衛星を受信できていないか．main.pyが入れる
         self.on_version = None                        # 端末のソフトの版と，更新のようす．update.pyが入れる
@@ -342,6 +343,8 @@ class BaseLink:
             lan = relay is not None and not from_relay
             if not self.windows.setdefault((frame.sender, lan), p.Window()).fresh(frame.ctr):
                 return not lan
+            if lan:
+                self.lan_heard[frame.sender] = self.clock()
             if from_relay:
                 self._from_relay(frame, index, "LoRa" if relay is None else "LAN")
                 if relay is None and not self.active and (frame.type == p.STATUS or frame.type == p.HOP and frame.body[:1] == b"\xff"):

@@ -276,6 +276,19 @@ class OfficeTest(unittest.TestCase):
         self.assertEqual(e.exception.code, 401)
         e.exception.close()
 
+    def test_wrong_pins_from_one_place_do_not_lock_out_others(self):
+        def code(pin, source):
+            r = urllib.request.Request(self.root + "/api/state", headers={"X-Pin": pin, "X-Forwarded-For": source})
+            try:
+                with urllib.request.urlopen(r) as a:
+                    return a.status
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code
+        self.assertEqual([code("000000", "203.0.113.1") for _ in range(6)], [401] * 5 + [429])
+        self.assertEqual(code("123456", "203.0.113.1"), 429)
+        self.assertEqual(code("123456", "203.0.113.1, 203.0.113.2"), 200)
+
     def test_names_can_stay_on_site(self):
         self.assertNotIn("山田", self.uploader(names=False).body().decode())
 

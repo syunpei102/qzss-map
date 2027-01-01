@@ -115,6 +115,10 @@ class Mirror:
 
 
 class OfficeHandler(Handler):
+    def _source(self):
+        """HTTPSの中継が付けた，本当の送り元．全員が中継と同じ扱いだと，1人の間違いで全員が入れなくなる．"""
+        return self.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip() or self.client_address[0]
+
     def do_POST(self):
         size = self.headers.get("Content-Length", "")
         if self.path != "/api/report" or not size.isdigit() or int(size) > MAX_BYTES:
@@ -130,10 +134,14 @@ class OfficeHandler(Handler):
 def main():
     parser = argparse.ArgumentParser(description="本社で，現場の退避の状況を見る(見るだけ)")
     parser.add_argument("--key", required=True, help="現場と同じ office.key")
-    parser.add_argument("--pin", required=True, help="6桁以上の暗証番号")
+    parser.add_argument("--pin", help="6桁以上の暗証番号")
+    parser.add_argument("--pin-file", help="暗証番号を書いたファイル．ほかの利用者に見えないよう，--pin の代わりに使う")
     parser.add_argument("--port", type=int, default=8091)
     args = parser.parse_args()
-    if not (args.pin.isdigit() and len(args.pin) >= 6):
+    if args.pin_file:
+        with open(args.pin_file, encoding="ascii") as f:
+            args.pin = f.read().strip()
+    if not ((args.pin or "").isdigit() and len(args.pin) >= 6):
         parser.error("--pin は6桁以上の数字にしてください")
     server = make_server(Mirror(read_key(args.key)), "127.0.0.1", args.port, args.pin, OfficeHandler)
     print(f"http://127.0.0.1:{args.port}/ で待っています．HTTPSの中継から，ここへつないでください")
