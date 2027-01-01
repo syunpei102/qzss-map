@@ -2,7 +2,8 @@
 #pragma once
 #include "frame.h"
 
-typedef enum { TM_IDLE, TM_ALARM, TM_SAFE_WAIT, TM_SAFE_OK } tm_state;
+// SAFE=1回目のボタン，THERE=地震のときの2回目(集合場所に着いた)．WAIT=送っている途中，OK=基地局に届いた
+typedef enum { TM_IDLE, TM_ALARM, TM_SAFE_WAIT, TM_SAFE_OK, TM_THERE_WAIT, TM_THERE_OK } tm_state;
 
 typedef struct {
   void *ctx;
@@ -33,7 +34,7 @@ typedef struct {
   ga_window from[1 + GA_RELAYS];
   ga_near near[2];
   uint32_t near_at, fixed_at;       // 次に調べる時刻と，最後に場所が分かった時刻
-  uint32_t alarm_at, reply_at, safe_at, window_end, quiet_at, beat_at, beat_wait, check_at, lora_at, base_at;
+  uint32_t alarm_at, reply_at, safe_at, held_at, window_end, quiet_at, beat_at, beat_wait, check_at, lora_at, base_at;
   uint8_t safe_tries, beat_tries;
   bool answered, reply_due, safe_due, listening, near_due;
 } terminal;
@@ -41,7 +42,8 @@ typedef struct {
 void tm_init(terminal *, tm_io, const uint8_t key[GA_KEY], uint8_t site, uint8_t id, uint32_t ctr, uint16_t alert, uint32_t now);
 bool tm_receive(terminal *, const uint8_t *, size_t, uint32_t now);   // 基地局からの新しい電文ならtrue
 void tm_near_found(terminal *, const ga_near near[2], uint32_t now);
-void tm_hold(terminal *, uint32_t now);                      // 退避ボタンの2秒長押し
+bool tm_hold(terminal *, uint32_t now);                      // 退避ボタンの2秒長押し．受け付けたらtrue
+bool tm_half(const terminal *);                              // 無事は押したが，集合はまだ
 void tm_sense(terminal *, uint8_t battery, bool moving, bool usb);
 void tm_fault(terminal *, uint8_t faults, uint32_t now);     // 故障の印が変わったら，早めに基地局へ知らせる
 void tm_lan(terminal *, bool up, uint32_t now);              // 現場のWi-Fiにつながった，または切れた

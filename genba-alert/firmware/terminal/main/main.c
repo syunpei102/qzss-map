@@ -1,4 +1,4 @@
-// 作業員の端末．眠って待ち，警報が届いたら鳴らし，返事と「退避した」を送る．
+// 作業員の端末．眠って待ち，警報が届いたら鳴らし，返事と「確認しました」を送る．
 #include "app.h"
 #include "ota.h"
 #include "driver/gpio.h"
@@ -45,7 +45,10 @@ static uint32_t random_(void *c) { return esp_random(); }
 static uint32_t shown_at;
 static void show_(void *c, tm_state s, uint8_t kind, bool training) {
   if (s == TM_ALARM) ota_cancel();                     // 警報が先．更新はやめる
-  shown_at = now_ms(); rang |= s == TM_ALARM; sound_alarm(s == TM_ALARM ? kind : 0, training);
+  shown_at = now_ms(); rang |= s == TM_ALARM;
+  if (s == TM_ALARM) sound_alarm(kind, training);
+  else if (s == TM_SAFE_OK && ga_two(kind)) sound_guide(false);   // 途中なら続ける
+  else if (s != TM_SAFE_WAIT || !ga_two(kind)) sound_alarm(0, false);
 }
 static bool powered(void) { return usb_host() || (PIN_CHARGING >= 0 && !gpio_get_level(PIN_CHARGING)); }
 static void update_(void *c, const uint8_t *d, size_t n) {
@@ -65,9 +68,17 @@ static uint32_t lights(uint32_t now, bool charging, bool full, bool trouble) {
       }
       if (t > 600000) { light(t % 3000 < 60, false, false); return t % 3000 < 60 ? 60 - t % 3000 : 3000 - t % 3000; }  // 音が止まったら，光も節約する
       light(t / 250 % 2 == 0, false, false); return 250 - t % 250;
-    case TM_SAFE_WAIT: light(false, t / 250 % 2 == 0, false); return 250 - t % 250;            // 送っている途中
-    case TM_SAFE_OK: if (t < 10000) { light(false, true, false); return 10000 - t; }           // 届いた
+    // 地震: 無事を押したら黄，集合を押したら緑．速い点滅は送っている途中．ほかの警報は，1回のボタンで緑
+    case TM_SAFE_WAIT: { bool a = t / 250 % 2 == 0; light(a && ga_two(me.kind), a, false); return 250 - t % 250; }
+    case TM_THERE_WAIT: light(false, t / 250 % 2 == 0, false); return 250 - t % 250;
+    case TM_SAFE_OK: if (ga_two(me.kind)) {            // 短い黄を2回ずつ．帰還命令の，1秒ごとの長い黄と見分ける
+        uint32_t lit = t > 600000 ? 60 : 150, at = t % 2000; bool a = at < lit || (at >= 350 && at < 350 + lit);
+        light(a, a, false); return at < lit ? lit - at : at < 350 ? 350 - at : at < 350 + lit ? 350 + lit - at : 2000 - at;
+      }
+      if (t < 10000) { light(false, true, false); return 10000 - t; }                          // 届いた
       light(false, t % 3000 < 60, false); return t % 3000 < 60 ? 60 - t % 3000 : 3000 - t % 3000;
+    case TM_THERE_OK: { uint32_t every = t < 60000 ? 1000 : 3000, lit = t < 60000 ? 500 : 60, at = t % every;
+      light(false, at < lit, false); return at < lit ? lit - at : every - at; }
     default: break;
   }
   switch (ota_light(now)) {                            // ソフトの更新: 途中=白のゆっくり点滅，成功=緑の速い点滅，失敗=紫のゆっくり点滅
@@ -161,11 +172,14 @@ void app_main(void) {
       if (!pressed) { pressed = now | 1; held = false; ota_seen(); }
       if (!held && now - pressed >= 2000) {
         held = true; tm_sense(&me, battery_percent(), true, charging);
-        if (me.active) { tm_hold(&me, now); sound_buzz(1); } else sound_once(SOUND_TEST);   // 警報がないときは，音の確認
+        if (me.active) {
+          const bool took = tm_hold(&me, now);
+          if (tm_half(&me)) sound_guide(true); else if (took) sound_buzz(1);   // 1回目のすぐあとなら，案内をもう一度
+        } else sound_once(SOUND_TEST);   // 警報がないときは，音の確認
       }
       if (now - pressed > 15000 && !stuck) { stuck = true; gpio_wakeup_disable(PIN_BUTTON); }   // 押されたままなら，眠って電池を守る
     } else {
-      if (pressed && !held && now - pressed > 50 && me.active && me.state != TM_ALARM) sound_once(me.kind);   // 短押しで聞き直す
+      if (pressed && !held && now - pressed > 50 && me.active && me.state != TM_ALARM) { if (tm_half(&me)) sound_guide(true); else sound_once(me.kind); }   // 短押しで聞き直す
       if (stuck) { stuck = false; gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL); }
       pressed = 0;
     }

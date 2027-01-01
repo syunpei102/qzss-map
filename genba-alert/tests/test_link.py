@@ -77,6 +77,89 @@ class SiteTest(unittest.TestCase):
         self.assertEqual([site.status(i) for i in (1, 2, 3)], ["waiting", "safe", "waiting"])
         self.assertEqual(site.nodes[2].shown[-1][1:3], (3, p.HIGH_GROUND))   # TM_SAFE_OK
 
+    def test_quake_needs_two_presses(self):
+        for lan in (True, False):
+            with self.subTest(lan=lan):
+                site = self.far(lan=lan)
+                site.run(70)
+                site.link.start(p.QUAKE, "地震")
+                site.run(15)
+                site.hold(4)
+                site.run(15)
+                self.assertEqual((site.status(4), site.nodes[4].shown[-1][1]), ("going", 3))    # TM_SAFE_OK
+                site.hold(1)
+                site.run(5)
+                site.hold(1)                                     # 続けて押しても，集合にはならない
+                site.run(330)                                    # 集合がまだの人も呼ぶ回(5分ごと)をはさんでも，変わらない
+                self.assertEqual([site.status(i) for i in (1, 4)], ["going", "going"])
+                self.assertEqual([site.nodes[i].shown[-1][1] for i in (1, 4)], [3, 3])
+                self.assertEqual(len(site.rang(4)), 1)
+                site.hold(4)
+                site.run(15)
+                self.assertEqual((site.status(4), site.nodes[4].shown[-1][1]), ("safe", 5))     # TM_THERE_OK
+                site.run(330)
+                self.assertEqual((site.status(4), site.nodes[4].shown[-1][1]), ("safe", 5))
+
+    def test_terminal_restarted_on_the_way_still_has_to_press_at_the_meeting_place(self):
+        site = Site([(100, 0), (150, 0)])
+        site.run(20)
+        site.link.start(p.QUAKE, "地震")
+        site.run(12)
+        site.hold(1)
+        site.run(6)
+        site.boot(1)
+        site.run(70)
+        self.assertEqual((site.status(1), site.nodes[1].shown[-1][1]), ("going", 3))
+        site.hold(1)
+        site.run(20)
+        self.assertEqual((site.status(1), site.nodes[1].shown[-1][1]), ("safe", 5))
+
+    def test_those_at_the_meeting_place_are_never_called_again(self):
+        site = Site([(100, 0), (150, 0), (200, 0)])
+        site.run(20)
+        site.link.start(p.QUAKE, "地震")
+        site.run(12)
+        site.hold(1)
+        site.hold(2)
+        site.run(15)
+        site.hold(1)
+        site.run(20)
+        self.assertEqual([site.status(i) for i in (1, 2, 3)], ["safe", "going", "waiting"])
+        with mock.patch.object(p, "alert_body", wraps=p.alert_body) as sent:
+            site.run(900)
+        called = [set(c.args[6]) for c in sent.call_args_list]
+        self.assertTrue(any(2 in c for c in called) and any(3 in c for c in called))     # まだの人は呼ぶ
+        self.assertFalse(any(1 in c for c in called))
+        self.assertEqual((site.status(1), site.nodes[1].shown[-1][1]), ("safe", 5))
+
+    def test_lost_answer_at_the_meeting_place_is_recovered(self):
+        site = Site([(100, 0), (150, 0)])
+        site.run(20)
+        site.link.start(p.QUAKE, "地震")
+        site.run(12)
+        site.hold(1)
+        site.run(15)
+        site.lora_up = False
+        site.hold(1)
+        site.run(40)
+        self.assertEqual((site.status(1), site.nodes[1].shown[-1][1]), ("going", 4))            # 送れていない．TM_THERE_WAIT
+        site.lora_up = True
+        site.run(320)
+        self.assertEqual((site.status(1), site.nodes[1].shown[-1][1]), ("safe", 5))
+
+    def test_relay_passes_both_lists_for_96_people(self):
+        site = self.far(lan=False)
+        site.run(70)
+        site.link.highest = p.MAX_TERMINALS
+        site.link.start(p.QUAKE, "地震")
+        site.run(15)
+        site.hold(4)
+        site.run(15)
+        self.assertEqual(site.nodes[4].shown[-1][1], 3)
+        site.hold(4)
+        site.run(15)
+        self.assertEqual(site.nodes[4].shown[-1][1], 5)
+
     def test_return_order_rings_replies_and_ends(self):
         for lan in (True, False):
             with self.subTest(lan=lan):
@@ -113,7 +196,7 @@ class SiteTest(unittest.TestCase):
     def test_button_before_the_reply_turn_is_carried_by_it(self):
         site = Site(self.crowd(40))
         site.run(20)
-        site.link.start(p.QUAKE, "地震")
+        site.link.start(p.HIGH_GROUND, "地震")
         site.run(3)
         for i in range(1, 41):
             site.hold(i)
@@ -131,7 +214,7 @@ class SiteTest(unittest.TestCase):
             with self.subTest(lan=lan):
                 site = self.far(lan=lan)
                 site.run(70)
-                site.link.start(p.QUAKE, "地震")
+                site.link.start(p.HIGH_GROUND, "地震")
                 at = site.now
                 site.run(20)
                 self.assertTrue(all(0 < site.rang(i)[0] - at < 4 for i in (1, 2, 3, 4)))
@@ -302,7 +385,7 @@ class SiteTest(unittest.TestCase):
                 by_place = {n: state["receivers"][i + 1]["via"] for i, n in enumerate(order)}
                 self.assertEqual(by_place, {0: None, 1: f"中継{order.index(0) + 1}", 2: f"中継{order.index(1) + 1}"})
                 self.assertTrue(all("battery" in row for row in state["people"]))
-                site.link.start(p.QUAKE, "地震")
+                site.link.start(p.HIGH_GROUND, "地震")
                 at = site.now
                 site.run(58)
                 self.assertEqual([site.status(i) for i in (1, 2, 3)], ["waiting"] * 3)
@@ -361,7 +444,7 @@ class SiteTest(unittest.TestCase):
             for name in (1, 2):
                 site.join(name)
             site.run(5)
-            site.link.start(p.QUAKE, "地震", True)
+            site.link.start(p.HIGH_GROUND, "地震", True)
             site.run(20)
             self.assertEqual([len(site.rang(n)) for n in (1, 2)], [1, 1])
             self.assertEqual([site.status(n) for n in (1, 2)], ["waiting", "waiting"])
@@ -381,7 +464,7 @@ class SiteTest(unittest.TestCase):
             site.join(name)
         site.run(40)
         began = site.now
-        site.link.start(p.QUAKE, "地震")
+        site.link.start(p.HIGH_GROUND, "地震")
         site.run(30)
         for n in (1, 2):
             self.assertEqual(len(site.rang(n)), 1)

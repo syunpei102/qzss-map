@@ -1,1 +1,6 @@
-idf_component_register(SRCS main.c sound.c near.c lan.c motion.c INCLUDE_DIRS . REQUIRES core device driver esp_wifi esp_netif esp_event esp_pm lwip EMBED_FILES voice/siren.pcm voice/kind1.pcm voice/kind2.pcm voice/kind3.pcm voice/kind4.pcm voice/kind5.pcm voice/training.pcm voice/chime.pcm)
+set(voice voice)
+if(GENBA_VOICE)                       # 試験で，声だけが違うソフトを作る
+  set(voice ${GENBA_VOICE})
+endif()
+idf_component_register(SRCS main.c sound.c near.c lan.c motion.c INCLUDE_DIRS . REQUIRES core device driver esp_wifi esp_netif esp_event esp_pm lwip
+  EMBED_FILES ${voice}/siren.adpcm ${voice}/kind1.adpcm ${voice}/kind2.adpcm ${voice}/kind3.adpcm ${voice}/kind4.adpcm ${voice}/kind5.adpcm ${voice}/kind6.adpcm ${voice}/next.adpcm ${voice}/training.adpcm ${voice}/chime.adpcm)

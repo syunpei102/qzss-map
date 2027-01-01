@@ -10,7 +10,7 @@
 cd firmware/qemu_test && idf.py -B build -D SDKCONFIG=build/sdkconfig -D TEST_VERSION=1 -D TEST_BROKEN=0 build
 ```
 
-`TEST_VERSION` と `TEST_BROKEN` を変えて `run.py` の説明のファイルをそろえ，次で動かす．
+`TEST_VERSION` と `TEST_BROKEN` を変えて `run.py` の説明のファイルをそろえ，次で動かす．`v2_0.bin` だけは，更新で声が替わることを見るため，`-D GENBA_VOICE=` に，`kind2.adpcm` の中身を `kind3.adpcm` にした声のフォルダーを渡して作る．
 
 ```bash
 python3 run.py qemu-system-riscv32 ファイルのフォルダー

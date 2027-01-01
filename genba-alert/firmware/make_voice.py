@@ -11,21 +11,57 @@ from outputs import Speaker
 
 RATE = 16000
 SENTENCES = {
-    "kind1": "強い揺れです。身を守ってください。",
+    "kind1": "緊急地震速報です。作業をやめ、身の安全を図ってください。揺れがおさまり、無事を確認したら、ボタンを長く押してください。",
     "kind2": "ただちに高い所へ避難してください。",
     "kind3": "斜面と川から離れてください。",
     "kind4": "作業を止めて、責任者に確認してください。",
     "kind5": "緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください。戻ったら、ボタンを長く押してください。",
+    "kind6": "強い揺れがありました。作業をやめ、身の安全を図ってください。無事を確認したら、ボタンを長く押してください。",
+    "next": "集合場所に着いたら、もう一度、ボタンを長く押してください。",
     "training": "これは訓練です。",
 }
 
 
-def pcm(x, rate):
-    """16kHz，符号なし8ビットにする．小さい端末のスピーカーに合わせ，音の大きさをそろえる．"""
+STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173,
+         190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+         2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818,
+         18500, 20350, 22385, 24623, 27086, 29794, 32767]
+MOVE = [-1, -1, -1, -1, 2, 4, 6, 8]
+
+
+def step(state, code):
+    """IMA ADPCMの1つ分．firmware/terminal/main/sound.c と同じ計算．"""
+    value, at = state
+    size = STEPS[at]
+    move = (size >> 3) + (code & 1 and size >> 2) + (code & 2 and size >> 1) + (code & 4 and size)
+    return max(-32768, min(32767, value - move if code & 8 else value + move)), max(0, min(88, at + MOVE[code & 7]))
+
+
+def level(x, rate):
+    """16kHz，16ビットにする．小さい端末のスピーカーに合わせ，音の大きさをそろえる．"""
     at = np.arange(0, len(x), rate / RATE)
     x = np.interp(at, np.arange(len(x)), np.convolve(x, np.ones(3) / 3, "same") if rate > RATE else x)
-    x = x / np.abs(x).max()
-    return (np.round(np.clip(x, -1, 1) * 127) + 128).astype(np.uint8).tobytes()
+    return np.round(np.clip(x / np.abs(x).max(), -1, 1) * 127 * 256).astype(int).tolist()
+
+
+def pack(x):
+    """1つの音を4ビットに縮める．前の音との差だけを残す．"""
+    state, codes = (0, 0), []
+    for v in x + [0] * (len(x) % 2):
+        d, size = v - state[0], STEPS[state[1]]
+        code = min(7, abs(d) * 4 // size) | (8 if d < 0 else 0)
+        state = step(state, code)
+        codes.append(code)
+    return bytes(a | b << 4 for a, b in zip(codes[::2], codes[1::2]))
+
+
+def unpack(data):
+    state, out = (0, 0), []
+    for byte in data:
+        for code in (byte & 15, byte >> 4):
+            state = step(state, code)
+            out.append(state[0])
+    return out
 
 
 def main():
@@ -33,10 +69,12 @@ def main():
     speaker = Speaker(dry_run=True)
     made = {"siren": speaker.first_siren, "chime": speaker.chime, **{k: speaker.synthesize(v) for k, v in SENTENCES.items()}}
     for name, path in made.items():
-        data = pcm(sounds.load(path), sounds.RATE)
-        with open(os.path.join(folder, name + ".pcm"), "wb") as f:
+        x = level(sounds.load(path), sounds.RATE)
+        data = pack(x)
+        noise = np.array(unpack(data)[:len(x)]) - x
+        with open(os.path.join(folder, name + ".adpcm"), "wb") as f:
             f.write(data)
-        print(f"{name}: {len(data) / RATE:.1f}秒")
+        print(f"{name}: {len(x) / RATE:.1f}秒，縮めた雑音 {20 * np.log10(np.std(noise) / np.std(x)):.0f}dB")
 
 
 if __name__ == "__main__":

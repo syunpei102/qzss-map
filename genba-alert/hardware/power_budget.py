@@ -53,12 +53,19 @@ def terminal_day(work_cycle, rest_cycle, work_beat_min, rest_beat_min,
     }
 
 
-def alarm_minutes(limit_min=10, steady_s=30, on_s=5, every_s=30):
+def alarm_minutes(limit_min=10, steady_s=30, on_s=14, gap_s=30):
     """ボタンが押されないまま鳴り終えたときの，1回分の鳴動時間(分)．
 
-    はじめの30秒は鳴らし続け，その後は30秒ごとに5秒だけ鳴らし，10分で止める．
+    はじめの30秒は鳴らし続け，その後は30秒あけて1回ずつ鳴らし，10分で止める．
+    1回の長さは，いちばん長い地震の声(サイレンと合わせて約14秒)．
     """
-    return (steady_s + (limit_min * 60 - steady_s) / every_s * on_s) / 60
+    return (steady_s + (limit_min * 60 - steady_s) / (on_s + gap_s) * on_s) / 60
+
+
+def after_guide_mah(times=10, sound_s=5.3, buzz_s=0.3):
+    """地震で，集合のボタンが押されるまでの案内．3分ごとに30分まで．黄の光は，平均で1割の時間．"""
+    light = ALARM_MA["ライト"] * 0.1 * 30 / 60
+    return light + times * ((sum(ALARM_MA.values()) - ALARM_MA["振動"]) * sound_s + ALARM_MA["振動"] * buzz_s) / 3600
 
 
 def days(use, capacity=1000):
@@ -89,7 +96,7 @@ BEFORE = dict(work_cycle=0.5, rest_cycle=0.5, work_beat_min=5, rest_beat_min=5,
 # 今のソフト: 単体マイコン，いつも1秒周期，鳴動は区切る．
 # 眠っている回路は，ESP32-C6のlight sleep 約180uA＋電源，動きセンサーなど約20uAの仮定
 AFTER = dict(work_cycle=1, rest_cycle=1, work_beat_min=10, rest_beat_min=10,
-             sleep_ua=200, blink_ua=5, alarm_min=2)
+             sleep_ua=200, blink_ua=5, alarm_min=alarm_minutes())
 # 周辺回路も眠らせられたとき(実験的な設定．今は使っていない)
 DEEPER = dict(AFTER, sleep_ua=55)
 
@@ -115,8 +122,9 @@ def main():
                 row.append(f"1日{times}回 約{days(use, capacity):.0f}日")
             print(f"{capacity}mAh，警報の電流が想定の{scale}倍: " + "，".join(row))
     use = dict(terminal_day(**dict(AFTER, alarm_min=0)))
+    print(f"地震で，無事のあと集合まで30分かかったとき，案内と光で{after_guide_mah():.1f}mAh増える")
     print(f"警報が1回もない日が続くとき 約{days(use):.0f}日")
-    print("\n端末を現場のWi-Fiにもつなぐとき(1000mAh，警報は1日1回，2.1分)")
+    print(f"\n端末を現場のWi-Fiにもつなぐとき(1000mAh，警報は1日1回，{once:.1f}分)")
     for name, wifi in [("つながらない所に1日いる", 0), *WIFI_SLEEP_MA.items()]:
         # つながらなければ，10分ごとに約2.5秒探す(80mAの仮定)．つながれば，眠りながら合図を待つ
         extra = wifi * 24 if wifi else 80 * 2.5 / 3600 * 6 * 24

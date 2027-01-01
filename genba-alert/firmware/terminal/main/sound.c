@@ -7,11 +7,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_pcm_start"), n##_z[] asm("_binary_" #n "_pcm_end");
-CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(training) CLIP(chime)
-static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {training_a, training_z}, {chime_a, chime_z}};
-enum { SIREN = 0, CHIME = SOUND_TEST + 1 };     // 帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
-enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300 };
+#define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_adpcm_start"), n##_z[] asm("_binary_" #n "_adpcm_end");
+CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(next) CLIP(training) CLIP(chime)
+static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}};
+enum { SIREN = 0 };     // 帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
+enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300,
+       GUIDE_LIMIT_MS = 1800000 };
+#ifndef GUIDE_MS
+#define GUIDE_MS 180000
+#endif
 static i2s_chan_handle_t out;
 static TaskHandle_t task;
 static int gain = 240;
@@ -22,12 +26,27 @@ static volatile uint8_t buzz;                          // 震わせる回数
 static volatile uint32_t pulse;                        // 音の処理が最後に進んだ時刻
 static volatile uint32_t began, next_at, serial;
 
+// 音は4ビットに縮めてある(IMA ADPCM)．make_voice.py の unpack と同じ計算
+static const int16_t steps[89] = {
+  7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+  130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+  2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
+static int unpack(int *value, int *at, int code) {
+  static const int8_t move[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
+  int size = steps[*at], d = (size >> 3) + (code & 1 ? size >> 2 : 0) + (code & 2 ? size >> 1 : 0) + (code & 4 ? size : 0);
+  int v = code & 8 ? *value - d : *value + d, n = *at + move[code & 7];
+  *at = n < 0 ? 0 : n > 88 ? 88 : n;
+  return *value = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+}
 static bool play(int c, uint32_t mine) {
-  int16_t buf[256]; size_t done;
+  int16_t buf[256]; size_t done; int value = 0, at = 0;
   if (!out) { failed = broken = true; return false; }
   for (const uint8_t *p = clips[c][0]; p < clips[c][1];) {
     if (mine != serial) return false;             // 止められたか，新しい警報が来た
-    int n = 0; for (; n < 256 && p < clips[c][1]; n++) buf[n] = (*p++ - 128) * gain;
+    int n = 0;
+    for (; n < 256 && p < clips[c][1]; p++) {
+      buf[n++] = (unpack(&value, &at, *p & 15) * gain) >> 8; buf[n++] = (unpack(&value, &at, *p >> 4) * gain) >> 8;
+    }
     if (i2s_channel_write(out, buf, n * 2, &done, 1000) != ESP_OK) { failed = broken = true; return false; }   // 待ち続けて固まらない
     pulse = now_ms();
   }
@@ -45,21 +64,26 @@ static void run(void *arg) {
     }
     if (!want) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }
     uint32_t mine = serial, now = now_ms();
-    if (!once && now - began > LIMIT_MS) { want = 0; continue; }
+    const bool guide = want == SOUND_NEXT;         // 集合の案内．警報と間違えないよう，サイレンなしで，震えるのは初めだけ
+    if (!once && now - began > (guide ? GUIDE_LIMIT_MS : LIMIT_MS)) { want = 0; continue; }
     int32_t wait = next_at - now;
     if (wait > 0) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait)); continue; }
     pulse = now; playing = true; failed = false; gpio_set_level(PIN_MOTOR, 1);
     if (out) i2s_channel_enable(out);
     gpio_set_level(PIN_AMP, 1); vTaskDelay(pdMS_TO_TICKS(10));
-    bool whole = play(want == GA_RETURN ? CHIME : SIREN, mine) && (!drill || play(SOUND_TEST, mine)) && play(want, mine);
+    if (guide) {
+      for (int ms = 0; ms < BUZZ_MS && mine == serial; ms += 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); }
+      if (MOTOR_ALONE) gpio_set_level(PIN_MOTOR, 0);
+    }
+    bool whole = guide ? play(SOUND_NEXT, mine) : play(want == GA_RETURN ? SOUND_CHIME : SIREN, mine) && (!drill || play(SOUND_TEST, mine)) && play(want, mine);
     if (whole) { vTaskDelay(pdMS_TO_TICKS(120)); broken = false; }   // たまっている分を鳴らし切る
     bool bad = failed && mine == serial;
     if (bad) for (int ms = 0; ms < SHAKE_MS && mine == serial; ms += 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); }   // 音の代わりに，振動だけで知らせる
     gpio_set_level(PIN_AMP, 0);
     if (out) i2s_channel_disable(out);
     gpio_set_level(PIN_MOTOR, 0);
-    if (bad && mine == serial) { if (once) want = 0; else next_at = now_ms() + 1000; }
-    else if (whole) { if (once) want = 0; else next_at = now_ms() - began < STEADY_MS ? now_ms() + 300 : now_ms() + EVERY_MS; }
+    if (bad && mine == serial) { if (once) want = 0; else next_at = now_ms() + (guide ? GUIDE_MS : 1000); }
+    else if (whole) { if (once) want = 0; else next_at = guide ? now_ms() + GUIDE_MS : now_ms() - began < STEADY_MS ? now_ms() + 300 : now_ms() + EVERY_MS; }
     playing = false;
   }
 }
@@ -82,6 +106,7 @@ static void begin(uint8_t kind, bool training, bool single) {
 }
 void sound_alarm(uint8_t kind, bool training) { begin(kind, training, false); }
 void sound_once(uint8_t kind) { begin(kind, false, true); }
+void sound_guide(bool again) { if (again || want != SOUND_NEXT) begin(SOUND_NEXT, false, false); }
 void sound_wake(void) { if (want) xTaskNotifyGive(task); }
 void sound_buzz(int times) { buzz = times; xTaskNotifyGive(task); }
 bool sound_broken(void) { return broken; }

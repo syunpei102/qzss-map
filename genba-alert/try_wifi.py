@@ -23,8 +23,8 @@ from update import HERE, public_key
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "try_wifi")   # 本番の鍵や記録と混ぜない
 KINDS = {"1": (p.QUAKE, "地震(訓練)"), "2": (p.HIGH_GROUND, "津波・高い所へ(訓練)"),
-         "3": (p.SLOPE_RIVER, "大雨・斜面や川から離れる(訓練)"), "4": (p.ASK, "事務所の指示を聞く(訓練)")}
-MENU = "1=地震 2=津波 3=大雨 4=指示を聞く 5=帰還命令 0=終える u=端末のソフトを更新 q=やめる"
+         "6": (p.SHOOK, "震度の情報(訓練)"), "3": (p.SLOPE_RIVER, "大雨・斜面や川から離れる(訓練)"), "4": (p.ASK, "事務所の指示を聞く(訓練)")}
+MENU = "1=地震 2=津波 3=大雨 4=指示を聞く 5=帰還命令 6=揺れたあと 0=終える u=端末のソフトを更新 q=やめる"
 
 
 def find_port():

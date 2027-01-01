@@ -22,7 +22,9 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
 sys.path.insert(0, ROOT)
+sys.path.insert(1, os.path.join(HERE, ".."))
 import numpy as np  # noqa: E402
+import make_voice  # noqa: E402
 from functools import partial  # noqa: E402
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
 
@@ -39,8 +41,8 @@ VOICE = os.path.join(HERE, "..", "terminal", "main", "voice")
 
 def sound(*names, gain=240):
     """その並びで鳴るはずの波の，(長さ，確認の値)．"""
-    x = b"".join(open(os.path.join(VOICE, n + ".pcm"), "rb").read() for n in names)
-    wave = ((np.frombuffer(x, np.uint8).astype(np.int32) - 128) * gain).astype("<i2").tobytes()
+    x = [v for n in names for v in make_voice.unpack(open(os.path.join(VOICE, n + ".adpcm"), "rb").read())]
+    wave = (np.array(x) * gain >> 8).astype("<i2").tobytes()
     return len(x), f"{zlib.crc32(wave):08x}"
 
 
@@ -234,7 +236,7 @@ def main(qemu, files, parts="123"):
         check("ボタンの長押しで，音の確認が鳴る", ok, more)
 
         if "1" in parts:
-            for key, kind in zip("1234", ("kind1", "kind2", "kind3", "kind4")):
+            for key, kind in zip("12364", ("kind1", "kind2", "kind3", "kind6", "kind4")):
                 at, began = board.mark(), time.monotonic()
                 try_wifi.act(system, key)
                 t, _ = board.wait(r"^@sound", 10, at)
@@ -248,6 +250,31 @@ def main(qemu, files, parts="123"):
             at = board.mark()
             time.sleep(5)
             check("退避のあとは鳴らない", not board.find(r"^@sound", at))
+            try_wifi.act(system, "0")
+            time.sleep(2)
+            # 地震は，無事と集合の2回に分けて押す
+            try_wifi.act(system, "1")
+            until(lambda: status() == "waiting", 15)
+            at = board.mark()
+            board.press(2.4)
+            check("地震の1回目のボタンは，「無事．集合は未確認」になる", until(lambda: status() == "going", 15))
+            at = board.mark()                          # ここまでに，途中で止めた警報の音の記録が出ている
+            ok, more, gaps = heard(board, at, ["next"], 20)
+            check("すぐに，集合の案内が流れる", ok and not gaps, more)
+            at = board.mark()
+            time.sleep(6)
+            red, green = (len(board.find(rf"^@pin {pin} 1", at)) for pin in (RED, GREEN))
+            check("黄色(赤と緑)が点滅する", red >= 4 and green >= 4, f"赤{red}回，緑{green}回")
+            ok, more, gaps = heard(board, at, ["next"], 30)
+            check("集合のボタンを押すまで，案内をくり返す", ok and not gaps, more)
+            at = board.mark()
+            board.press(2.4)
+            check("2回目のボタンで，集合を確認になる", until(lambda: status() == "safe", 15))
+            time.sleep(1)
+            at = board.mark()
+            time.sleep(18)
+            red, green = (len(board.find(rf"^@pin {pin} 1", at)) for pin in (RED, GREEN))
+            check("緑だけが点滅し，案内は止まる", green >= 10 and not red and not board.find(r"^@sound", at), f"赤{red}回，緑{green}回")
             try_wifi.act(system, "0")
             time.sleep(2)
             at = board.mark()
@@ -320,8 +347,8 @@ def main(qemu, files, parts="123"):
             check("成功のライト(緑の速い点滅)がつく", board.blinks(GREEN, 2) >= 5)
             at = board.mark()
             try_wifi.act(system, "2")
-            ok, more, gaps = heard(board, at, ["siren", "training", "kind2"], 30)
-            check("更新したあとも，警報が正しく鳴る", ok and not gaps, more)
+            ok, more, gaps = heard(board, at, ["siren", "training", "kind3"], 30)      # 版2は，この声だけを替えてある
+            check("更新で，流れる声が新しいものに替わる", ok and not gaps, more)
             board.press(2.4)
             check("更新したあとも，ボタンが届く", until(lambda: status() == "safe", 15))
             try_wifi.act(system, "0")
@@ -372,7 +399,7 @@ def main(qemu, files, parts="123"):
             check("音を送れないと，画面に「音が出ません」と出る", until(lambda: "音が出ません" in (people()["fault"] or ""), 15), people()["fault"] or "出ない")
             check("そのあいだも，振動と赤の光で知らせる", board.blinks(AMP, 8) >= 2 and board.blinks(RED, 2) >= 3)
             board.press(2.4)
-            check("音が出なくても，退避のボタンは届く", until(lambda: status() == "safe", 15))
+            check("音が出なくても，ボタンは届く", until(lambda: status() == "going", 15))
             try_wifi.act(system, "0")
             time.sleep(2)
             board.line.sendall(b"!sound 0\n")

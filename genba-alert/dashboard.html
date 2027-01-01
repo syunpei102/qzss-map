@@ -11,7 +11,7 @@
 @font-face{font-family:"Noto Sans JP";font-weight:700;font-display:swap;src:url(/fonts/NotoSansJP-700.woff2)}
 /*FONT-END*/
 :root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#16181b,#f3f4f5);--dim:light-dark(#555b63,#aeb4bc);--line:light-dark(#d5d8dc,#3a3f46);--soft:light-dark(#f2f3f4,#202327);
---red:light-dark(#c4161c,#ff6b66);--redbg:light-dark(#ffe9e7,#4a1a1a);--org:light-dark(#8f4700,#ffb35c);--orgbg:light-dark(#fff0d9,#442c0c);--ok:light-dark(#0b6b3a,#6fd79c);--band:#b3141a}
+--red:light-dark(#c4161c,#ff6b66);--redbg:light-dark(#ffe9e7,#4a1a1a);--org:light-dark(#8f4700,#ffb35c);--orgbg:light-dark(#fff0d9,#442c0c);--ok:light-dark(#0b6b3a,#6fd79c);--go:light-dark(#1d4a80,#8fc0ff);--gobg:light-dark(#e4effc,#1b3152);--band:#b3141a}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,"Noto Sans JP",sans-serif;overflow-x:clip}
@@ -26,6 +26,7 @@ main{max-width:1320px;margin:auto;padding-block:18px 40px}
 #sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 18px;padding:0;list-style:none}
 #sum li{padding:8px 14px;border-radius:6px;background:var(--soft)}
 #sum b{display:block;font-size:clamp(34px,6vw,60px);line-height:1.05;font-variant-numeric:tabular-nums}
+#sum.four{grid-template-columns:repeat(4,minmax(0,1fr))}#sum .going.on{background:var(--gobg);color:var(--go)}
 #sum .silent.on{background:var(--redbg);color:var(--red)}#sum .waiting.on{background:var(--orgbg);color:var(--org)}#sum .safe{color:var(--ok)}
 .cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start}
 h2{font-size:19px;margin:0 0 8px}
@@ -36,7 +37,7 @@ h2{font-size:19px;margin:0 0 8px}
 .spot small{font-size:13px;font-weight:400;display:block;color:var(--dim)}.spot.bad>strong{border-color:var(--red);border-style:dashed}
 .between>strong{border:1px dashed var(--dim);font-weight:400;font-size:13px}
 .who{display:block;white-space:nowrap;margin-top:4px;padding:3px 8px;border-radius:5px;font-weight:700;font-size:14px;border:2px solid}
-.who.waiting{background:var(--orgbg);color:var(--org)}.who.silent{background:var(--redbg);color:var(--red)}
+.who.going{background:var(--gobg);color:var(--go)}.who.waiting{background:var(--orgbg);color:var(--org)}.who.silent{background:var(--redbg);color:var(--red)}
 #map.plan,#pmap{height:auto}.plane{position:relative;width:100%}.plane img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.plane svg{z-index:1}
 .dot{position:absolute;z-index:1;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--ink);color:var(--bg);border:2px solid var(--bg);font:700 13px/22px Roboto,sans-serif;text-align:center}
 .plan .spot{z-index:2}
@@ -53,7 +54,7 @@ h2{font-size:19px;margin:0 0 8px}
 #list li{padding:12px 0;border-top:1px solid var(--line)}
 #list strong{font-size:18px}#list p{margin:0;font-size:15px}
 .tag{font-size:14px;font-weight:700;padding:2px 8px;border-radius:4px;margin-inline-start:6px;display:inline-block}
-.tag.silent{background:var(--redbg);color:var(--red)}.tag.waiting{background:var(--orgbg);color:var(--org)}
+.tag.silent{background:var(--redbg);color:var(--red)}.tag.going{background:var(--gobg);color:var(--go)}.tag.waiting{background:var(--orgbg);color:var(--org)}
 .old{color:var(--red);font-weight:700}
 nav{display:flex;gap:8px;margin-top:12px}nav button{border-color:#fff;background:transparent;color:#fff}nav [aria-selected=true]{background:#fff;color:#16181b}
 body.onmap{display:flex;flex-direction:column;height:100dvh}.onmap main{flex:1;display:flex;flex-direction:column;width:100%;max-width:none;margin:0;padding:0}
@@ -68,7 +69,7 @@ details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summar
 #wf,#wf label{display:grid;gap:4px}#wf{gap:12px;max-width:420px;margin:12px 0 0}#wf input:not([type=checkbox]),#wf select{width:100%;border:2px solid var(--ink);background:var(--bg);color:var(--ink);font:inherit;min-height:44px;border-radius:6px;padding:6px 10px}#wf .check{display:flex;gap:10px;align-items:center;min-height:44px}#wf .check input{width:22px;height:22px;min-height:0}#w-msg{font-weight:700}
 #pin{max-width:360px;margin:40px auto;display:grid;gap:10px}#pin input{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-size:20px}
 @media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.cols>section:first-child{order:2}#place .cols>section:first-child{order:0;position:sticky;top:0;z-index:3;background:var(--bg);padding-block:6px}#place h2{display:none}}
-@media(max-width:560px){#sum li{padding:6px 9px;font-size:13px}#map:not(.plan){height:auto;padding:12px;display:grid;gap:12px}#map:not(.plan) svg{display:none}#map:not(.plan) .spot{position:static;transform:none;width:auto;max-width:none}.plan .spot>strong,.plan .who{font-size:13px;padding:1px 6px}}
+@media(max-width:560px){#sum.four{grid-template-columns:repeat(2,minmax(0,1fr))}#sum li{padding:6px 9px;font-size:13px}#map:not(.plan){height:auto;padding:12px;display:grid;gap:12px}#map:not(.plan) svg{display:none}#map:not(.plan) .spot{position:static;transform:none;width:auto;max-width:none}.plan .spot>strong,.plan .who{font-size:13px;padding:1px 6px}}
 </style></head><body>
 <div id="demo" hidden>デモ：人も場所も作り物です．実際の警報ではありません <button id="d-calm">帰還命令を試す</button></div>
 <div id="lost" role="alert" hidden></div>
@@ -106,7 +107,7 @@ const FRAMES=/*DEMO*/null;                // デモ用に書き出したとき�
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ago=s=>s<60?`${s}秒前`:`${Math.floor(s/60)}分${s%60}秒前`,span=s=>s<60?`${s}秒`:`${Math.floor(s/60)}分${s%60}秒`;
 let S=null,pin='',last=0,busy=false,frame=0,onmap=false,had=null;
-const open=p=>p.code==='waiting'||p.code==='silent';
+const open=p=>p.code==='waiting'||p.code==='silent'||p.code==='going';
 
 function tidy(nodes){                    // 札を図の中に収め，重なったら下へずらす
   const box=$('map'),plan=S.plan;box.style.minHeight='';if(!nodes.length||getComputedStyle(nodes[0]).position!=='absolute')return;
@@ -117,17 +118,17 @@ function tidy(nodes){                    // 札を図の中に収め，重なっ
     n.style.cssText=`left:${x}px;top:${y}px;transform:none`;done.push({x,y,w,h});bottom=Math.max(bottom,y+h+12)}
   box.style.minHeight=bottom+'px'}
 function draw(){
-  const a=S.alert,back=!!a&&a.returning,word2=back?'帰還':'退避';
+  const a=S.alert,back=!!a&&a.returning,two=!!a&&a.two,word2=back?'帰還':two?'集合':'退避';
   if(had===false&&a&&onmap)show(false);had=!!a;   // 地図を見ている間に警報が出たら，退避の状況へ戻す
   if(a&&!FRAMES)placing=false;
   $('pin').hidden=true;$('view').hidden=onmap||placing;$('place').hidden=onmap||!placing;$('b-place').hidden=!(S.layout||FRAMES)||!!a&&!FRAMES||S.receivers.length<3;$('demo').hidden=!S.demo;
   const sat=S.satellite,deaf=sat&&sat.lost,why=[deaf?(sat.age==null?'衛星をまだ受信していません':`衛星を${span(sat.age)}受信していません`)+'．通報が来ても鳴りません．アンテナと受信機を確かめてください':'',S.trouble||''].filter(Boolean).join('　');
   $('top').className=back&&!why?'back':a||why?'':'calm';$('title').textContent=a?a.title:deaf?'見守りが止まっています':why?'故障があります':'待機中．警報は出ていません';
   $('sub').textContent=[a?`${back?'命令':'警報'}から${span(a.elapsed)}`:`登録${S.people.length}人`,a&&onmap?`${word2}を確認できない人 ${S.people.filter(open).length}人`:'',why].filter(Boolean).join('．');
-  const rank={silent:0,waiting:1},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
+  const rank={silent:0,waiting:1,going:2},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
   const n=c=>P.filter(p=>p.code===c).length;
-  $('sum').replaceChildren(...[['silent','受信を確認できない',n('silent')],['waiting',`受信したが${word2}未確認`,n('waiting')],['safe',`${word2}を確認`,ok.length]].map(([c,t,k])=>{const l=el('li',c+(k?' on':''),t),b=el('b','',a?k:'－');l.prepend(b);return l}));
-  drawOrder(a,back);
+  $('sum').replaceChildren(...[['silent','受信を確認できない',n('silent')],['waiting',`受信したが${two?'無事':word2}未確認`,n('waiting')],...(two?[['going','無事．集合は未確認',n('going')]]:[]),['safe',`${word2}を確認`,ok.length]].map(([c,t,k])=>{const l=el('li',c+(k?' on':''),t),b=el('b','',a?k:'－');l.prepend(b);return l}));
+  $('sum').classList.toggle('four',two);drawOrder(a,back);
   // 図
   const at=Object.fromEntries(S.receivers.map(r=>[r.name,r])),groups={};
   for(const p of left){const k=p.place?p.place.receivers.join('\n'):'';(groups[k]??=[]).push(p)}

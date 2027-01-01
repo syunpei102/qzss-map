@@ -14,7 +14,7 @@ CLEAR_DB = 10        # 1番目と2番目の強さの差がこれ以上なら，1
 NEAR_KEEP_S = 90      # LoRaの返事のほうがこれより新しければ，Wi-Fiの手がかりは使わない
 STALE_S = 180        # これより古い場所は「古い」と示す
 
-SAFE, NO_BUTTON, NO_REPLY = "退避確認", "受信したが退避未確認", "受信を確認できない"
+SAFE, GOING, NO_BUTTON, NO_REPLY = "退避確認", "無事．集合は未確認", "受信したが退避未確認", "受信を確認できない"
 
 
 @dataclass(frozen=True)
@@ -25,7 +25,8 @@ class Heard:
     at: float            # 端末が返事を送った回の時刻．同じ返事なら，どの受信機でも同じ値にする
     receiver: str
     rssi: float
-    safe: bool = False   # 退避ボタンによる返事
+    safe: bool = False   # 退避ボタンによる返事．地震では「無事」
+    there: bool = False  # 地震のときの2回目のボタン．集合場所に着いた
     moving: bool = None  # 端末の動きセンサー．分からなければNone
     via: int = None      # 別の端末が代わりに届けたとき，その端末の番号
     near: tuple = ()     # 端末が見つけた中継機のWi-Fi: ((中継機, 強さ, 距離mかNone), …)
@@ -43,6 +44,7 @@ class Place:
 @dataclass
 class _Person:
     safe_at: float = None
+    there_at: float = None
     last_at: float = None
     moving: bool = None
     heard: dict = field(default_factory=dict)  # 直接聞こえた最新の返事だけ {受信機: 強さ}
@@ -54,10 +56,10 @@ class _Person:
 class SafetyCheck:
     """1回の警報につき1つ作る．終わったら捨て，場所の記録を残さない．"""
 
-    def __init__(self, alert, terminals, started_at):
-        self.alert, self.started_at = alert, started_at
+    def __init__(self, alert, terminals, started_at, two=False):
+        self.alert, self.started_at, self.two = alert, started_at, two     # two=無事と集合の2回に分けて確かめる
         self.people = {number: _Person() for number in terminals}
-        self._called_at = started_at
+        self._called_at = self._all_at = started_at
         self.at_least = 0        # 返事が全部届くのにかかる秒数．これより短い間隔では呼ばない
 
     def reply_delay(self, terminal, asked=None):
@@ -71,6 +73,8 @@ class SafetyCheck:
             return False
         if heard.safe and person.safe_at is None:
             person.safe_at = heard.at
+        if heard.there and person.there_at is None:
+            person.there_at = heard.at
         if person.last_at is None or heard.at >= person.last_at:
             person.last_at = heard.at
             if heard.moving is not None:
@@ -87,15 +91,19 @@ class SafetyCheck:
     def status(self, terminal):
         person = self.people[terminal]
         if person.safe_at is not None:
-            return SAFE
+            return GOING if self.two and person.there_at is None else SAFE
         return NO_REPLY if person.last_at is None else NO_BUTTON
+
+    def pressed(self):
+        """1回目のボタンが届いた人．"""
+        return [number for number, person in self.people.items() if person.safe_at is not None]
 
     def unconfirmed(self):
         return [number for number in self.people if self.status(number) != SAFE]
 
     def call_now(self):
         """次の due_call で，すぐ呼びかける．"""
-        self._called_at = float("-inf")
+        self._called_at = self._all_at = float("-inf")
 
     def due_call(self, now):
         """呼びかける時刻なら，相手の番号を返す．まだなら空．"""
@@ -104,6 +112,9 @@ class SafetyCheck:
         if now - self._called_at < every:
             return []
         self._called_at = now
+        if self.two and now - self._all_at < CALL_SLOW_S:     # 集合を待つ人は，電池のために間隔を広げる
+            return [n for n in self.people if n not in self.pressed()]
+        self._all_at = now
         return self.unconfirmed()
 
     def place(self, terminal):

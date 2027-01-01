@@ -21,12 +21,13 @@ import map_view
 import protocol as p
 import relay_map
 from layout import IMAGE_MAX, image_kind
-from safety_check import NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
+from safety_check import GOING, NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
 RETURNING = {SAFE: "帰還を確認", NO_BUTTON: "受信したが帰還未確認", NO_REPLY: NO_REPLY}   # 帰還命令のときの言い方
-CODES = {SAFE: "safe", NO_BUTTON: "waiting", NO_REPLY: "silent"}
+GATHERING = {SAFE: "集合を確認", NO_BUTTON: "受信したが無事未確認", NO_REPLY: NO_REPLY, GOING: GOING}   # 地震のときの言い方
+CODES = {SAFE: "safe", GOING: "going", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
              "family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap\">\n")
 LINK_LOST_S = {"LAN": 180, "LoRa": 1500}   # 知らせはLANで1分ごと，LoRaで10分ごと．続けてなければ切断とみなす
@@ -59,20 +60,23 @@ class Hub:
     def _note(self, text):
         self.log = [dict(at=self.clock(), text=text), *self.log][:LOG_MAX]
 
-    def start_alert(self, number, title, returning=False):
+    def start_alert(self, number, title, returning=False, two=False):
         with self.lock:
-            self.check, self.title = SafetyCheck(number, self.names, self.clock()), title
+            self.check, self.title = SafetyCheck(number, self.names, self.clock(), two), title
             self.returning, self.log = returning, []
             self._note("帰還の命令を送信" if returning else f"警報を送信: {title}")
 
-    def resume_alert(self, number, title, started_at, safe, returning=False):
+    def resume_alert(self, number, title, started_at, safe, returning=False, two=False, there=()):
         """再起動の前の警報を続ける．場所の手がかりは残していない．"""
         with self.lock:
-            self.check, self.title = SafetyCheck(number, self.names, started_at), title
+            self.check, self.title = SafetyCheck(number, self.names, started_at, two), title
             self.returning = returning
             for terminal in safe:
                 if terminal in self.names:
                     self.check.people[terminal].safe_at = started_at
+            for terminal in there:
+                if terminal in self.names:
+                    self.check.people[terminal].there_at = started_at
             self.check.call_now()
             self._note("基地局が再起動しました．" + ("帰還の命令" if returning else "警報") + "を続けています")
 
@@ -89,8 +93,10 @@ class Hub:
             before = self.check.status(heard.terminal) if heard.terminal in self.names else None
             if not self.check.add(heard):
                 return False
-            if before != SAFE and self.check.status(heard.terminal) == SAFE:
-                self._note(f"{self.names[heard.terminal]}: {'帰還' if self.returning else '退避'}ボタン")
+            after = self.check.status(heard.terminal)
+            if before != after and after in (SAFE, GOING):
+                word = "無事" if after == GOING else "帰還" if self.returning else "集合" if self.check.two else "退避"
+                self._note(f"{self.names[heard.terminal]}: {word}ボタン")
             return True
 
     def satellite_seen(self):
@@ -133,8 +139,8 @@ class Hub:
                 if self.check:
                     person, place = self.check.people[number], self.check.place(number)
                     status = self.check.status(number)
-                    row.update(code=CODES[status], status=RETURNING[status] if self.returning else status, moving=person.moving)
-                    if place and status in (NO_BUTTON, NO_REPLY):   # 確認できた人の場所は出さない
+                    row.update(code=CODES[status], status=RETURNING[status] if self.returning else GATHERING[status] if self.check.two else status, moving=person.moving)
+                    if place and status != SAFE:   # 確認できた人の場所は出さない
                         age = max(0, now - place.at)
                         row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S,
                                             metres=place.metres, by=place.by)
@@ -146,7 +152,7 @@ class Hub:
             return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join([*self.troubles.values(), *(f"{r['name']}: {r['fault']}" for r in people if r["fault"])]) or None,
                         demo=self.demo, now=now, people=people, receivers=spots, plan=self.plan,
                         log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],
-                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning) if self.check else None)
+                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning, two=self.check.two) if self.check else None)
 
 
 class Demo:
@@ -167,14 +173,14 @@ class Demo:
         if returning:                                  # 帰還命令では，歩いて戻るので時間がかかる
             self.press = {i: t and t * 3 for i, t in self.press.items()}
             self.press.update({6: 300, 10: 280})
-        self.hub.start_alert(1, "帰還を命令しています" if returning else "緊急地震速報(訓練) 強い揺れに警戒", returning)
+        self.hub.start_alert(1, "帰還を命令しています" if returning else "緊急地震速報(訓練) 強い揺れに警戒", returning, not returning)
 
-    def _reply(self, i, at, safe=False):
+    def _reply(self, i, at, safe=False, there=False):
         x, y = self.homes[i]
         for name, (a, b) in self.PLACES.items():
             away = max(1, ((x - a) ** 2 + (y - b) ** 2) ** .5 * 5)
             rssi = -34 - 35 * log10(away)
-            self.hub.heard(Heard(1, i, at, name, rssi + self.rng.gauss(0, 3), safe=safe, moving=i != 8))
+            self.hub.heard(Heard(1, i, at, name, rssi + self.rng.gauss(0, 3), safe=safe, there=there, moving=i != 8))
 
     def tick(self):
         """1秒ごとに進める．"""
@@ -194,6 +200,9 @@ class Demo:
             if self.press[i] and t >= self.press[i] and (i, "safe") not in self.done:
                 self.done.add((i, "safe"))
                 self._reply(i, now, safe=True)
+            if self.hub.check and self.hub.check.two and self.press[i] and t >= self.press[i] + 60 + i * 6 and (i, "there") not in self.done:
+                self.done.add((i, "there"))
+                self._reply(i, now, safe=True, there=True)
         for i in self.hub.call_due():
             if i != 11 and not (i == 10 and t > 130):   # 途中から返事が来なくなる人
                 self._reply(i, now)

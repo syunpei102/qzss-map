@@ -4,11 +4,13 @@
 #define DUE(t, now) ((int32_t)((now) - (t)) >= 0)
 enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_MS = 600000, BEAT_MET_MS = 300000,
        BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, BEAT_LAN_MS = 120000, SAFE_TRIES = 6,
+       AGAIN_MS = 10000,                 // 1回目のすぐあとの長押しは，2回目と受け取らない
        STILL_MS = 540000 };              // 動きの印は10分続くので，その間に動いていなければ場所は前と同じ
 
-// 退避が届くまでは，警報の番号を1つ前として残す．途中で再起動しても，次の呼びかけで鳴り直すため
+static tm_state last(const terminal *t) { return ga_two(t->kind) ? TM_THERE_OK : TM_SAFE_OK; }   // 全部のボタンが届いた
+// 全部のボタンが届くまでは，警報の番号を1つ前として残す．途中で再起動しても，次の呼びかけで鳴り直すため
 static void keep(terminal *t) {
-  t->io.save(t->io.ctx, t->ctr_saved, t->active && t->state != TM_SAFE_OK ? (uint16_t)(t->alert - 1) : t->alert);
+  t->io.save(t->io.ctx, t->ctr_saved, t->active && t->state != last(t) ? (uint16_t)(t->alert - 1) : t->alert);
 }
 enum { LORA = 1, WAKE = 2 };            // どちらもなければ，Wi-Fiだけへ送る
 static void emit(terminal *t, uint8_t type, const uint8_t *body, size_t len, int how) {
@@ -26,7 +28,7 @@ static void listen(terminal *t, bool on) {
   if (on != t->listening) { t->listening = on; t->io.listen(t->io.ctx, on); }
 }
 static uint8_t flags(const terminal *t) {
-  return (t->state >= TM_SAFE_WAIT ? GA_R_SAFE : 0) | (t->moving ? GA_R_MOVING : 0) |
+  return (t->state >= TM_SAFE_WAIT ? GA_R_SAFE : 0) | (t->state >= TM_THERE_WAIT ? GA_R_THERE : 0) | (t->moving ? GA_R_MOVING : 0) |
          (t->battery <= 20 ? GA_R_LOWBATT : 0) | (t->usb ? GA_R_USB : 0) | (t->active ? GA_R_ACTIVE : 0) | t->faults;
 }
 static void reply(terminal *t, int how) {
@@ -101,10 +103,12 @@ bool tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     if (newer > 0 || a.round != t->round) t->answered = false;
     int rank = ga_rank(a.map, a.map_len, t->id);
     const bool known = t->id <= a.map_len * 8;      // 番号が表に入らない端末は，登録されていない．届いたことにしない
-    if (rank < 0 && known && newer > 0 && a.round) settle(t, TM_SAFE_OK);   // 退避が届いたあとに再起動した
-    if (rank < 0 && known && t->state == TM_SAFE_WAIT) { t->safe_due = false; settle(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
+    // 呼ばれない＝届いた．ALLがなければ，集合がまだの人も呼ばれないので，届いたのは無事までとみなす
+    const tm_state done = a.flags & GA_F_ALL ? last(t) : TM_SAFE_OK;
+    if (rank < 0 && known && t->state == TM_ALARM && a.round) settle(t, done);   // 退避が届いたあとに再起動した
+    if (rank < 0 && known && t->state >= TM_SAFE_WAIT && t->state < done) { t->safe_due = false; settle(t, done); }
     if (rank >= 0 && !(t->answered && t->round == a.round)) {
-      if (t->state == TM_SAFE_OK) settle(t, TM_SAFE_WAIT);   // 届いていなかった
+      if (t->state == last(t)) settle(t, t->state - 1);   // 届いていなかった
       bool again = t->reply_due && t->round == a.round;       // 同じ回を，別の中継機からもう一度聞いた
       t->reply_due = true; t->round = a.round;
       t->reply_at = now + ga_reply_at(a.relays) + rank * GA_REPLY_SLOT - a.elapsed * 10u;
@@ -116,7 +120,10 @@ bool tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     }
     t->quiet_at = now + QUIET_MS; listen(t, true);
   } else if (f.type == GA_ACK && f.len >= 3 && t->active && ga_u16(f.body) == t->alert) {
-    if (t->state == TM_SAFE_WAIT && ga_bit(f.body + 2, f.len - 2, t->id)) { t->safe_due = false; settle(t, TM_SAFE_OK); }
+    // 中身は，無事の表．地震のときは，その後ろに同じ長さの，集合の表が続く
+    size_t n = ga_two(t->kind) ? (f.len - 2) / 2 : f.len - 2;
+    bool safe = ga_bit(f.body + 2, n, t->id), there = ga_two(t->kind) && ga_bit(f.body + 2 + n, n, t->id);
+    if ((t->state == TM_SAFE_WAIT && safe) || (t->state == TM_THERE_WAIT && there)) { t->safe_due = false; settle(t, t->state + 1); }
   } else if (f.type == GA_BEATACK && f.len >= 5 && f.body[0] == t->id) {
     t->beat_wait = 0; t->link_ok = true; t->lost = false;
     if (from_base) t->base_at = now | 1;           // 基地局の答えを，中継機の答えより信じる
@@ -134,13 +141,17 @@ bool tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
   return from_base;
 }
 void tm_say(terminal *t, uint8_t type, const uint8_t *body, size_t len) { emit(t, type, body, len, 0); }
-void tm_hold(terminal *t, uint32_t now) {
-  if (!t->active || t->state >= TM_SAFE_WAIT) return;
-  set(t, TM_SAFE_WAIT); t->safe_tries = 0; t->quiet_at = now + QUIET_MS; listen(t, true);
+bool tm_half(const terminal *t) { return t->active && ga_two(t->kind) && (t->state == TM_SAFE_WAIT || t->state == TM_SAFE_OK); }
+bool tm_hold(terminal *t, uint32_t now) {
+  if (!t->active || (t->state != TM_ALARM && !tm_half(t))) return false;
+  if (t->state != TM_ALARM && !DUE(t->held_at + AGAIN_MS, now)) return false;
+  t->held_at = now;
+  set(t, t->state == TM_ALARM ? TM_SAFE_WAIT : TM_THERE_WAIT); t->safe_tries = 0; t->quiet_at = now + QUIET_MS; listen(t, true);
   // 返事の順番がこれから来るなら，その回に退避の印を載せる．来ないときのため，あとにも1回送る
   t->safe_due = true;
   // みんなの返事の順番が終わるまでは，ぶつからないように待つ
   t->safe_at = DUE(t->window_end, now) ? now + t->io.random(t->io.ctx) % 300 : t->window_end + t->io.random(t->io.ctx) % 4000;
+  return true;
 }
 void tm_fault(terminal *t, uint8_t faults, uint32_t now) {
   if (faults == t->faults) return;

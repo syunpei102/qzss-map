@@ -26,7 +26,7 @@ NEAR = [(30, 0), (0, 40), (50, 20)]
 class DeviceRestart(unittest.TestCase):
     def test_terminal_restarted_during_alert_rings_again_and_can_confirm(self):
         site = site_model.Site(NEAR)
-        site.link.start(p.QUAKE, "地震")
+        site.link.start(p.HIGH_GROUND, "地震")
         site.run(10)
         self.assertEqual(site.status(1), "waiting")
         site.boot(1)
@@ -39,7 +39,7 @@ class DeviceRestart(unittest.TestCase):
 
     def test_confirmed_terminal_stays_quiet_after_restart(self):
         site = site_model.Site(NEAR)
-        site.link.start(p.QUAKE, "地震")
+        site.link.start(p.HIGH_GROUND, "地震")
         site.run(10)
         site.hold(1)
         site.run(15)
@@ -62,7 +62,7 @@ class DeviceRestart(unittest.TestCase):
     def test_relay_restarted_during_alert_keeps_relaying(self):
         # 端末1は，中継機を通さないと基地局に届かない
         site = site_model.Site([(700, 0)], relays=[(350, 0)], lan=False, wall={("base", 1): 60})
-        site.link.start(p.QUAKE, "地震")
+        site.link.start(p.HIGH_GROUND, "地震")
         site.run(12)
         site.boot(201)
         site.run(80)
@@ -108,7 +108,12 @@ class BaseRestart(unittest.TestCase):
         again = self.link()
         self.assertTrue(again.resume())
         state = again.hub.state()
-        self.assertEqual((state["alert"]["title"], [x["code"] for x in state["people"]]), ("地震です", ["safe", "silent"]))
+        self.assertEqual((state["alert"]["title"], [x["code"] for x in state["people"]]), ("地震です", ["going", "silent"]))
+        first = again
+        first._reply(1, 1, 6, p.R_SAFE | p.R_THERE, 90, -60, b"\xff" * 6, "基地局")
+        again = self.link()
+        self.assertTrue(again.resume())
+        self.assertEqual([x["code"] for x in again.hub.state()["people"]], ["safe", "silent"])
         self.radio.send.reset_mock()
         again.tick()                                     # すぐに，まだの人だけ呼ぶ
         body = p.unseal(KEY, 1, self.radio.send.call_args_list[0].args[0]).body

@@ -9,10 +9,12 @@ import struct
 from dataclasses import dataclass
 
 ALERT, REPLY, ACK, BEAT, BEATACK, REPORT, STATUS, LANACK, HOP, SURVEY, RANGES, VERSION, UPDATE = range(1, 14)
-TRAINING, END = 1, 2                                   # 警報の印
+TRAINING, END, ALL = 1, 2, 4                           # 警報の印．ALL=まだ終わっていない人を全員呼んでいる
 R_SAFE, R_MOVING, R_LOWBATT, R_USB, R_LAN, R_ACTIVE, R_MUTE, R_NOLORA = 1, 2, 4, 8, 16, 32, 64, 128
 BLIND = 64                                             # BEATACKとLANACKの印．衛星を受信できないか，基地局への道がなく，警報が来ない
-QUAKE, HIGH_GROUND, SLOPE_RIVER, ASK, RETURN = 1, 2, 3, 4, 5   # 端末が鳴らし分ける種類．RETURNは災害ではなく，画面からの帰還命令
+QUAKE, HIGH_GROUND, SLOPE_RIVER, ASK, RETURN, SHOOK = 1, 2, 3, 4, 5, 6   # 端末が鳴らし分ける種類．RETURNは画面からの帰還命令，SHOOKは揺れたあとの震度の情報
+TWO = (QUAKE, SHOOK)                                   # ボタンを2回に分けて押す．1回目は無事，2回目は集合場所に着いた
+R_THERE = 16                                           # 端末の返事の印．集合場所に着いた(中継機の知らせではR_LAN)
 RELAY, MAX_RELAYS, MAX_TERMINALS, MAX_FRAME = 200, 8, 96, 197
 WOR_SLOT, REPLY_SLOT, ACK_SLOT = 1.5, 0.3, 0.35
 HEAD, TAG, ENTRY, NONE = 7, 4, 12, 255

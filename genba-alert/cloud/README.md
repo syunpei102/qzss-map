@@ -8,8 +8,11 @@
 
 ## 載せる
 
-1. 画面のホスト名(例: `genba.example.com`)のAレコードを，Oracleのサーバーに向ける．
-2. サーバーにログインし，ソフトを取ってきて動かす．
+Ubuntu 22.04以上のサーバーなら，A1(ARM)でもほかの型でもよい．Pythonだけで動く．
+
+1. サーバーの公開IPv4に，画面のホスト名(例: `genba.example.com`)のAレコードを向ける．IPはOracleの画面の「インスタンスの詳細」で分かる．
+2. 地図と別のサーバーに載せるときは，Oracleの画面で，そのサーバーのVCNの受信規則に，TCPの80番と443番(送信元 `0.0.0.0/0`)を足す．
+3. サーバーにログインし，ソフトを取ってきて動かす．
 
 ```bash
 git clone --depth 1 https://github.com/syunpei102/qzss-map.git genba-src
@@ -19,7 +22,10 @@ git clone --depth 1 https://github.com/syunpei102/qzss-map.git genba-src
 sudo bash genba-src/genba-alert/cloud/install.sh genba.example.com
 ```
 
-最後に，URLと12桁の暗証番号が出る．地図と同じHTTPSの中継(Caddy)を使う．設定を確かめてから足し，地図の応答がおかしければ元に戻す．控えは `/root/genba-caddy.*` に残る．`ops/` の中継のひな型を入れ替えたときは，もう一度動かす．
+最後に，URLと12桁の暗証番号が出る．証明書は自動で取る．設定の控えは `/root/genba-caddy.*` に残る．
+
+- **地図と同じサーバー:** 地図のHTTPSの中継(Caddy)に足す．地図の応答がおかしければ元に戻す．`ops/` の中継のひな型を入れ替えたときは，もう一度動かす．
+- **地図と別のサーバー:** Caddyを入れ，サーバーの中の防火壁(iptables)で80番と443番を開ける．80番か443番をほかのソフトが使っているときは，何も変えずに止まる．
 
 ## 現場から送る
 
@@ -32,4 +38,4 @@ python3 try_wifi.py --office https://genba.example.com/api/report
 
 ## やめる
 
-`sudo systemctl disable --now genba-office` で止まる．`/etc/qzss-jp-access/` の `Caddyfile` とひな型から，このホスト名の部分を消す．
+`sudo systemctl disable --now genba-office` で止まる．`/etc/qzss-jp-access/` の `Caddyfile` とひな型(別のサーバーなら `/etc/caddy/Caddyfile`)から，このホスト名の部分を消す．

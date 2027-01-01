@@ -23,12 +23,14 @@ END_AGAIN_S = 10
 
 
 def terminal_kind(alert):
-    """放送の内容を，端末が鳴らし分ける4種類に分ける．"""
+    """放送の内容を，端末が鳴らし分ける種類に分ける．"""
     key = alert.key.removeprefix("training|")
     if key.startswith("tsunami"):
         return p.HIGH_GROUND
-    if key.startswith(("eew", "intensity")):
+    if key.startswith("eew"):
         return p.QUAKE
+    if key.startswith("intensity"):
+        return p.SHOOK
     if key.startswith("flood") or key.startswith("weather") and "斜面" in alert.text:
         return p.SLOPE_RIVER
     return p.ASK
@@ -155,6 +157,7 @@ class BaseLink:
         a, zero = self.active, self.clock()
         a["zero"], a["called"], number, round_ = zero, len(called), a["number"], a["round"]
         flags |= p.TRAINING if a["training"] else 0
+        flags |= p.ALL if set(called) >= set(self.hub.check.unconfirmed()) else 0
 
         def body(elapsed):
             return p.alert_body(number, a["kind"], flags, round_, elapsed, self.relays, called, self.highest)
@@ -181,7 +184,7 @@ class BaseLink:
             write_state(self.path, dict(
                 number=a["number"], kind=a["kind"], training=a["training"], round=a["round"], title=self.hub.title,
                 at=time.time(), elapsed=self.clock() - a["started"], alert=a["alert"] and asdict(a["alert"]),
-                safe=[n for n in self.hub.names if n not in check.unconfirmed()]))
+                safe=check.pressed(), there=[n for n in self.hub.names if n not in check.unconfirmed()] if check.two else []))
 
     def _forget(self):
         if self.path:
@@ -205,7 +208,8 @@ class BaseLink:
                 active = dict(number=int(s["number"]), kind=int(s["kind"]), training=bool(s["training"]),
                               round=int(s["round"]), started=self.clock() - elapsed, all_safe=None, ack_due=False,
                               alert=alert, zero=self.clock(), called=0)
-                self.hub.resume_alert(active["number"], str(s["title"]), active["started"], s["safe"], active["kind"] == p.RETURN)
+                self.hub.resume_alert(active["number"], str(s["title"]), active["started"], s["safe"], active["kind"] == p.RETURN,
+                                      active["kind"] in p.TWO, s.get("there", []))
             except (KeyError, TypeError, ValueError):
                 return False
             self.active = active
@@ -221,7 +225,7 @@ class BaseLink:
             self.said.clear()
             self.active = dict(number=self.counter.next_alert(), kind=kind, training=training, round=0,
                                started=now, all_safe=None, ack_due=False, alert=alert)
-            self.hub.start_alert(self.active["number"], title, kind == p.RETURN)
+            self.hub.start_alert(self.active["number"], title, kind == p.RETURN, kind in p.TWO)
             self._broadcast(list(self.hub.names))
 
     def end(self):
@@ -281,14 +285,17 @@ class BaseLink:
             return terminal_kind(alert) == p.HIGH_GROUND or alert.key.removeprefix("training|").startswith("jalert")
         # 緊急地震速報のすぐ後に来る震度の情報で，退避の確認をやり直させない
         follow_up = alert.key.removeprefix("training|").startswith("intensity")
-        return not (follow_up and a["kind"] == p.QUAKE and self.clock() - a["started"] < 600)
+        return not (follow_up and a["kind"] in p.TWO and self.clock() - a["started"] < 600)
 
     def _ack(self):
         a = self.active
         if a:
             a["ack_due"] = False
-            safe = [n for n in self.hub.names if n not in self.hub.check.unconfirmed()]
-            frame = self._seal(p.ACK, struct.pack("<H", a["number"]) + p.bitmap(safe, self.highest))
+            check = self.hub.check
+            body = struct.pack("<H", a["number"]) + p.bitmap(check.pressed(), self.highest)
+            if check.two:                                 # 後ろに，集合場所に着いた人の表を続ける
+                body += p.bitmap([n for n in self.hub.names if n not in check.unconfirmed()], self.highest)
+            frame = self._seal(p.ACK, body)
             self.radio.send(frame, False)
             self._lan_all(frame)
             self._lan_people(frame)
@@ -460,7 +467,7 @@ class BaseLink:
             at = self.said[terminal, seq] = now
         near = tuple((self.names[r], s, d) for r, s, d in p.near(wifi) if r <= self.relays)
         self.hub.heard(Heard(number, terminal, at, receiver, -130 if rssi is None else rssi,
-                             safe=bool(flags & p.R_SAFE), moving=bool(flags & p.R_MOVING), near=near,
+                             safe=bool(flags & p.R_SAFE), there=bool(flags & p.R_THERE), moving=bool(flags & p.R_MOVING), near=near,
                              via=terminal if lan else None))     # Wi-Fiで届いた返事からは，場所は分からない
         self.hub.terminal_seen(terminal, battery, flags)
         if flags & p.R_SAFE and not a["ack_due"]:         # 返事の順番が終わってから，まとめて受け取りの合図を出す

@@ -33,7 +33,7 @@ typedef struct {
   uint32_t heard_at, pass_at[3], ack_at, status_at, lora_at, lan_at, report_ctr, status_ctr;
   uint32_t air_at, air_end, late_end;   // 端末と待ち合わせてWi-Fiを出す時間
   bool pass_due[3], ack_due, air_due, late_due, airing;
-  uint8_t ack[2 + GA_MAP], ack_len;
+  uint8_t ack[2 + 2 * GA_MAP], ack_len;
   rl_answer answer[8];
   rl_heard heard[GA_TERMINALS];
   uint8_t sent[GA_ENTRIES][2], sent_n;  // LANで知らせ中の(端末，番号)

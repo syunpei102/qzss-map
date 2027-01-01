@@ -61,7 +61,11 @@ class TryWifiTest(unittest.TestCase):
         try_wifi.act(system, "1")
         run(lambda: (1, 1, 1) in shown and status() == "waiting")     # 地震の訓練として鳴り，返事が届く
         lib.hold(device, now())
-        run(lambda: status() == "safe" and shown[-1][0] == 3)
+        run(lambda: status() == "going" and shown[-1][0] == 3)
+        lib.hold(device, now())                                       # すぐあとの長押しは，集合と受け取らない
+        self.assertEqual((status(), shown[-1][0]), ("going", 3))
+        lib.hold(device, now() + 10001)
+        run(lambda: status() == "safe" and shown[-1][0] == 5)
         try_wifi.act(system, "0")
         run(lambda: shown[-1][0] == 0)
         try_wifi.act(system, "5")

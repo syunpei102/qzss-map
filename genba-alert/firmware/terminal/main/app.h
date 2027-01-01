@@ -9,10 +9,12 @@ enum { PIN_BLUE = PIN_BATTERY, PIN_DIN = 5, PIN_GREEN = 6, PIN_SCL = 7, PIN_SDA 
 enum { PIN_INT1 = 3, PIN_BLUE = 4, PIN_DIN = 5, PIN_GREEN = 6, PIN_SCL = 7, PIN_SDA = 8, PIN_LRCLK = 14, PIN_RED = 15,
        PIN_AMP = 16, PIN_BCLK = 22, PIN_MOTOR = 23 };
 #endif
-enum { SOUND_TEST = GA_KINDS + 1 };              // 音の確認に使う，訓練の声
+enum { MOTOR_ALONE = PIN_MOTOR != PIN_AMP };     // 試作機は，音が鳴る間ずっと震える
+enum { SOUND_TEST = GA_KINDS + 1, SOUND_CHIME, SOUND_NEXT };   // 音の確認に使う訓練の声，帰還命令のチャイム，集合の案内
 void sound_start(void);
 void sound_alarm(uint8_t kind, bool training);   // 止めるまで，決めた間隔で鳴らす．kind 0で止める
 void sound_once(uint8_t kind);
+void sound_guide(bool again);                    // 集合の案内．サイレンなしですぐ1回，あとは3分ごと，30分まで．againでなければ，流している途中は何もしない
 void sound_buzz(int times);                      // 短く震える．1回=退避ボタンを受け付けた，2回=警報が届かない状態になった
 bool sound_broken(void);                         // 音を送れない
 bool sound_stuck(uint32_t now);                  // 音の処理が固まった
