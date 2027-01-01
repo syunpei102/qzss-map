@@ -19,6 +19,7 @@ from safety_check import Heard
 ACK_WAIT_S, LAN_RETRY_S, LAN_TRIES = 0.5, 0.5, 4
 END_ALL_SAFE_S, END_S = 600, 7200
 PEOPLE_AGAIN_S = (0.4, 1.2)
+END_AGAIN_S = 10
 
 
 def terminal_kind(alert):
@@ -71,10 +72,11 @@ class Counter:
         # SDカードを替えたり，前に保存できなかったりしても，端末が覚えている番号より大きくする
         self.ctr = self.reserved = max(int(saved.get("ctr", 0)), start)
         self.alert = int(saved.get("alert", start // 10800 % 65535))        # 1日に8つ進む数
+        self.ended = int(saved.get("ended", 0))      # 最後に終わらせた警報
 
     def _save(self):
         if self.path:
-            self.ok = write_state(self.path, dict(ctr=self.reserved, alert=self.alert))
+            self.ok = write_state(self.path, dict(ctr=self.reserved, alert=self.alert, ended=self.ended))
 
     def ahead(self, alert):
         """端末のほうが先の番号を覚えていたら，それに合わせる．合わせたらTrue．"""
@@ -83,6 +85,16 @@ class Counter:
         self.alert = alert
         self._save()
         return True
+
+    def past(self, ctr):
+        """端末が，もっと先の電文の番号を覚えていた．記録と時計が失われているので，それより先から送る．"""
+        if self.path and ctr > self.ctr:
+            self.ctr, self.reserved = ctr, ctr + 256
+            self._save()
+
+    def finish(self, number):
+        self.ended = number
+        self._save()
 
     def next(self):
         self.ctr += 1
@@ -114,6 +126,7 @@ class BaseLink:
         self.hops = {}                                # 中継機 -> 間に入る中継機の数(LoRaで延ばした分)
         self.survey, self.on_survey = None, None      # 中継機どうしの距離: dict(id, ends, ranges)．終わったら on_survey(ranges)
         self.path = path                              # 今の警報を残すファイル
+        self.ended_at, self.end_told = None, {}       # 警報を終えた時刻と，端末ごとに終わりを伝え直した時刻
         self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
 
     # ---- 送る
@@ -216,6 +229,8 @@ class BaseLink:
                 self.active["ending"] = True
                 self._forget()
                 self._broadcast([], p.END)
+                self.counter.finish(self.active["number"])
+                self.ended_at = self.clock()
                 self.active = None
                 self.said.clear()
                 self.hub.finish_alert()
@@ -313,6 +328,8 @@ class BaseLink:
                     return True
                 self.lan.send(self._seal(p.LANACK, struct.pack("<I", frame.ctr)), index)
             if not (from_relay or frame.sender in self.hub.names):
+                if 1 <= frame.sender <= p.MAX_TERMINALS:  # 鍵は合っている．画面に出ないまま「届いた」と思わせない
+                    self.hub.troubles["未登録"] = f"登録していない端末({frame.sender}番)が動いています．この端末の確認は画面に出ません"
                 return False
             # 端末は同じ電文をWi-FiとLoRaの両方で送る．場所はLoRaの強さで決めるので，両方とも受ける
             lan = relay is not None and not from_relay
@@ -326,12 +343,37 @@ class BaseLink:
             elif frame.type == p.REPLY and len(frame.body) >= 11:
                 number, round_, flags, battery = struct.unpack_from("<HBBB", frame.body)
                 self._reply(number, frame.sender, frame.ctr & 255, flags, battery, rssi, frame.body[5:11], self.names[0], lan)
+                self._end_again(frame.sender, lan)
             elif frame.type == p.BEAT and len(frame.body) >= 2:
                 self.hub.terminal_seen(frame.sender, frame.body[0], frame.body[1])
                 self._at(self.clock() + 0.2, lambda: self._beatack(frame.sender, relay is not None))
+                if len(frame.body) >= 8:
+                    self.counter.past(struct.unpack_from("<I", frame.body, 4)[0])
+                if frame.body[1] & p.R_ACTIVE:
+                    self._end_again(frame.sender, lan)
                 if len(frame.body) >= 4:
                     self._number_seen(struct.unpack_from("<H", frame.body, 2)[0])
             return True
+
+    def _end_again(self, terminal, lan):
+        """警報は終わったのに，端末がまだ鳴っている．終わりの合図をもう一度送る．
+
+        自分が終わらせた番号だけを送る．端末は，それより新しい警報を止めない．"""
+        now = self.clock()
+        if self.active or not self.counter.ended or self.ended_at is not None and now - self.ended_at < END_AGAIN_S \
+                or now - self.end_told.get(terminal, -END_AGAIN_S) < END_AGAIN_S:
+            return
+        self.end_told[terminal] = now
+
+        def tell():
+            if not self.active:
+                frame = self._seal(p.ALERT, p.alert_body(self.counter.ended, p.QUAKE, p.END, 255, 0, self.relays, [], self.highest))
+                if lan:
+                    self.lan.send(frame, terminal - p.RELAY)
+                else:
+                    self.radio.send(frame, True)
+                    self._lan_all(frame)
+        self._at(now + 0.5, tell)
 
     def _number_seen(self, number):
         """端末のほうが先の番号を覚えていると，警報を古いとみなして鳴らない．番号を合わせ，警報中なら出し直す．"""
@@ -371,6 +413,8 @@ class BaseLink:
             for terminal, battery, flags, _ in struct.iter_unpack("4B", body[2:2 + (len(body) - 2) // 4 * 4]):
                 if terminal in self.hub.names:
                     self.hub.terminal_seen(terminal, battery, flags)
+                    if flags & p.R_ACTIVE:
+                        self._end_again(terminal, False)
         elif kind == p.RANGES and len(body) >= 1:
             self.hub.receiver_seen(name, link, None, route)
             if self.survey and body[0] == self.survey["id"]:

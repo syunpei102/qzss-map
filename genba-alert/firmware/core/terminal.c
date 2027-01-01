@@ -3,7 +3,7 @@
 
 #define DUE(t, now) ((int32_t)((now) - (t)) >= 0)
 enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_WORK_MS = 600000, BEAT_REST_MS = 1800000,
-       BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, SAFE_TRIES = 6,
+       BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, BEAT_LAN_MS = 120000, SAFE_TRIES = 6,
        STILL_MS = 540000 };              // 動きの印は10分続くので，その間に動いていなければ場所は前と同じ
 
 // 退避が届くまでは，警報の番号を1つ前として残す．途中で再起動しても，次の呼びかけで鳴り直すため
@@ -27,7 +27,7 @@ static void listen(terminal *t, bool on) {
 }
 static uint8_t flags(const terminal *t) {
   return (t->state >= TM_SAFE_WAIT ? GA_R_SAFE : 0) | (t->moving ? GA_R_MOVING : 0) |
-         (t->battery <= 20 ? GA_R_LOWBATT : 0) | (t->usb ? GA_R_USB : 0);
+         (t->battery <= 20 ? GA_R_LOWBATT : 0) | (t->usb ? GA_R_USB : 0) | (t->active ? GA_R_ACTIVE : 0);
 }
 static void reply(terminal *t, int how) {
   uint8_t b[11] = {t->alert, t->alert >> 8, t->round, flags(t), t->battery};
@@ -35,18 +35,25 @@ static void reply(terminal *t, int how) {
   emit(t, GA_REPLY, b, sizeof b, how);
 }
 static void beat(terminal *t, int how) {
-  uint8_t b[4] = {t->battery, flags(t), t->alert, t->alert >> 8};
+  // 最後に受けた基地局の番号もつける．基地局の記録と時計が失われても，それより先の番号から送れる
+  uint32_t last = t->from[0].last;
+  uint8_t b[8] = {t->battery, flags(t), t->alert, t->alert >> 8, last, last >> 8, last >> 16, last >> 24};
   emit(t, GA_BEAT, b, sizeof b, how);
+}
+static uint32_t pause_of(terminal *t) {                // 次のつながり確認までの時間
+  return (t->lan_only ? BEAT_LAN_MS : t->moving || t->active ? BEAT_WORK_MS : BEAT_REST_MS) + t->io.random(t->io.ctx) % 20000;
 }
 static void learn(terminal *t, uint16_t alert, uint8_t kind, uint8_t fl, uint32_t now) {
   t->alert = alert; t->kind = kind; t->flags = fl; t->active = true; t->alarm_at = now;
   t->reply_due = t->safe_due = t->near_due = false; t->round = 0; t->window_end = now;
+  t->check_at = now + pause_of(t);
   memset(t->near, GA_NONE, sizeof t->near);
   t->state = TM_ALARM; keep(t);                    // 音より先に残し，古い警報のまねを防ぐ
   set(t, TM_ALARM);
 }
 // 中継機がWi-Fiを出す時間に合わせて調べる．前に調べてから動いていなければ，その結果を使う
 static void plan_near(terminal *t, uint32_t at, uint32_t now) {
+  if (t->lan_only) return;                         // 調べる間はWi-Fiを離れる．ほかに道がないので調べない
   bool still = t->near[0].relay != GA_NONE && !t->moving && !DUE(t->fixed_at + STILL_MS, now);
   t->near_due = !still; t->near_at = at;
 }
@@ -59,7 +66,7 @@ static void finish(terminal *t) {
 void tm_init(terminal *t, tm_io io, const uint8_t key[GA_KEY], uint8_t site, uint8_t id, uint32_t ctr, uint16_t alert, uint32_t now) {
   memset(t, 0, sizeof *t);
   t->io = io; memcpy(t->key, key, GA_KEY); t->site = site; t->id = id; t->alert = alert;
-  t->ctr = ctr; t->ctr_saved = ctr + 256; t->battery = 100; t->listening = true;
+  t->ctr = ctr; t->ctr_saved = ctr + 256; t->battery = 100; t->listening = t->lost = true;
   memset(t->near, GA_NONE, sizeof t->near);
   io.save(io.ctx, t->ctr_saved, alert);
   listen(t, false); t->beat_at = now + 1000 + io.random(io.ctx) % 9000;
@@ -71,28 +78,31 @@ void tm_near_found(terminal *t, const ga_near near[2], uint32_t now) {
 }
 void tm_sense(terminal *t, uint8_t battery, bool moving, bool usb) { t->battery = battery; t->moving = moving; t->usb = usb; }
 
-void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
+bool tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
   ga_frame f; ga_alert a;
-  if (!ga_open(&f, t->key, t->site, data, len)) return;
+  if (!ga_open(&f, t->key, t->site, data, len)) return false;
   int who = f.sender == 0 ? 0 : f.sender > GA_RELAY && f.sender <= GA_RELAY + GA_RELAYS ? f.sender - GA_RELAY : -1;
-  if (who < 0 || !ga_fresh(&t->from[who], f.ctr)) return;
+  if (who < 0 || !ga_fresh(&t->from[who], f.ctr)) return false;
+  const bool from_base = who == 0;
   if (f.type == GA_ALERT && ga_read_alert(&a, &f)) {
     int16_t newer = t->alert ? (int16_t)(a.alert - t->alert) : 1;   // 0は，まだ何も受けていない
-    if (newer < 0) return;
+    if (newer < 0) return from_base;
+    t->lost = false;
     if (a.flags & GA_F_END) {
       if (newer > 0) t->alert = a.alert;
       if (t->active) finish(t); else if (newer > 0) keep(t);
-      return;
+      return from_base;
     }
     if (newer > 0) learn(t, a.alert, a.kind, a.flags, now);
-    else if (!t->active) return;                   // 終わった警報は鳴らし直さない
+    else if (!t->active) return from_base;         // 終わった警報は鳴らし直さない
     t->window_end = now + ga_reply_at(a.relays) + (ga_count(a.map, a.map_len) + 2) * GA_REPLY_SLOT
                     + a.relays * GA_ACK_SLOT - a.elapsed * 10u;
     uint32_t late = now + 300 + GA_NEAR_LEAD;       // LoRaだけで延ばした先では，順番の時刻が過ぎてから届くことがある
     if (newer > 0 || a.round != t->round) t->answered = false;
     int rank = ga_rank(a.map, a.map_len, t->id);
-    if (rank < 0 && newer > 0 && a.round) settle(t, TM_SAFE_OK);   // 退避が届いたあとに再起動した
-    if (rank < 0 && t->state == TM_SAFE_WAIT) { t->safe_due = false; settle(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
+    const bool known = t->id <= a.map_len * 8;      // 番号が表に入らない端末は，登録されていない．届いたことにしない
+    if (rank < 0 && known && newer > 0 && a.round) settle(t, TM_SAFE_OK);   // 退避が届いたあとに再起動した
+    if (rank < 0 && known && t->state == TM_SAFE_WAIT) { t->safe_due = false; settle(t, TM_SAFE_OK); }  // 呼ばれない＝届いた
     if (rank >= 0 && !(t->answered && t->round == a.round)) {
       if (t->state == TM_SAFE_OK) settle(t, TM_SAFE_WAIT);   // 届いていなかった
       bool again = t->reply_due && t->round == a.round;       // 同じ回を，別の中継機からもう一度聞いた
@@ -108,7 +118,7 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
   } else if (f.type == GA_ACK && f.len >= 3 && t->active && ga_u16(f.body) == t->alert) {
     if (t->state == TM_SAFE_WAIT && ga_bit(f.body + 2, f.len - 2, t->id)) { t->safe_due = false; settle(t, TM_SAFE_OK); }
   } else if (f.type == GA_BEATACK && f.len >= 5 && f.body[0] == t->id) {
-    t->beat_wait = 0; t->link_ok = true;
+    t->beat_wait = 0; t->link_ok = true; t->lost = false;
     if (!t->active) listen(t, false);
     uint16_t alert = ga_u16(f.body + 1);           // 警報を聞き逃していたら，ここで鳴らす
     if (alert && (!t->alert || (int16_t)(alert - t->alert) > 0) && f.body[3] >= 1 && f.body[3] <= GA_KINDS) {
@@ -118,6 +128,7 @@ void tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
       t->quiet_at = now + QUIET_MS; listen(t, true);
     }
   }
+  return from_base;
 }
 void tm_hold(terminal *t, uint32_t now) {
   if (!t->active || t->state >= TM_SAFE_WAIT) return;
@@ -145,25 +156,27 @@ uint32_t tm_tick(terminal *t, uint32_t now) {
       t->safe_at = now + 2000 + t->io.random(t->io.ctx) % 3000;
     }
     if (t->listening && !t->reply_due && !t->safe_due && DUE(t->quiet_at, now)) listen(t, false);
+    // 警報の間もときどき知らせる．終わりの合図を聞き逃していたら，基地局がもう一度送る
+    if (!t->reply_due && !t->safe_due && DUE(t->check_at, now)) { t->check_at = now + pause_of(t); beat(t, LORA | WAKE); }
   } else {
     if (t->beat_wait && DUE(t->beat_wait, now)) {   // 答えがない
       t->beat_wait = 0;
       if (++t->beat_tries < 3) t->beat_at = now + t->io.random(t->io.ctx) % 1000;
-      else { t->link_ok = false; t->beat_tries = 0; t->beat_at = now + BEAT_RETRY_MS * 5; listen(t, false); }
+      else { t->link_ok = false; t->lost = true; t->beat_tries = 0; t->beat_at = now + (t->lan_only ? BEAT_RETRY_MS / 2 : BEAT_RETRY_MS * 5); listen(t, false); }
     }
     if (!t->beat_wait && DUE(t->beat_at, now)) {
       if (t->link_ok) t->beat_tries = 0;
       // 1回目は短く送り，答えがなければ，眠っている中継機を起こす合図をつける
       listen(t, true); beat(t, t->beat_tries ? LORA | WAKE : LORA);
       t->beat_wait = (now + BEAT_WAIT_MS + (t->beat_tries ? 1100 : 0)) | 1;
-      t->beat_at = now + (t->moving ? BEAT_WORK_MS : BEAT_REST_MS) + t->io.random(t->io.ctx) % 20000;
+      t->beat_at = now + pause_of(t);
       t->link_ok = false;
     }
   }
   uint32_t next = 60000;
 #define SOON(on, at) if (on) { int32_t d = (int32_t)((at) - now); if (d < 1) d = 1; if ((uint32_t)d < next) next = d; }
   SOON(t->active && t->near_due, t->near_at) SOON(t->active && t->reply_due, t->reply_at) SOON(t->active && t->safe_due, t->safe_at)
-  SOON(t->active && t->listening, t->quiet_at) SOON(!t->active && t->beat_wait, t->beat_wait)
+  SOON(t->active && t->listening, t->quiet_at) SOON(t->active && !t->reply_due && !t->safe_due, t->check_at) SOON(!t->active && t->beat_wait, t->beat_wait)
   SOON(!t->active && !t->beat_wait, t->beat_at)
   return next;
 }

@@ -10,22 +10,23 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
-enum { PORT = 47100, TRY_MS = 12000, FIRST_MS = 5000, LONGEST_MS = 600000, ACTIVE_MS = 60000, USB_MS = 15000 };
-typedef struct { uint8_t len, data[GA_MAX]; } packet;
+enum { PORT = 47100, TRY_MS = 12000, FIRST_MS = 5000, LONGEST_MS = 600000, ACTIVE_MS = 60000, ONLY_MS = 60000, USB_MS = 15000 };
+typedef struct { uint8_t len, data[GA_MAX]; struct in_addr from; } packet;
 static const settings_t *set;
 static QueueHandle_t queue;
 static TaskHandle_t owner;
 static int sock = -1;
-static struct sockaddr_in base;                  // 基地局の宛先．正しい電文が届いたら，その送り元に直す
+static struct sockaddr_in base;                  // 基地局の宛先．新しい正しい電文が届いたら，その送り元に直す
 static volatile bool up, met, gone, paused;
-static bool on, trying;
+static struct in_addr last, everyone;
+static bool on, trying, only;                    // only=LoRaがなく，警報の道がWi-Fiしかない
 static uint32_t tried, wait = FIRST_MS;
 
 static void on_event(void *a, esp_event_base_t kind, int32_t id, void *data) {
   if (kind == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { up = met = false; gone = true; }
   if (kind == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     ip_event_got_ip_t *e = data;                 // はじめは，その網の全員へ
-    base.sin_addr.s_addr = e->ip_info.ip.addr | ~e->ip_info.netmask.addr; met = false; up = true;
+    everyone.s_addr = e->ip_info.ip.addr | ~e->ip_info.netmask.addr; base.sin_addr = everyone; met = false; up = true;
   }
   xTaskNotifyGive(owner);
 }
@@ -35,13 +36,13 @@ static void listen_forever(void *arg) {
     n = sizeof from; int got = recvfrom(sock, p.data, sizeof p.data, 0, (struct sockaddr *)&from, &n);
     if (got <= 0) { vTaskDelay(pdMS_TO_TICKS(200)); continue; }
     if (!ga_open(&f, set->key, set->site, p.data, got) || f.sender) continue;    // ほかの機械や，鍵の違うものは捨てる
-    base.sin_addr = from.sin_addr; met = true; p.len = got;
+    p.from = from.sin_addr; p.len = got;          // 録音した古い電文かもしれない．宛先は，番号を確かめてから直す
     xQueueSend(queue, &p, 0); xTaskNotifyGive(owner);
   }
 }
-bool lan_start(const settings_t *s) {             // near_startのあとに呼ぶ
+bool lan_start(const settings_t *s, bool alone) {             // near_startのあとに呼ぶ
   if (!s->ssid[0]) return false;
-  set = s; owner = xTaskGetCurrentTaskHandle(); queue = xQueueCreate(8, sizeof(packet));
+  set = s; only = alone; owner = xTaskGetCurrentTaskHandle(); queue = xQueueCreate(8, sizeof(packet));
   esp_netif_create_default_wifi_sta();
   wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT(); init.nvs_enable = 0;
   if (esp_wifi_init(&init) != ESP_OK) return false;
@@ -63,13 +64,15 @@ bool lan_met(void) { return met; }
 void lan_send(const uint8_t *d, size_t n) { if (up) sendto(sock, d, n, MSG_DONTWAIT, (struct sockaddr *)&base, sizeof base); }
 size_t lan_receive(uint8_t out[GA_MAX]) {
   packet p; if (!queue || xQueueReceive(queue, &p, 0) != pdTRUE) return 0;
-  memcpy(out, p.data, p.len); return p.len;
+  memcpy(out, p.data, p.len); last = p.from; return p.len;
 }
+void lan_trust(void) { if (up) { base.sin_addr = last; met = true; } }
+void lan_forget(void) { base.sin_addr = everyone; met = false; }
 static void radio(bool want) {
   if (want == on) return;
   on = want;
   if (!want) { esp_wifi_stop(); return; }
-  esp_wifi_start(); esp_wifi_set_country_code("JP", false); esp_wifi_set_ps(WIFI_PS_MAX_MODEM);
+  esp_wifi_start(); esp_wifi_set_country_code("JP", false); esp_wifi_set_ps(only ? WIFI_PS_MIN_MODEM : WIFI_PS_MAX_MODEM);
 }
 // つながっていなければ，つなぎ直す．次に呼んでほしいまでのmsを返す
 uint32_t lan_tick(uint32_t now, bool active, bool usb) {
@@ -81,7 +84,8 @@ uint32_t lan_tick(uint32_t now, bool active, bool usb) {
   }
   uint32_t every = usb && wait > USB_MS ? USB_MS : active && wait > ACTIVE_MS ? ACTIVE_MS : wait;
   if (tried && now - tried < every) return every - (now - tried);
-  if (tried) wait = wait * 2 > LONGEST_MS ? LONGEST_MS : wait * 2;
+  const uint32_t longest = only ? ONLY_MS : LONGEST_MS;            // ほかに道がなければ，電池より警報を優先する
+  if (tried) wait = wait * 2 > longest ? longest : wait * 2;
   tried = now | 1; gone = false; trying = true; radio(true); esp_wifi_connect();
   return 200;
 }

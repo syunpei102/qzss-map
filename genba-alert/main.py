@@ -372,17 +372,20 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     try:
         if args.test:
-            for name in TEST_NAMES if args.test == "all" else [args.test]:
-                print(f"▶️ {TEST_NAMES[name]}({name})")
-                for alert in test_alerts(name, args.real_voice):
-                    announcer.submit(alert)
-                    if terminals:
-                        terminals.on_alert(alert)       # 端末でも「これは訓練です」と鳴る
-                announcer.wait_idle()
-            if terminals:
-                input("端末の返事を画面で確かめ，終わったらEnterを押してください: ")
-                terminals.link.end()
-                time.sleep(3 * (terminals.link.relays + 1) + 2)   # 終わりの合図が届くまで待つ
+            try:
+                for name in TEST_NAMES if args.test == "all" else [args.test]:
+                    print(f"▶️ {TEST_NAMES[name]}({name})")
+                    for alert in test_alerts(name, args.real_voice):
+                        announcer.submit(alert)
+                        if terminals:
+                            terminals.on_alert(alert)       # 端末でも「これは訓練です」と鳴る
+                    announcer.wait_idle()
+                if terminals:
+                    input("端末の返事を画面で確かめ，終わったらEnterを押してください: ")
+            finally:
+                if terminals and terminals.link.active:       # 途中でやめても，鳴らしたまま終わらない
+                    terminals.link.end()
+                    time.sleep(3 * (terminals.link.relays + 1) + 2)   # 終わりの合図が届くまで待つ
             return
         app = App(config, announcer, terminals=terminals)
         names = config.get("site", {}).get("prefectures") or ["全国"]

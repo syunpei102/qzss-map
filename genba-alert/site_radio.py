@@ -10,7 +10,7 @@ import threading
 import time
 
 import protocol as p
-from base_link import BaseLink, Counter
+from base_link import BaseLink, Counter, read_state, write_state
 from dashboard import Hub, make_server
 from layout import Layout
 
@@ -121,25 +121,37 @@ class Pins:
 class Lan:
     """構内LAN．中継機と端末のアドレスは，正しい電文が届いたときに覚える．それまでは全体へ送る．"""
 
-    def __init__(self, port=LAN_PORT, host="0.0.0.0", everyone="255.255.255.255"):
+    def __init__(self, port=LAN_PORT, host="0.0.0.0", everyone="255.255.255.255", path=None):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self.sock.bind((host, port))
         self.known, self.everyone = {}, (everyone, port)
+        self.path, self.failed = path, None      # 端末のアドレスを残すファイルと，続けて送れていない理由
+        for relay, to in (read_state(path) if path else {}).items():
+            try:                                 # 再起動のあとも，全体への電文を通さないWi-Fiの端末へ送れる
+                self.known[int(relay)] = (str(to[0]), int(to[1]))
+            except (ValueError, TypeError, IndexError):
+                pass
 
     def send(self, frame, relay):
-        try:
-            self.sock.sendto(frame, self.known.get(relay, self.everyone))
-        except OSError:
-            pass                             # LANがなくても，LoRaで届ける
+        self._send(frame, [self.known.get(relay, self.everyone)])
+
+    def _send(self, frame, places):
+        """LANがなくても，LoRaで届ける．どこへも送れなかったことは，画面に出すため覚えておく．"""
+        error = None
+        for to in places:
+            try:
+                self.sock.sendto(frame, to)
+                self.failed = None
+                error = False
+            except OSError as e:
+                error = e if error is None else error
+        if error:
+            self.failed = str(error)
 
     def people(self, frame):
         """Wi-Fiにいる端末へ．全体へ送り，アドレスを知っている端末へは1台ずつも送る(全体への電文を通さないWi-Fiがあるため)．"""
-        for to in [self.everyone, *(to for n, to in list(self.known.items()) if n < 0)]:
-            try:
-                self.sock.sendto(frame, to)
-            except OSError:
-                pass
+        self._send(frame, [self.everyone, *(to for n, to in list(self.known.items()) if n < 0)])
 
     def receive_forever(self, link):
         while True:
@@ -151,8 +163,13 @@ class Lan:
                 time.sleep(1)
                 continue
             relay = data[2] - p.RELAY if len(data) > 2 else 0
-            if link.receive(data, relay=relay):
-                self.known[relay] = source
+            try:
+                if link.receive(data, relay=relay) and self.known.get(relay) != source:
+                    self.known[relay] = source
+                    if self.path and relay < 0:
+                        write_state(self.path, {n: to for n, to in self.known.items() if n < 0})
+            except Exception as e:               # 1つの電文の異常で，受信を止めない
+                print(f"❌ LANの受信の処理で異常: {e!r}", file=sys.stderr)
 
 
 def read_key(path):
@@ -184,8 +201,8 @@ class SiteSystem:
             raise ValueError("画面をLANで見るには，6桁以上の数字の pin が必要です")
         self.settings, self.hub = c, Hub(names, places, time.monotonic)
         self.radio = radio or (_Later(c) if c.get("lora", True) else NoRadio())
-        self.lan = lan or Lan()
         os.makedirs(os.path.join(folder, "state"), exist_ok=True)
+        self.lan = lan or Lan(path=os.path.join(folder, "state", "lan.json"))
         self.link = BaseLink(self.hub, self.radio, self.lan, read_key(os.path.join(folder, c.get("key_file", "radio.key"))),
                              c.get("site", 1), Counter(os.path.join(folder, "state", "radio.json")), time.monotonic,
                              path=os.path.join(folder, "state", "alert.json"))
@@ -265,6 +282,10 @@ class SiteSystem:
                     self.hub.troubles.pop("保存", None)
                 else:
                     self.hub.troubles["保存"] = "基地局に記録を保存できません．SDカードを確かめてください"
+                if getattr(self.lan, "failed", None) and (isinstance(self.radio, NoRadio) or self.lan.known):
+                    self.hub.troubles["LAN"] = "現場のWi-FiやLANへ送れていません．この機械のネットワークの接続と，許可の設定を確かめてください"
+                else:
+                    self.hub.troubles.pop("LAN", None)
             except Exception as e:
                 print(f"❌ 無線の処理で異常: {e!r}", file=sys.stderr)
                 time.sleep(1)

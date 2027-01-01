@@ -180,6 +180,37 @@ class SystemTest(unittest.TestCase):
                 SiteSystem(config, mock.Mock(), mock.Mock(), self.folder)
 
 
+class LanTest(unittest.TestCase):
+    def lan(self, path=None):
+        lan = site_radio.Lan(port=0, host="127.0.0.1", everyone="127.0.0.1", path=path)
+        self.addCleanup(lan.sock.close)
+        return lan
+
+    def test_failed_sending_is_remembered_until_it_works(self):
+        lan = self.lan()
+        real, lan.sock = lan.sock, mock.Mock()
+        lan.sock.sendto.side_effect = OSError("no route")
+        lan.people(b"x")
+        self.assertIn("no route", lan.failed)
+        lan.sock, lan.everyone = real, real.getsockname()
+        lan.people(b"x")
+        self.assertIsNone(lan.failed)
+
+    def test_terminal_places_survive_a_restart_and_odd_frames_do_not_stop_receiving(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "lan.json")
+            lan, link = self.lan(path), mock.Mock()
+            link.receive.side_effect = [ValueError("odd"), True]
+            threading.Thread(target=lan.receive_forever, args=(link,), daemon=True).start()
+            other = self.lan()
+            for _ in range(2):
+                other.sock.sendto(bytes((0x14, 1, 3, 0)), lan.sock.getsockname())
+            until = time.monotonic() + 3
+            while not os.path.exists(path) and time.monotonic() < until:
+                time.sleep(.01)
+            self.assertEqual(self.lan(path).known, {3 - p.RELAY: other.sock.getsockname()})
+
+
 class RegisterTest(unittest.TestCase):
     def test_values_are_written_and_errors_are_noticed(self):
         port = mock.Mock(in_waiting=0)

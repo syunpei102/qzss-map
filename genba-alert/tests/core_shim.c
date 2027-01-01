@@ -33,6 +33,8 @@ void receive(device *v, const uint8_t *d, int n, int rssi, int lan, uint32_t now
 uint32_t tick(device *v, uint32_t now) { return v->relay ? rl_tick(&v->r, now) : tm_tick(&v->t, now); }
 void hold(device *v, uint32_t now) { tm_hold(&v->t, now); }
 void on_lan(device *v, int up, uint32_t now) { tm_lan(&v->t, up, now); }
+int lost(device *v) { return v->t.lost; }
+void lan_only(device *v, int on) { v->t.lan_only = on; }
 void sense(device *v, int battery, int moving, int usb) {
   if (v->relay) rl_sense(&v->r, battery, usb); else tm_sense(&v->t, battery, moving, usb);
 }

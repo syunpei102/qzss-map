@@ -69,7 +69,11 @@ static bool extra_pass(const relay *r, uint32_t zero, int relays, uint32_t now, 
 }
 static void take_alert(relay *r, const ga_alert *a, int who, uint32_t now) {
   int16_t newer = r->known ? (int16_t)(a->alert - r->known) : 1;
-  if (newer < 0 || (newer == 0 && !r->active)) return;
+  if (newer < 0) return;
+  if (newer == 0 && !r->active) {       // 終わった警報．聞き逃した端末のために基地局が終わりを伝え直したときだけ，1回送る
+    if (a->flags & GA_F_END && who <= 0) { r->alert = *a; r->zero = now; r->pass_at[2] = now + r->index * GA_WOR_SLOT; r->pass_due[2] = true; }
+    return;
+  }
   if (who == 0) { r->up = 0; r->up_ok = true; }
   if (newer == 0 && a->round == r->alert.round && a->flags == r->alert.flags) return;   // もう予定に入れた
   if (newer > 0) {

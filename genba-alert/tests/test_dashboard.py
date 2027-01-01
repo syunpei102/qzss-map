@@ -28,6 +28,14 @@ class DashboardTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.url = f"http://127.0.0.1:{server.server_address[1]}"
 
+    def test_another_name_cannot_order_without_a_pin(self):
+        orders = []
+        self.serve(order=orders.append)
+        code, _ = self.ask("/api/return", dict(do="start"), X_Pin="", Host="evil.example:8090")
+        self.assertEqual((code, orders), (403, []))
+        self.ask("/api/return", dict(do="start"), X_Pin="")
+        self.assertEqual(orders, [True])
+
     def ask(self, path, body=None, **headers):
         data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
         request = urllib.request.Request(self.url + path, data, {k.replace("_", "-"): v for k, v in headers.items()})

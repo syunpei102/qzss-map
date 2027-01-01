@@ -109,6 +109,7 @@ uint32_t ga_report_at(int relays, int called, int index) {
          (uint32_t)(index - 1) * ((called + GA_ENTRIES - 1) / GA_ENTRIES + 1) * GA_REPORT_SLOT;
 }
 bool ga_report_turn(int relays, int called, int index, uint32_t at) {
+  if (relays < 1) return false;
   // 1周目が自分の返事，2周目からは，先の中継機から預かった分も同じ順番で送る
   uint32_t first = ga_report_at(relays, called, 1), each = ((called + GA_ENTRIES - 1) / GA_ENTRIES + 1) * GA_REPORT_SLOT;
   if (at < first) return false;

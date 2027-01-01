@@ -67,6 +67,7 @@ static void begin(uint8_t kind, bool training, bool single) {
 }
 void sound_alarm(uint8_t kind, bool training) { begin(kind, training, false); }
 void sound_once(uint8_t kind) { begin(kind, false, true); }
+void sound_wake(void) { if (want) xTaskNotifyGive(task); }
 void sound_buzz(void) { buzz = true; xTaskNotifyGive(task); }
 bool sound_playing(void) { return playing || buzz || (want && (int32_t)(next_at - now_ms()) < 50); }
 uint32_t sound_next(uint32_t now) { if (!want) return 60000; int32_t d = next_at - now; return d < 1 ? 1 : d; }

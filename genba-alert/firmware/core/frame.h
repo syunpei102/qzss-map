@@ -36,7 +36,7 @@
 enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS, GA_LANACK,
        GA_HOP, GA_SURVEY, GA_RANGES };
 enum { GA_F_TRAINING = 1, GA_F_END = 2 };                                       // 警報の印
-enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16 };
+enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16, GA_R_ACTIVE = 32 };
 
 enum { GA_RETURN = 5, GA_KINDS = 5 };              // 帰還命令と，種類の数
 typedef struct { uint8_t relay, rssi, dist; } ga_near;                          // distは1m単位．255は不明

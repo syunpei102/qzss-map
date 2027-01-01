@@ -1,6 +1,6 @@
 """パソコン(MacBookなど)を基地局の代わりにして，端末を1台から試す．ラズパイも，基地局の無線機も使わない．
 
-  python3 try_wifi.py setup     端末をUSBでつなぎ，鍵とWi-Fiを書き込む(1台に1回)
+  python3 try_wifi.py setup     端末をUSBでつなぎ，鍵とWi-Fiを書き込む(1台に1回)．無線機とアンテナを付けた端末は --lora も付ける
   python3 try_wifi.py           画面を開き，警報と帰還命令をWi-Fiで送る
 
 パソコンと端末は，同じ2.4GHzのWi-Fiにつなぐ．送る警報は，必ず「これは訓練です」が付く．
@@ -9,13 +9,14 @@ import argparse
 import getpass
 import glob
 import os
+import signal
 import subprocess
 import sys
 import time
 
 import protocol as p
 import register
-from base_link import first_number
+from base_link import first_number, read_state, write_state
 from site_radio import SiteSystem, read_key
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "try_wifi")   # 本番の鍵や記録と混ぜない
@@ -32,17 +33,31 @@ def find_port():
     return found[0]
 
 
+def ask_name():
+    while True:
+        name = input("Wi-Fiの名前: ").strip()
+        if name:
+            return name
+
+
 def setup(number, port, lora, folder=FOLDER):
     os.makedirs(folder, exist_ok=True)
     register.make_keys(folder)
     values = dict(site=1, id=number, channel=0, wifi_channel=1, lora=int(lora),
                   key=read_key(os.path.join(folder, "radio.key")).hex(), ctr=first_number(),
-                  ssid=input("Wi-Fiの名前: "), password=getpass.getpass("Wi-Fiの合言葉(画面には出ません): "))
+                  ssid=ask_name(), password=getpass.getpass("Wi-Fiの合言葉(画面には出ません): "))
     import serial
     with serial.Serial(port or find_port(), 115200, timeout=.2) as line:
         register.write(line, values)
         register.ask(line, "restart")
-    print(f"✅ {number}番として書き込みました")
+    count = max(number, highest(folder))
+    write_state(os.path.join(folder, "terminals.json"), dict(count=count))
+    print(f"✅ {number}番として書き込みました．LoRaは" + ("使います" if lora else "使いません"))
+
+
+def highest(folder=FOLDER):
+    """これまでに書き込んだ，いちばん大きい端末の番号．"""
+    return int(read_state(os.path.join(folder, "terminals.json")).get("count", 1))
 
 
 def make_system(terminals=1, screen=8090, lan=None, folder=FOLDER):
@@ -68,36 +83,63 @@ def act(system, key):
     return key != "q"
 
 
+def status(system, n, person):
+    if person.get("status"):
+        return person["status"]
+    seen = system.hub.terminals.get(n)
+    if not seen:
+        return "まだつながっていません"
+    ago = int(time.monotonic() - seen[0])
+    return f"つながっています({ago}秒前)" if ago < 300 else f"{ago // 60}分前から答えがありません"
+
+
 def main():
     parser = argparse.ArgumentParser(description="パソコンのWi-Fiで端末を試す")
     parser.add_argument("what", nargs="?", choices=("setup", "run"), default="run")
     parser.add_argument("--number", type=int, default=1, help="書き込む端末の番号")
     parser.add_argument("--port", help="端末のUSBの名前(自動で見つからないとき)")
-    parser.add_argument("--no-lora", action="store_true", help="LoRaの無線機をつけていない端末を書き込むとき")
-    parser.add_argument("--terminals", type=int, default=1, help="試す台数")
+    parser.add_argument("--lora", action="store_true", help="LoRaの無線機とアンテナを付けた端末を書き込むとき")
+    parser.add_argument("--terminals", type=int, default=highest(), help="試す台数(指定がなければ，書き込んだ番号まで)")
     args = parser.parse_args()
     if not 1 <= args.number <= p.MAX_TERMINALS or not 1 <= args.terminals <= p.MAX_TERMINALS:
         parser.error(f"番号と台数は1〜{p.MAX_TERMINALS}です")
     if args.what == "setup":
-        return setup(args.number, args.port, not args.no_lora)
+        return setup(args.number, args.port, args.lora)
     if not os.path.exists(os.path.join(FOLDER, "radio.key")):
         raise SystemExit("先に python3 try_wifi.py setup で，端末に書き込んでください")
     try:
         system = make_system(args.terminals)
     except OSError as e:
         raise SystemExit(f"始められません．もう動いていないか確かめてください: {e}")
+    if system.link.resume():                # 前の警報を終わらせずに止まっていた
+        system.link.end()
     system.start(resume=False)
+
+    def stop(*_):
+        raise KeyboardInterrupt
+    for name in ("SIGTERM", "SIGHUP"):      # 窓を閉じても，鳴らしたまま終わらない
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
     if sys.platform == "darwin":
+        subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])      # 試す間は，眠らせない
         subprocess.run(["open", f"http://127.0.0.1:{system.server.server_port}/"], check=False)
     try:
-        while act(system, input(MENU + " > ").strip()):
-            time.sleep(.5)
+        while True:
+            key = input(MENU + " > ").strip()
+            if not act(system, key):
+                break
+            if key and key in "12345":
+                print("  端末の返事を待っています(約6秒)")
+            time.sleep(6 if key and key in "12345" else .5)
             for n, person in enumerate(system.hub.state()["people"], 1):
-                print(f"  {person['name']}: " + (person.get("status") or ("つながっています" if n in system.hub.terminals else "まだつながっていません")))
+                print(f"  {person['name']}: {status(system, n, person)}")
+            for text in list(system.hub.troubles.values())[1:]:
+                print(f"  ⚠️ {text}")
     except (EOFError, KeyboardInterrupt):
         pass
-    system.link.end()                       # 鳴らしたまま終わらない
-    time.sleep(2)
+    finally:
+        system.link.end()                   # 鳴らしたまま終わらない
+        time.sleep(2)
 
 
 if __name__ == "__main__":

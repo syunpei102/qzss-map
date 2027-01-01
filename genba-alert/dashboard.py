@@ -192,6 +192,7 @@ class Demo:
 class Handler(BaseHTTPRequestHandler):
     hub, pin, layout = None, None, None
     map_port, order = None, None     # 同じラズパイで動くQ-STARの地図の番号と，帰還命令を受ける関数(始めるならTrue)
+    timeout = 20                 # 何も送ってこない相手を，いつまでも待たない
     missed = {}                  # 送り元 -> (続けて間違えた回数, 受け付けない終わりの時刻)
     guard = threading.Lock()
 
@@ -223,7 +224,12 @@ class Handler(BaseHTTPRequestHandler):
         """暗証番号を確かめる．5回続けて間違えた送り元は，30秒受け付けない．"""
         cls = type(self)
         if cls.pin is None:
-            return True
+            # 暗証番号がない画面は，この機械の中だけで使う．名前を偽ったよそのページからの操作を断る
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if cls.order is None or host in ("127.0.0.1", "localhost", "[::1]"):
+                return True
+            self._send(403, dict(error="この機械の画面から操作してください"))
+            return False
         source = self.client_address[0]
         with cls.guard:
             misses, until = cls.missed.get(source, (0, 0.0))

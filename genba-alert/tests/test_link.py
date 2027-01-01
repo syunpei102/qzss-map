@@ -4,6 +4,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
@@ -12,7 +13,7 @@ import protocol as p
 import site_model
 from alert_rules import Alert
 from base_link import Counter, terminal_kind
-from site_model import KEY, SITE, Site
+from site_model import KEY, SITE, Node, Site
 
 
 class ProtocolTest(unittest.TestCase):
@@ -401,6 +402,83 @@ class SiteTest(unittest.TestCase):
         site.run(10)
         self.assertEqual(len(site.rang(1)), 1)
         self.assertEqual(site.status(1), "waiting")
+
+    def idle(self, site, n=1):
+        return site.nodes[n].shown[-1][1] == 0
+
+    def test_lost_link_stays_lost_until_an_answer(self):
+        site = Site([(50, 0)])
+        device = site.nodes[1].device
+        site.run(30)
+        self.assertFalse(site.lib.lost(device))
+        site.lora_up = False
+        site.run(2000)                                     # つながり確認に，3回続けて答えがない
+        for _ in range(20):
+            site.run(37)
+            self.assertTrue(site.lib.lost(device))         # 次の確認までの間も，正常とは見せない
+        site.lora_up = True
+        site.run(400)
+        self.assertFalse(site.lib.lost(device))
+
+    def test_missed_end_is_told_again(self):
+        for name, place, relays, wait in (("LoRa", (50, 0), [], 700), ("Wi-Fi", (5000, 0), [], 160), ("中継機", (400, 0), [(200, 0)], 2600)):
+            with self.subTest(name):
+                site = Site([place], relays, wall={("base", 1): 60})if relays else Site([place])
+                wifi = name == "Wi-Fi"
+                if wifi:
+                    site.lib.lan_only(site.nodes[1].device, 1)
+                    site.join(1)
+                site.run(5)
+                site.link.start(p.QUAKE, "試験", training=True)
+                site.run(40)
+                self.assertEqual(len(site.rang(1)), 1)
+                device, site.nodes[1].device = site.nodes[1].device, None     # 端末だけ，終わりの合図を聞き逃す
+                site.link.end()
+                site.run(30)
+                site.nodes[1].device = device
+                self.assertFalse(self.idle(site))
+                site.run(wait)
+                self.assertTrue(self.idle(site))
+                self.assertEqual(len(site.rang(1)), 1)
+
+    def test_old_end_never_stops_a_newer_alert(self):
+        site = Site([(50, 0)])
+        site.link.start(p.QUAKE, "1回目", training=True)
+        site.run(20)
+        site.link.end()
+        site.run(20)
+        old = site.link.counter.ended
+        site.link.start(p.QUAKE, "2回目")
+        site.run(20)
+        site.radio.send(site.link._seal(p.ALERT, p.alert_body(old, p.QUAKE, p.END, 255, 0, 0, [], 1)), True)
+        site.run(10)
+        self.assertFalse(self.idle(site))
+
+    def test_unregistered_terminal_is_shown_as_trouble_and_not_told_it_arrived(self):
+        site = Site([(50, 0)])
+        frame = p.seal(KEY, p.BEAT, SITE, 9, 5, bytes((90, 0, 0, 0)))
+        self.assertFalse(site.link.receive(frame, rssi=-60))
+        self.assertIn("9番", site.hub.troubles["未登録"])
+        site.nodes[9] = Node((50, 10))
+        site.boot(9)
+        site.link.start(p.QUAKE, "試験", training=True)
+        site.run(20)
+        site.hold(9)
+        site.run(90)
+        self.assertNotIn(3, [s[1] for s in site.nodes[9].shown])   # 「届いた」の緑にしない
+
+    def test_base_that_lost_its_records_catches_up_with_the_terminal(self):
+        site = Site([(50, 0)])
+        site.link.counter.ctr = 50000
+        site.run(30)
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch("base_link.first_number", return_value=7):      # 記録がなく，時計も戻っている
+                site.link.counter = Counter(os.path.join(folder, "radio.json"))
+            site.run(1900)
+            self.assertGreater(site.link.counter.ctr, 50000)
+            site.link.start(p.QUAKE, "試験", training=True)
+            site.run(20)
+            self.assertEqual(len(site.rang(1)), 1)
 
     def test_garbage_does_not_break_anything(self):
         site = Site([(100, 0)], relays=[(50, 0)])
