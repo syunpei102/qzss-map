@@ -1,0 +1,3 @@
+config GENBA_XIAO
+    bool "試作: 市販のXIAO ESP32C6に合わせた配線を使う"
+    default n

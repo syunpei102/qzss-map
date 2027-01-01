@@ -68,8 +68,12 @@ void app_main(void) {
   settings_load(&set); battery_start();
   gpio_config_t leds = {.pin_bit_mask = 1ULL << PIN_RED | 1ULL << PIN_GREEN | 1ULL << PIN_BLUE, .mode = GPIO_MODE_OUTPUT};
   light(false, false, false); gpio_config(&leds);
-  gpio_config_t in = {.pin_bit_mask = 1ULL << PIN_BUTTON | 1ULL << PIN_CHARGING, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+  gpio_config_t in = {.pin_bit_mask = 1ULL << PIN_BUTTON | (PIN_CHARGING < 0 ? 0 : 1ULL << (PIN_CHARGING & 63)), .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
   gpio_config(&in);
+#if CONFIG_GENBA_XIAO                                  // 基板の上のWi-Fiアンテナを選ぶ
+  gpio_config_t ant = {.pin_bit_mask = 1ULL << PIN_ANT_ON | 1ULL << PIN_ANT_OUT, .mode = GPIO_MODE_OUTPUT};
+  gpio_set_level(PIN_ANT_ON, 0); gpio_set_level(PIN_ANT_OUT, 0); gpio_config(&ant); keep_in_sleep((int[]){PIN_ANT_ON, PIN_ANT_OUT}, 2);
+#endif
   sound_start(); motion_start();
   keep_in_sleep((int[]){PIN_RED, PIN_GREEN, PIN_BLUE, PIN_CHARGING, PIN_AMP, PIN_MOTOR, PIN_BUTTON}, 7);
   radio = set.lora && e220_start(set.channel); self = xTaskGetCurrentTaskHandle();
@@ -104,7 +108,7 @@ void app_main(void) {
     while (radio && (n = e220_receive(frame, &rssi))) tm_receive(&me, frame, n, now_ms());
     while (lan && (n = lan_receive(frame))) tm_receive(&me, frame, n, now_ms());
     if (looking && near_result(near)) { looking = false; tm_near_found(&me, near, now_ms()); }
-    bool charging = !gpio_get_level(PIN_CHARGING);
+    bool charging = PIN_CHARGING >= 0 && !gpio_get_level(PIN_CHARGING);
     if (!sensed || now - sensed > 60000) { sensed = now | 1; tm_sense(&me, battery_percent(), motion_recent(now), charging); }
     if (was_charging && !charging) full_until = battery_percent() >= 90 ? (now + 600000) | 1 : 0;   // 充電が終わったら10分だけ緑をつけておく
     was_charging = charging; if (full_until && (int32_t)(now - full_until) >= 0) full_until = 0;

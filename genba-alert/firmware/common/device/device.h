@@ -1,9 +1,15 @@
 // 端末と中継機で同じ部分: LoRa無線機E220，設定の保存，電池の電圧．
 #pragma once
 #include "frame.h"
+#include "sdkconfig.h"
 
 // 端末と中継機で同じ配線にしたピン
-enum { PIN_BATTERY = 0, PIN_AUX = 1, PIN_BUTTON = 2, PIN_LORA_TX = 18, PIN_LORA_RX = 19, PIN_M0 = 20, PIN_M1 = 21, PIN_CHARGING = 17 };
+enum { PIN_BATTERY = 0, PIN_AUX = 1, PIN_BUTTON = 2, PIN_LORA_TX = 18, PIN_LORA_RX = 19, PIN_M0 = 20, PIN_M1 = 21,
+#if CONFIG_GENBA_XIAO
+       PIN_CHARGING = -1 };            // 充電中を知らせる線がない
+#else
+       PIN_CHARGING = 17 };
+#endif
 
 typedef struct {
   uint8_t site, id, channel, wifi_channel, key[GA_KEY];

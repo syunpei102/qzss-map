@@ -1,6 +1,6 @@
 # ソフトの書き込み
 
-`genba_terminal.bin` が端末，`genba_relay.bin` が中継機．どちらも1つにまとめてあり，先頭(0x0)から書く．
+`genba_terminal.bin` が専用基板の端末，`genba_terminal_xiao.bin` が市販のマイコンで作る試作品(`DEVBOARD.md`)，`genba_relay.bin` が中継機．線の番号が違うので，取り違えない．どれも1つにまとめてあり，先頭(0x0)から書く．
 
 1. パソコンにPythonを入れ，書き込みの道具を入れる．
 
@@ -9,12 +9,18 @@ python3 -m pip install esptool
 ```
 
 2. 端末か中継機をUSBでつなぐ．充電専用のケーブルは使えない．
-3. そのファイルがあるフォルダーで，どちらか1つを動かす．
+3. そのファイルがあるフォルダーで，どれか1つを動かす．
 
 端末:
 
 ```bash
 python3 -m esptool --chip esp32c6 write_flash 0x0 genba_terminal.bin
+```
+
+試作品:
+
+```bash
+python3 -m esptool --chip esp32c6 write_flash 0x0 genba_terminal_xiao.bin
 ```
 
 中継機:
