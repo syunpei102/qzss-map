@@ -14,7 +14,7 @@ CLEAR_DB = 10        # 1番目と2番目の強さの差がこれ以上なら，1
 NEAR_KEEP_S = 90      # LoRaの返事のほうがこれより新しければ，Wi-Fiの手がかりは使わない
 STALE_S = 180        # これより古い場所は「古い」と示す
 
-SAFE, GOING, NO_BUTTON, NO_REPLY = "退避確認", "無事．集合は未確認", "受信したが退避未確認", "受信を確認できない"
+SAFE, GOING, NO_BUTTON, NO_REPLY = "避難完了", "安全を確認", "応答待ち", "連絡なし"   # 応答待ち=警報は届いたが，ボタンがまだ．連絡なし=届いたかも分からない
 
 
 @dataclass(frozen=True)

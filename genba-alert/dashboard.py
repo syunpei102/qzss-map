@@ -26,8 +26,7 @@ from safety_check import GOING, NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, Safet
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
-RETURNING = {SAFE: "帰還を確認", NO_BUTTON: "受信したが帰還未確認", NO_REPLY: NO_REPLY}   # 帰還命令のときの言い方
-GATHERING = {SAFE: "集合を確認", NO_BUTTON: "受信したが無事未確認", NO_REPLY: NO_REPLY, GOING: GOING}   # 地震のときの言い方
+RETURNING = {SAFE: "帰還完了"}            # 帰還命令のときの言い方
 CODES = {SAFE: "safe", GOING: "going", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
              "family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap\">\n")
@@ -52,6 +51,7 @@ class Hub:
         self.clock, self.demo = clock, demo
         self.lock = threading.RLock()
         self.check = self.title = self.next_call = None
+        self.info = ()                           # 災害の詳しい内容 ((項目, 値), …)
         self.satellite_at, self.satellite_lost_s = None, SATELLITE_LOST_S   # 衛星を最後に受信した時刻
         self.troubles = {}                       # 直るまで画面に出す故障 {場所: 説明}
         self.plan = None                         # 図面: dict(id, aspect=横÷縦)．中継機の位置を画面で決めたとき
@@ -61,17 +61,17 @@ class Hub:
     def _note(self, text):
         self.log = [dict(at=self.clock(), text=text), *self.log][:LOG_MAX]
 
-    def start_alert(self, number, title, returning=False, two=False):
+    def start_alert(self, number, title, returning=False, two=False, info=()):
         with self.lock:
             self.check, self.title = SafetyCheck(number, self.names, self.clock(), two), title
-            self.returning, self.log = returning, []
-            self._note("帰還の命令を送信" if returning else f"警報を送信: {title}")
+            self.returning, self.log, self.info = returning, [], info
+            self._note("全員へ: 帰還命令を送信" if returning else f"全員へ: 警報を送信({title})")
 
-    def resume_alert(self, number, title, started_at, safe, returning=False, two=False, there=()):
+    def resume_alert(self, number, title, started_at, safe, returning=False, two=False, there=(), info=()):
         """再起動の前の警報を続ける．場所の手がかりは残していない．"""
         with self.lock:
             self.check, self.title = SafetyCheck(number, self.names, started_at, two), title
-            self.returning = returning
+            self.returning, self.info = returning, info
             for terminal in safe:
                 if terminal in self.names:
                     self.check.people[terminal].safe_at = started_at
@@ -85,7 +85,7 @@ class Hub:
         """対応の終わり．場所の記録も一緒に捨てる．"""
         with self.lock:
             self.check = self.title = None
-            self.returning, self.log = False, []
+            self.returning, self.log, self.info = False, [], ()
 
     def heard(self, heard):
         with self.lock:
@@ -96,8 +96,7 @@ class Hub:
                 return False
             after = self.check.status(heard.terminal)
             if before != after and after in (SAFE, GOING):
-                word = "無事" if after == GOING else "帰還" if self.returning else "集合" if self.check.two else "退避"
-                self._note(f"{self.names[heard.terminal]}: {word}ボタン")
+                self._note(f"{self.names[heard.terminal]}: {RETURNING.get(after, after) if self.returning else after}")
             return True
 
     def satellite_seen(self):
@@ -116,7 +115,7 @@ class Hub:
         with self.lock:
             asked = self.check.due_call(self.clock()) if self.check else []
             if asked:
-                self._note(f"未確認の{len(asked)}人へ呼びかけ")
+                self._note(f"未確認の{len(asked)}人へ: もう一度呼びかけ")
             return asked
 
     def receiver_seen(self, name, link, battery=None, via=None):
@@ -124,9 +123,9 @@ class Hub:
         with self.lock:
             spot = self.receivers[name]
             if spot["link"] not in (None, link):
-                self._note(f"{name}: {spot['link']}から{link}へ切り替え")
+                self._note(f"中継機 {name}: 通信を{link}に切り替え")
             if via != spot["via"] and via:
-                self._note(f"{name}: {via}を経由してLoRaでつながりました")
+                self._note(f"中継機 {name}: {via}を経由してLoRaで接続")
             spot.update(via=via, link=link, seen=self.clock(), battery=battery if battery is not None else spot["battery"])
 
     def state(self):
@@ -140,7 +139,7 @@ class Hub:
                 if self.check:
                     person, place = self.check.people[number], self.check.place(number)
                     status = self.check.status(number)
-                    row.update(code=CODES[status], status=RETURNING[status] if self.returning else GATHERING[status] if self.check.two else status, moving=person.moving)
+                    row.update(code=CODES[status], status=RETURNING.get(status, status) if self.returning else status, moving=person.moving)
                     if place and status != SAFE:   # 確認できた人の場所は出さない
                         age = max(0, now - place.at)
                         row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S,
@@ -152,8 +151,8 @@ class Hub:
             quiet = None if self.satellite_at is None else int(now - self.satellite_at)
             return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join([*self.troubles.values(), *(f"{r['name']}: {r['fault']}" for r in people if r["fault"])]) or None,
                         demo=self.demo, now=now, people=people, receivers=spots, plan=self.plan,
-                        log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],
-                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning, two=self.check.two) if self.check else None)
+                        log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log],
+                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning, two=self.check.two, info=[list(x) for x in self.info]) if self.check else None)
 
 
 class Demo:
@@ -174,7 +173,8 @@ class Demo:
         if returning:                                  # 帰還命令では，歩いて戻るので時間がかかる
             self.press = {i: t and t * 3 for i, t in self.press.items()}
             self.press.update({6: 300, 10: 280})
-        self.hub.start_alert(1, "帰還を命令しています" if returning else "緊急地震速報(訓練) 強い揺れに警戒", returning, not returning)
+        self.hub.start_alert(1, "帰還を命令しています" if returning else "緊急地震速報 強い揺れに警戒（訓練）", returning, not returning,
+                             () if returning else (("発生", "9月1日 10:00"), ("震源", "静岡県西部，深さ10km"), ("規模", "M6.8"), ("予想される最大震度", "震度6弱"), ("強い揺れに警戒する地域", "静岡県、愛知県、長野県南部")))
 
     def _reply(self, i, at, safe=False, there=False):
         x, y = self.homes[i]

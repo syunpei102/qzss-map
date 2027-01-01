@@ -12,7 +12,7 @@
 /*FONT-END*/
 /* 文字の大きさ，押せる大きさ，焦点の枠は，デジタル庁デザインシステムを参考にした */
 :root{color-scheme:light;--bg:#fff;--ink:#1d221f;--dim:#4f5752;--line:#dadfd9;--edge:#747c76;--soft:#f0f2ee;--land:#e6eae4;
---red:#b3261e;--redbg:#fbeceb;--org:#9a3f00;--orgbg:#fff4ea;--ok:#20533c;--okbg:#edf4ef;--key:#20533c;--key2:#143827;--keybg:#e3eee7;--rail:#1e2b25;--wood:#f0d9ab;--wood2:#c49a52;--blue:#1f4f7a;--bluebg:#e4eef8;--yel:#fff0b3}
+--red:#b3261e;--redbg:#fbeceb;--org:#9a3f00;--orgbg:#fff4ea;--ok:#20533c;--okbg:#edf4ef;--key:#20533c;--key2:#143827;--keybg:#e3eee7;--blue:#1f4f7a;--bluebg:#e4eef8;--yel:#fff0b3}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--land);color:var(--ink);font:16px/1.6 Roboto,"Noto Sans JP",sans-serif;overflow-x:clip}
 [hidden]{display:none!important}
@@ -30,10 +30,10 @@ input,select{border:1px solid var(--edge);background:#fff;color:var(--ink)}
 svg.i{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 /* 左にアイコンの列，中央に地図，右に情報の板 */
 #app{display:grid;grid-template-columns:92px minmax(0,1fr);height:100dvh}
-#side{background:var(--rail);padding:12px 6px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
-#side button{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:transparent;color:#d5ded8;padding:10px 0;min-height:70px;font-size:14px;line-height:1.3}
-#side button:not([aria-current]):hover{background:#33453c}#side [aria-current]{color:#2a1f08;background:var(--wood)}#side button:focus-visible{outline-color:#fff!important}#side button:focus-visible{outline-offset:-4px;box-shadow:none}
-.dotn{position:absolute;top:8px;left:calc(50% + 10px);width:12px;height:12px;border-radius:50%;background:var(--red);border:2px solid var(--rail)}
+#side{background:var(--bg);border-inline-end:1px solid var(--line);padding:12px 6px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+#side button{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:transparent;color:var(--dim);padding:10px 0;min-height:70px;font-size:14px;line-height:1.3}
+#side button:hover{background:var(--soft)}#side [aria-current]{color:var(--key);background:var(--keybg)}#side button:focus-visible{outline-offset:-4px;box-shadow:none}
+.dotn{position:absolute;top:8px;left:calc(50% + 10px);width:12px;height:12px;border-radius:50%;background:var(--red);border:2px solid var(--bg)}
 #side #t-menu,#b-menu,#seg{display:none}
 #right{display:flex;flex-direction:column;height:100dvh;padding:12px;gap:10px}
 #demo,#lost{background:var(--yel);border:1px solid #927200;border-radius:8px;padding:6px 16px;font-weight:700}#demo{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}#demo button{min-height:44px;padding-block:4px}#lost{padding-block:12px}
@@ -42,6 +42,7 @@ svg.i{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-widt
 #top>div{display:flex;flex-wrap:wrap;gap:2px 20px;align-items:baseline}#fresh:empty,#sub:empty{display:none}
 #top.calm{border-color:var(--key)}#top.calm h1{color:var(--ok)}#top.fault{background:var(--redbg);border-color:var(--red)}#top.fault h1{color:var(--red)}
 #top.alarm{background:var(--red);border-color:var(--red);color:#fff}#top.back{background:var(--blue);border-color:var(--blue);color:#fff}
+#what{flex:1 0 100%;margin:8px 0 2px;padding-top:10px;border-top:1px solid #fff7;display:flex;flex-wrap:wrap;gap:8px 32px}#what[hidden]{display:none}#what dt{font-size:14px;line-height:1.4}#what dd{margin:0;font-size:20px;font-weight:700;line-height:1.35}
 #page{display:flex;gap:4px 16px;align-items:baseline;padding:2px 4px}#page h2{font-size:22px;white-space:nowrap}#page p{color:var(--dim)}#page h2:focus{outline:0}
 #body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 #stage{display:none;min-height:0;overflow-y:auto}#cards{overflow-y:auto;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-content:start}
@@ -59,23 +60,22 @@ body:not(.in) #body{grid-template-columns:minmax(0,1fr)}body:not(.in):not([data-
 [data-tab=home] #log li:nth-child(n+4){display:none}
 /* 大事な数字と，人数の割合の帯 */
 #box{line-height:1.4}#box p{font-size:18px;font-weight:700}#box p b{font-size:52px;line-height:1.1;margin-inline-end:2px;font-variant-numeric:tabular-nums}#box p.bad b{color:var(--red)}#box p.fine b{color:var(--ok)}#box span{color:var(--dim)}
-#bar{display:flex;gap:3px;height:16px;margin:12px 0 8px}#bar i{border-radius:3px;min-width:6px}
-#bar .silent{background:var(--red)}#bar :is(.waiting,.care){background:#e8711a}#bar .going{background:#4a86bd}#bar :is(.safe,.ok){background:var(--wood2)}
 #facts{margin:10px 0 0;display:flex;flex-wrap:wrap;gap:2px 20px}#facts div{display:flex;gap:8px}#facts dt{color:var(--dim)}#facts dd{margin:0;font-weight:700}
 #sum{margin:0;padding:0;list-style:none}#sum button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;border:0;border-radius:6px;padding:4px 8px;margin-inline:-8px;width:calc(100% + 16px);background:transparent;color:var(--ink);font-weight:400}#sum button:hover{background:var(--soft)}#sum [aria-pressed=true]{background:var(--keybg);box-shadow:inset 0 0 0 2px var(--key)}
-#sum b{font-size:22px;line-height:1.3;font-variant-numeric:tabular-nums}#sum small{font-size:16px;font-weight:400;margin-inline-start:4px}
-.tag{display:inline-block;padding:1px 10px;border-radius:5px;border:2px solid #b9c0ba;font-weight:700;line-height:1.6;background:var(--soft);color:var(--ink);white-space:nowrap}
-.silent:is(.tag,.who,.fuda){background:var(--red);border-color:var(--red);color:#fff}.waiting:is(.tag,.who,.fuda){background:var(--orgbg);border-color:#e8711a;color:var(--org)}.going:is(.tag,.who,.fuda),.info.tag{background:var(--bluebg);border-color:#4a86bd;color:var(--blue)}.safe:is(.tag,.fuda){background:var(--wood);border-color:var(--wood2);color:#3b2a08}
-.silent:is(.tag,.who,.fuda)::before{content:"？"/""}.waiting:is(.tag,.who,.fuda)::before{content:"！"/""}.going:is(.tag,.who,.fuda)::before{content:"→"/"";margin-inline-end:4px}.safe:is(.tag,.fuda)::before{content:"✓"/"";margin-inline-end:4px}
+#sum .hint{flex:1 1 0;text-align:start;color:var(--dim);font-size:14px;line-height:1.35}#sum b{white-space:nowrap;font-size:22px;line-height:1.3;font-variant-numeric:tabular-nums}#sum small{font-size:16px;font-weight:400;margin-inline-start:4px}
+.tag{display:inline-block;padding:2px 12px;border-radius:16px;font-weight:700;line-height:1.6;background:#e0e0e0;color:var(--ink);white-space:nowrap}
+/* 状態の色は，端末のライトと同じ順: 赤，無事の黄，集合の緑 */
+.silent:is(.tag,.who,.fuda){background:#d8001c;color:#fff}.waiting:is(.tag,.who,.fuda){background:#ffa64d;color:#1a1a1a}.going:is(.tag,.who,.fuda){background:#ffe23d;color:#1a1a1a}.safe:is(.tag,.fuda){background:#8fe0ae;color:#1a1a1a}.info.tag{background:#a8d4ff;color:#1a1a1a}
 /* 名札掛け */
-#board{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;list-style:none;margin:12px 0 0;padding:12px 10px;background:#4a3b25;border-radius:8px}#board:empty{display:none}
-#board button{position:relative;width:100%;min-height:60px;padding:8px 6px 6px;border:2px solid;border-radius:4px;line-height:1.3;font-size:16px;box-shadow:0 2px 0 #2c2212}#board button:hover{filter:brightness(1.06)}#board button::before{position:absolute;top:3px;left:6px;margin:0!important;font-size:16px}#board small{display:block;font-size:14px;font-weight:400}
+#board{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;list-style:none;margin:12px 0 0;padding:0}#board:empty{display:none}
+#board button{width:100%;min-height:72px;padding:6px 4px;border:0;border-radius:6px;line-height:1.3;font-size:16px}#board button:hover{filter:brightness(.95)}#board small{display:block;font-size:14px;font-weight:400}
 .items{list-style:none;margin:0;padding:0}.items>li{padding:10px 0;border-top:1px solid var(--line)}.items>li:first-child{border-top:0;padding-top:0}
 .items .head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between}.items strong{font-size:18px}.items p{color:var(--dim)}.items p.old{color:var(--red)}
 .items .name{border:0;background:transparent;color:var(--ink);padding:0;min-height:44px;font-size:18px;text-align:start;text-decoration:underline;text-decoration-color:#9aa39c;text-underline-offset:4px}.items .name:hover{color:var(--key);background:transparent}
 /* 探す，絞り込む，並べ替える */
-.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin-bottom:8px}.tools input{grid-column:1/-1}.tools :is(input,select){width:100%;padding-inline:8px}[data-tab=device] .tools,[data-tab=log] .tools{grid-template-columns:2fr 1fr 1fr 1fr}[data-tab=device] .tools input,[data-tab=log] .tools input{grid-column:auto}
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin-bottom:8px}.tools input{grid-column:1/-1}.tools :is(input,select){width:100%;padding-inline:8px}[data-tab=device] .tools,[data-tab=log] .tools{grid-template-columns:2fr 1fr 1fr 1fr}[data-tab=log] .tools{grid-template-columns:1fr!important}[data-tab=device] .tools input,[data-tab=log] .tools input{grid-column:auto}
 .now{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;min-height:44px;margin-bottom:6px;color:var(--dim)}.now button{min-height:44px;padding:4px 12px;border-color:var(--edge);color:var(--ink);font-weight:400}.now .all{border-color:transparent;color:var(--key);text-decoration:underline;text-underline-offset:3px;padding-inline:4px}
+.show{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.show span{color:var(--dim)}.show button{min-height:44px;padding:4px 14px;border-color:var(--edge);color:var(--dim);font-weight:400}.show button::before{content:"＋"/"";margin-inline-end:4px}.show [aria-pressed=true]{background:var(--key);border-color:var(--key);color:#fff;font-weight:700}.show [aria-pressed=true]::before{content:"✓"/""}
 .none{background:var(--soft);border-radius:8px;padding:16px}.none button{margin-top:10px}.hid{color:var(--red);font-weight:700}
 #who{border:0;border-radius:12px;padding:20px 24px;width:min(480px,calc(100vw - 24px));max-height:85dvh;color:var(--ink);box-shadow:0 8px 40px #0006}#who::backdrop{background:#0008}#who h2{font-size:22px}#who dl{display:grid;grid-template-columns:auto 1fr;gap:6px 20px;margin:16px 0}#who dt{color:var(--dim)}#who dd{margin:0;font-weight:700}#who ol{margin:4px 0 16px;padding:0;list-style:none}#who li{padding:6px 0;border-top:1px solid var(--line)}#who li time{color:var(--dim);margin-inline-end:12px}#who .row button{flex:1 1 140px}
 /* 端末は，1台ずつの小さな札を並べる */
@@ -84,7 +84,7 @@ body:not(.in) #body{grid-template-columns:minmax(0,1fr)}body:not(.in):not([data-
 /* 記録は，縦の線に沿って新しい順に */
 #log{list-style:none;margin:0;padding:0;position:relative}#log::before{content:"";position:absolute;inset:14px auto 14px 103px;border-inline-start:2px solid #b3b3b3}
 #log li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:24px;align-items:center;padding:5px 0;position:relative}#log li::before{content:"";position:absolute;left:98px;width:12px;height:12px;border-radius:50%;background:var(--key);border:2px solid var(--bg)}
-#log time{color:var(--dim);text-align:end;line-height:1.3}#log p{border:1px solid var(--line);border-radius:5px;padding:9px 14px;background:var(--bg);color:var(--ink)}
+#log small{display:block;font-size:14px;color:var(--dim);line-height:1.4}#log b{font-size:18px;line-height:1.4}#log .going p{border-left:6px solid #ffe23d}#log .safe p{border-left:6px solid #5cc486}#log time{color:var(--dim);text-align:end;line-height:1.3}#log p{border:1px solid var(--line);border-radius:5px;padding:9px 14px;background:var(--bg);color:var(--ink)}
 #more{width:100%;margin-top:12px}
 details{margin-top:12px}summary{cursor:pointer;min-height:44px;padding-block:8px;font-weight:700;color:var(--key)}
 #order{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between}#sure{flex:1 1 100%}#sure p{margin-bottom:16px;font-weight:700}#o-msg:empty{display:none}
@@ -97,7 +97,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:start;padding:10px 12
 .spot>strong{display:block;background:var(--bg);border:2px solid var(--ink);border-radius:8px;padding:4px 10px}
 .spot small{font-size:14px;font-weight:400;display:block;color:var(--dim)}.spot.bad>strong{border-color:var(--red);border-style:dashed}
 .between>strong{border:1px dashed var(--edge);font-weight:400;font-size:14px}
-.who{display:block;white-space:nowrap;margin-top:4px;padding:1px 9px;border:2px solid;border-radius:5px;font-weight:700}.who.off{opacity:.3}
+.who{display:block;white-space:nowrap;margin-top:4px;padding:2px 10px;border-radius:6px;font-weight:700}.who.off{opacity:.3}
 #map.plan{flex:none}#map.plan,#pmap{height:auto}.plane{position:relative;width:100%}.plane img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}.plane svg{z-index:1}
 .dot{position:absolute;z-index:1;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:var(--ink);color:var(--bg);border:2px solid var(--bg);font:700 14px/24px Roboto,"Noto Sans JP",sans-serif;text-align:center}
 .plan .spot{z-index:2}
@@ -116,12 +116,12 @@ input[type=file]{max-width:100%;padding-inline:8px}
 @media(max-width:1180px){:is([data-tab=home],[data-tab=people]).in #body{grid-template-columns:minmax(0,1fr) 370px}[data-tab] .card{grid-column:span 2!important}}
 /* スマホ．上に画面の名前，下に5つのタブ，その間だけが動く */
 @media(max-width:860px){body{background:var(--soft)}#app{display:block;height:auto}
-#side{position:fixed;inset:auto 0 0;z-index:9;flex-direction:row;gap:0;padding:0 4px env(safe-area-inset-bottom);border:0;overflow:visible}#side button{flex:1 1 0;min-height:56px;padding:5px 0;gap:1px;margin:4px 2px}#side :is(#t-device,#t-soft){display:none}#side #t-menu{display:flex}.dotn{top:4px}
+#side{position:fixed;inset:auto 0 0;z-index:9;flex-direction:row;gap:0;padding:0 4px env(safe-area-inset-bottom);border:0;border-top:1px solid #b3b3b3;overflow:visible}#side button{flex:1 1 0;min-height:60px;padding:6px 0;gap:2px;border-radius:0}#side [aria-current]{background:transparent}#side :is(#t-device,#t-soft){display:none}#side #t-menu{display:flex}.dotn{top:4px}
 #right{display:flex;height:auto;min-height:100dvh;padding:0 0 calc(76px + env(safe-area-inset-bottom));gap:0}
 #page{order:-1;position:sticky;top:0;z-index:8;background:var(--bg);border-bottom:1px solid var(--line);min-height:52px;padding:0;align-items:center;justify-content:center}#page h2{font-size:18px}#page p{display:none}
 #b-menu{position:absolute;inset:2px auto auto 4px;border:0;background:transparent;min-height:48px;padding:0 12px}:is([data-tab=device],[data-tab=soft]) #b-menu{display:flex;align-items:center}
 #demo,#lost{border-radius:0;border-width:0 0 1px;padding:8px 16px}#demo span{flex:1 1 100%}
-#top{border-radius:0;border-width:0 0 0 8px;border-bottom:1px solid var(--line);padding:12px 16px 12px 12px}h1{font-size:20px}#top>div{display:block}
+#top{border-radius:0;border-width:0 0 0 8px;border-bottom:1px solid var(--line);padding:12px 16px 12px 12px}h1{font-size:20px}#top>div{display:block}#what{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}#what dd{font-size:17px}#what div:last-child:nth-child(odd){grid-column:span 2}body:not([data-tab=home]) #what{display:none}
 #body,body.in[data-tab] #body{display:block}#stage,#cards{overflow:visible}:is([data-tab=home],[data-tab=map]) #stage,[data-tab=people] #stage{display:block}
 #cards,#stage,:is([data-tab=home],[data-tab=people]) #cards{background:transparent;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}#cards .card,:is([data-tab=home],[data-tab=people]) #cards .card{grid-column:span 1!important;padding:12px 16px;border:0;border-radius:10px}
 body:is([data-tab=home],[data-tab=device],[data-tab=soft],[data-tab=log],[data-tab=menu]) #stage,body[data-tab=people][data-view=list] #stage,body[data-tab=people][data-view=site] #cards,body[data-tab=map] #cards{display:none}
@@ -138,7 +138,7 @@ body:is([data-tab=home],[data-tab=device],[data-tab=soft],[data-tab=log],[data-t
 <main id="right">
 <div id="demo" hidden><span>見本：人も場所も作り物です．実際の警報ではありません</span><button id="d-calm">帰還命令を試す</button><button id="d-end" hidden>見本を終える</button></div>
 <div id="lost" role="alert" hidden></div>
-<div id="top" class="calm"><div><h1 id="title">読み込み中</h1><p id="sub"></p></div><p id="fresh"></p></div>
+<div id="top" class="calm"><div><h1 id="title">読み込み中</h1><p id="sub"></p></div><p id="fresh"></p><dl id="what" hidden></dl></div>
 <div id="page"><button id="b-menu" aria-label="メニューに戻る"><svg class="i" aria-hidden="true"><use href="#i-prev"/></svg></button><h2 id="p-name" tabindex="-1"></h2><p id="p-what"></p></div>
 <form id="pin" hidden><h2>暗証番号を入れてください</h2><label for="code">6桁以上の数字</label><input id="code" type="password" inputmode="numeric" autocomplete="off"><button class="go">開く</button><p id="pinmsg" class="warn" role="alert"></p></form>
 <div id="seg" role="group" aria-label="見せ方"><button id="v-listb" aria-pressed="true">一覧</button><button id="v-site" aria-pressed="false">現場の図</button></div>
@@ -147,14 +147,14 @@ body:is([data-tab=home],[data-tab=device],[data-tab=soft],[data-tab=log],[data-t
 <div id="mapbox"></div><p id="mapmsg" role="status"></p></section>
 <section class="card" id="c-site" data-on="people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><h2 id="mh"></h2></header>
 <div id="map"></div>
-<p class="note" id="guess">場所は，電波からの推定です．返事があった時のもので，外れることもあります．声・無線・点呼と合わせ，探しに入るかは現場の責任者が決めてください．</p></section>
+<p class="note" id="guess">電波からの推定です．外れることがあるので，声や無線でも確かめてください．</p></section>
 </div>
 <div id="cards">
 <section class="card" id="c-go" data-on="menu"><ul id="go"><li><button data-to="device"><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><span><b>端末と中継機</b><small>電池，つながり，端末のWi-Fi</small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></li><li><button data-to="soft"><svg class="i" aria-hidden="true"><use href="#i-soft"/></svg><span><b>アップデート</b><small id="g-soft">端末のソフトを新しくする</small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></li></ul></section>
 <section class="card" id="c-none" data-on="home people device soft log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><h2>現場の機械がまだつながっていません</h2></header>
 <p>現場の機械を動かすと，ここに状況が出ます．<strong>警報が出ていない，という意味ではありません．</strong></p><p style="margin:16px 0 8px">つながると何が見られるか，作り物のデータで試せます．</p><div class="row"><button id="s-calm">ふだんの見本</button><button id="s-alarm">警報中の見本</button></div></section>
 <section class="card" id="c-sum" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="sh"></h2><button data-on="home" data-to="people">全員の一覧</button></header>
-<div id="box" aria-live="polite"></div><div id="bar" aria-hidden="true"></div><ul id="sum"></ul><ul id="board" data-on="home" aria-label="名札掛け"></ul><button id="bmore" hidden></button><dl id="facts"></dl></section>
+<div id="box" aria-live="polite"></div><ul id="sum"></ul><ul id="board" data-on="home" aria-label="名札掛け"></ul><button id="bmore" hidden></button><dl id="facts"></dl></section>
 <section class="card" id="c-order" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><h2>帰還命令</h2></header>
 <div id="order"><p id="o-what">全員の端末に声を流し，事務所へ戻ってもらいます．</p><button id="o-open" class="stop"></button><div id="sure" role="group" aria-labelledby="o-ask" hidden><p id="o-ask"></p><div class="row"><button id="o-no">やめる</button><button id="o-yes" class="stop go"></button></div></div><p id="o-msg" class="warn" role="alert"></p></div></section>
 <section class="card" id="c-list" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="lh"></h2><button id="copy" data-on="people">名前をコピー</button></header>
@@ -176,7 +176,7 @@ body:is([data-tab=home],[data-tab=device],[data-tab=soft],[data-tab=log],[data-t
 <section class="card" id="c-each" data-on="soft" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>端末ごとの様子</h2></header>
 <ul id="u-list" class="items tiles"></ul></section>
 <section class="card" id="c-log" data-on="home log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-log"/></svg><h2>記録</h2><button data-on="home" data-to="log">詳しく見る</button></header>
-<div data-on="log"><div class="tools"><input id="g-q" type="search" placeholder="名前や言葉で探す" aria-label="名前や言葉で探す" autocomplete="off"><select id="g-kind" aria-label="種類で絞り込む"><option value="">すべての記録</option><option value="ボタン">人の応答</option><option value="呼びかけ">呼びかけ</option><option value="LAN|LoRa|つなが">中継機のつながり</option></select></div><div id="g-now" class="now" role="status"></div></div><ol id="log"></ol><p id="l-none">まだありません．警報や帰還命令の間の出来事が，ここに出ます．</p></section>
+<div data-on="log"><div class="tools"><input id="g-q" type="search" placeholder="名前や言葉で探す" aria-label="名前や言葉で探す" autocomplete="off"></div><div id="g-show" class="show" role="group" aria-label="映す情報"><span>映す情報</span></div><div id="g-now" class="now" role="status"></div></div><ol id="log"></ol><p id="l-none">まだありません．警報や帰還命令の間の出来事が，ここに出ます．</p></section>
 <section class="card" id="place" hidden><div class="cols">
 <section><h2>中継機の位置を決める</h2><div id="pmap"></div><p class="note" id="scale"></p></section>
 <section><ol id="steps">
@@ -193,7 +193,7 @@ const FRAMES=/*DEMO*/null;                // デモ用に書き出したとき�
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ago=s=>s<60?`${s}秒前`:`${Math.floor(s/60)}分${s%60}秒前`,span=s=>s<60?`${s}秒`:`${Math.floor(s/60)}分${s%60}秒`;
 let S=null,pin='',last=0,busy=false,frame=0,tab='home',had=null,sample=null;
-const TABS={home:['ホーム','今の状況のまとめ'],people:['安否','誰が無事か．確認できない人を，どこから探すか'],map:['地図','みちびきの災危通報マップ(Q-STAR)．地震や津波などの対象の地域'],device:['端末と中継機','電池とつながり．端末のWi-Fiの設定'],soft:['アップデート','端末のソフトを新しくする'],log:['記録','警報や帰還命令の間に，いつ何があったか'],menu:['メニュー','']},gate={};
+const TABS={home:['ホーム','今の状況のまとめ'],people:['安否','作業員の避難の状況と，近くの中継機'],map:['地図','みちびきの災危通報マップ(Q-STAR)．地震や津波などの対象の地域'],device:['端末と中継機','電池とつながり．端末のWi-Fiの設定'],soft:['アップデート','端末のソフトを新しくする'],log:['記録','警報や帰還命令の間に，いつ何があったか'],menu:['メニュー','']},gate={};
 const open=p=>p.code==='waiting'||p.code==='silent'||p.code==='going';
 
 function tidy(nodes){                    // 札を図の中に収め，重なったら下へずらす
@@ -211,18 +211,22 @@ function panels(){                       // 選んだ画面の札だけを出す
   for(const t in TABS)if(t===tab||t==='menu'&&(tab==='device'||tab==='soft'))$('t-'+t).setAttribute('aria-current','page');else $('t-'+t).removeAttribute('aria-current');
   [$('p-name').textContent,$('p-what').textContent]=TABS[tab];$('place').hidden=!S||!spot;$('pin').hidden=!!S||!last;if(!S&&tab==='home')$('c-map').hidden=true;$('c-go').hidden=!S||tab!=='menu'}
 // 絞り込み．Fの中身が条件．警報が始まったら全部外し，隠れている未確認の人がいれば必ず知らせる
-const F={p:{q:'',code:'',team:'',place:'',sort:'rank'},d:{q:'',code:'',team:'',sort:'name'},g:{q:'',kind:''}},LABEL={silent:'受信を確認できない',waiting:'受信したが未確認',going:'無事．集合は未確認',safe:'確認できた',care:'確認が必要',ok:'正常'};
+const F={p:{q:'',code:'',team:'',place:'',sort:'rank'},d:{q:'',code:'',team:'',sort:'name'},g:{q:'',off:''}},LABEL={silent:'連絡なし',waiting:'応答待ち',going:'安全を確認',safe:'避難完了',care:'確認が必要',ok:'正常'},HINT={silent:'警報が届いたか分かりません',waiting:'警報は届いています',going:'避難はまだです'};
 const key=p=>S.alert?(open(p)?p.code:'safe'):p.fault||weak(p)?'care':'ok',team=p=>/[ 　]/.test(p.name)?p.name.split(/[ 　]/)[0]:'',norm=t=>t.normalize('NFKC').toLowerCase().replace(/\s/g,'');
 const RANK={silent:0,waiting:1,going:2,care:3,safe:4,ok:5},late=p=>p.seen==null?1e9:p.seen,ORDER={rank:(a,b)=>RANK[key(a)]-RANK[key(b)]||(a.moving===false?0:1)-(b.moving===false?0:1),name:()=>0,seen:(a,b)=>late(b)-late(a),battery:(a,b)=>(a.battery??-1)-(b.battery??-1)};
 const sift=f=>S.people.filter(p=>(!f.q||norm(p.name).includes(norm(f.q)))&&(!f.code||key(p)===f.code)&&(!f.team||team(p)===f.team)&&(!f.place||(f.place==='-'?!p.place:p.place?.receivers.includes(f.place)))).sort(ORDER[f.sort]);
+// 選んだ条件は，この機械に残す．名前の検索と，警報のたびに変わる状態・場所は残さない
+const KEEP={p:['team','sort'],d:['code','team','sort'],g:['off']},KINDS={人の応答:/(確認|完了)$/,呼びかけ:/呼びかけ$/,中継機の通信:/^中継機 /,警報と命令:/^全員へ|^基地局が再起動/},kindof=t=>Object.keys(KINDS).find(k=>KINDS[k].test(t))||'故障など';
+const keepf=()=>{if(FRAMES||S&&S.alert&&!sample&&F.p.code)return;try{localStorage.setItem('genba-filters',JSON.stringify(Object.fromEntries(Object.entries(KEEP).map(([k,l])=>[k,Object.fromEntries(l.map(n=>[n,F[k][n]]))]))))}catch{}};
+function recall(k){try{const s=JSON.parse(localStorage.getItem('genba-filters')||'{}')[k]||{};for(const n of KEEP[k])if(typeof s[n]==='string'){const e=$(k+'-'+n);if(n==='sort'&&![...e.options].some(o=>o.value===s[n]))continue;F[k][n]=s[n];if(e)e.value=s[n]}}catch{}}
 function wipe(k){for(const n of Object.keys(F[k]))if(n!=='sort')F[k][n]='';for(const n of Object.keys(F[k]))if($(k+'-'+n))$(k+'-'+n).value=F[k][n]}
 function choices(id,first,rows,now){const e=$(id),k=JSON.stringify([first,rows]);if(e.dataset.k!==k){e.dataset.k=k;e.replaceChildren(...[['',first],...rows].map(([v,t])=>{const o=el('option','',t);o.value=v;return o}))}if(now&&!rows.some(r=>r[0]===now))return'';e.value=now;return now}
 function applied(k,shown,all,unit,names,hidden){   // 「12人中3人」と，今の条件．押すと1つずつ外れる
   const on=Object.entries(F[k]).filter(([n,v])=>v&&n!=='sort'),box=$(k+'-now'),sig=JSON.stringify([shown,all,on,hidden]);if(box.dataset.k===sig)return;box.dataset.k=sig;
-  box.replaceChildren(el('span','',on.length?`${all}${unit}中${shown}${unit}を表示`:`${all}${unit}すべてを表示`),...on.map(([n,v])=>{const b=el('button','',`${names(n,v)} ×`);b.setAttribute('aria-label',`${names(n,v)}の条件を外す`);b.onclick=()=>{F[k][n]='';if($(k+'-'+n))$(k+'-'+n).value='';draw()};return b}));
-  if(on.length>1){const b=el('button','all','すべて外す');b.onclick=()=>{wipe(k);draw()};box.append(b)}
+  box.replaceChildren(el('span','',on.length?`${all}${unit}中${shown}${unit}を表示`:`${all}${unit}すべてを表示`),...on.map(([n,v])=>{const b=el('button','',`${names(n,v)} ×`);b.setAttribute('aria-label',`${names(n,v)}の条件を外す`);b.onclick=()=>{F[k][n]='';if($(k+'-'+n))$(k+'-'+n).value='';keepf();draw()};return b}));
+  if(on.length>1){const b=el('button','all','すべて外す');b.onclick=()=>{wipe(k);keepf();draw()};box.append(b)}
   if(hidden)box.append(el('span','hid',`ほかに未確認の人が${hidden}人います`))}
-function nothing(k,text){const l=el('li','none'),b=el('button','','条件をすべて外す');b.onclick=()=>{wipe(k);draw()};l.append(el('p','',text),b);return l}
+function nothing(k,text){const l=el('li','none'),b=el('button','','条件をすべて外す');b.onclick=()=>{wipe(k);keepf();draw()};l.append(el('p','',text),b);return l}
 // 1人の詳しい様子
 let who=null;function person(id){who=id;drawwho();if(!$('who').open)$('who').showModal()}
 function drawwho(){if(who==null)return;const p=S&&S.people.find(p=>p.id===who);if(!p){$('who').close();return}const k=key(p);
@@ -235,8 +239,8 @@ function item(name,tag,code,...lines){const l=el('li'),h=el('div','head');h.appe
 function draw(){
   const focus=document.activeElement?.dataset?.f;redraw();drawwho();if(focus&&document.activeElement===document.body)document.querySelector(`[data-f="${focus}"]`)?.focus({preventScroll:true})}
 function redraw(){
-  const a=S.alert,back=!!a&&a.returning,two=!!a&&a.two,word2=back?'帰還':two?'集合':'退避';
-  if(had===false&&a&&tab!=='home'&&tab!=='people'){had=true;wipe('p');wipe('d');show('home');return}if(!had&&a&&had!==null||had&&!a){wipe('p')}had=!!a;   // ほかの画面を見ている間に警報が出たら，ホームへ戻す
+  const a=S.alert,back=!!a&&a.returning,two=!!a&&a.two,word2=back?'帰還':'避難';
+  if(had===false&&a&&tab!=='home'&&tab!=='people'){had=true;wipe('p');show('home');return}if(!had&&a)wipe('p');else if(had&&!a){wipe('p');recall('p')}had=!!a;   // ほかの画面を見ている間に警報が出たら，ホームへ戻す
   if(a&&!FRAMES)placing=false;
   const none=!!S.office&&S.office.age==null;for(const c of['sum','list','site','dev','relay','wifi','soft','light','each','log'])gate['c-'+c]=!none;gate['c-none']=none;
   if(a&&tab==='home')gate['c-list']=false;   // 警報の間のホームは，名札で見せる
@@ -246,15 +250,15 @@ function redraw(){
   const blind=S.office&&(S.office.age==null||S.office.age>=60);   // 古い状況を，今の「警報なし」に見せない
   $('top').className=back?'back':a?'alarm':why?'fault':blind?'':'calm';$('title').textContent=a?a.title:deaf?'見守りが止まっています':why?'故障があります':blind?'現場の状況はまだ分かりません':'警報は出ていません';
   $('sub').textContent=[a?`${back?'命令':'警報'}から${span(a.elapsed)}`:why||blind?'':'見守り中です',a&&tab!=='people'&&tab!=='home'?`${word2}を確認できない人 ${S.people.filter(open).length}人`:'',why].filter(Boolean).join('．');
+  const facts=a&&a.info||[];$('what').hidden=!facts.length;$('what').replaceChildren(...facts.map(([t,v])=>{const d=el('div');d.append(el('dt','',t),el('dd','',v));return d}));
   $('fresh').textContent=S.office&&!sample?(S.office.age==null?'':`現場から${ago(S.office.age)}に届いた状況`):'';
   const rank={silent:0,waiting:1,going:2},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
   const n=c=>P.filter(p=>p.code===c).length,cut=S.receivers.filter(r=>r.link==='切断'),ill=P.filter(p=>p.fault||weak(p));
   const live=S.receivers.length-cut.length,num=(k,t,c)=>{const e=el('p',c),b=el('b','',k);e.append(b,t);return e};
   $('box').replaceChildren(...(a?[left.length?num(left.length,`人の${word2}を確認できません`,'bad'):num(ok.length,`人全員の${word2}を確認しました`,'fine'),el('span','',`${P.length}人中${ok.length}人を確認．${back?'命令':'警報'}から${span(a.elapsed)}`)]:[ill.length?num(ill.length,'台は確認が必要です','bad'):num(P.length,'台すべて正常です','fine'),el('span','',`登録している端末 ${P.length}台`)]));
-  const kinds=a?['silent','waiting',...(two?['going']:[]),'safe']:['care','ok'],tally=Object.fromEntries(kinds.map(k=>[k,P.filter(p=>key(p)===k).length])),text=k=>k==='waiting'?`受信したが${two?'無事':word2}未確認`:k==='safe'?`${word2}を確認`:a?LABEL[k]:k==='care'?'確認が必要な端末':'正常な端末';
-  $('bar').replaceChildren(...kinds.filter(k=>tally[k]).map(k=>{const e=el('i',k);e.style.flex=tally[k];return e}));
-  $('sum').replaceChildren(...kinds.map(k=>{const l=el('li'),b=el('button'),n=el('b','',tally[k]);b.dataset.f='s'+k;n.append(el('small','',a?'人':'台'));b.append(el('span','tag '+(tally[k]?{care:'waiting',ok:'safe'}[k]||k:''),text(k)),n);if(tab==='people')b.setAttribute('aria-pressed',F.p.code===k);b.onclick=()=>{F.p.code=tab==='people'&&F.p.code===k?'':k;if(tab==='people')draw();else{look('list');show('people',true)}};l.append(b);return l}));
-  const plates=[...P].sort(a?ORDER.rank:()=>0),most=24;$('board').replaceChildren(...plates.slice(0,most).map(p=>{const l=el('li'),k=key(p),b=el('button','fuda '+({care:'waiting',ok:'safe'}[k]||k)),t=team(p);b.dataset.f='b'+p.id;if(t)b.append(el('small','',t));b.append(t?p.name.slice(t.length+1):p.name);b.setAttribute('aria-label',`${p.name}．${a?p.status:LABEL[k]}`);b.onclick=()=>person(p.id);l.append(b);return l}));
+  const kinds=a?['silent','waiting',...(two?['going']:[]),'safe']:['care','ok'],tally=Object.fromEntries(kinds.map(k=>[k,P.filter(p=>key(p)===k).length])),text=k=>k==='safe'?`${word2}完了`:a?LABEL[k]:k==='care'?'確認が必要な端末':'正常な端末';
+  $('sum').replaceChildren(...kinds.map(k=>{const l=el('li'),b=el('button'),n=el('b','',tally[k]);b.dataset.f='s'+k;n.append(el('small','',a?'人':'台'));b.append(el('span','tag '+(tally[k]?{care:'waiting',ok:'safe'}[k]||k:''),text(k)),el('span','hint',HINT[k]||''),n);if(tab==='people')b.setAttribute('aria-pressed',F.p.code===k);b.onclick=()=>{F.p.code=tab==='people'&&F.p.code===k?'':k;if(tab==='people')draw();else{look('list');show('people',true)}};l.append(b);return l}));
+  const plates=[...P].sort(a?ORDER.rank:()=>0),most=24;$('board').replaceChildren(...plates.slice(0,most).map(p=>{const l=el('li'),k=key(p),b=el('button','fuda '+({care:'waiting',ok:'safe'}[k]||k)),t=team(p);b.dataset.f='b'+p.id;if(t)b.append(el('small','',t));b.append(t?p.name.slice(t.length+1):p.name,el('small','',a?p.status:k==='care'?'要確認':LABEL[k]));b.setAttribute('aria-label',`${p.name}．${a?p.status:LABEL[k]}`);b.onclick=()=>person(p.id);l.append(b);return l}));
   $('bmore').hidden=tab!=='home'||P.length<=most;$('bmore').textContent=`残り${P.length-most}人も見る`;
   $('facts').replaceChildren(...[...(sat?[['衛星の受信',deaf?'止まっています':'受信中']]:[]),['中継機',`${S.receivers.length}台中${live}台つながる`]].map(([t,v])=>{const d=el('div');d.append(el('dt','',t),el('dd',/止/.test(v)||cut.length&&t==='中継機'?'old':'',v));return d}));
   $('sh').textContent=a?`${word2}の確認`:'みんなの端末';drawOrder(a,back);document.title=a?`【${back?'帰還命令':'警報'}】未確認${left.length}人 現場の安全確認`:'現場の安全確認';
@@ -273,7 +277,7 @@ function redraw(){
   F.p.place=choices('p-place','すべての場所',a?[...S.receivers.map(r=>[r.name,r.name+'の近く']),['-','手がかりなし']]:[],F.p.place);$('p-place').hidden=!a;
   const found=sift(F.p),rows=all?found:ill,cuts=a||all?[]:cut,few=all?1e3:6,count=rows.length+cuts.length,hidden=a?left.filter(p=>!found.includes(p)).length:0;
   applied('p',found.length,P.length,'人',(n,v)=>n==='code'?text(v):n==='place'?v==='-'?'手がかりなし':v+'の近く':v,hidden);
-  $('lh').textContent=all?'一覧':'確認が必要なもの';$('mh').textContent=a?'どこから探し始めるか':'中継機のつながり';$('copy').hidden=!all||!a||!left.length;
+  $('lh').textContent=all?'一覧':'確認が必要なもの';$('mh').textContent=a?'作業員の位置（推定）':'中継機のつながり';$('copy').hidden=!all||!a||!left.length;
   $('guess').hidden=!a;$('fine').hidden=!!count||all;$('list').hidden=!count&&!all;$('more').hidden=count<=few;$('more').textContent=`残り${count-few}台も見る`;
   $('list').replaceChildren(...(a?rows.map(p=>{const q=el('p');if(!open(p))return item(named(p),p.status,'safe',`最後の連絡 ${p.seen==null?'まだありません':ago(p.seen)}`);
       if(p.place){q.append(`${p.place.receivers.join('か')}${p.place.metres==null?'の近く':`から約${Math.max(10,Math.round(p.place.metres/10)*10)}m`}(${p.place.by}で推定)・`,el('span',p.place.old?'old':'',ago(p.place.age)+(p.place.old?'．古い':'')))}else q.append('場所の手がかりなし');
@@ -287,9 +291,10 @@ function redraw(){
   $('v-list').replaceChildren(...(gear.length?gear.map(p=>item(named(p),p.fault?'故障':weak(p)?'要確認':'正常',p.fault?'silent':weak(p)?'waiting':'safe',p.fault&&el('p','old',p.fault),p.seen==null?weak(p):`最後の連絡 ${ago(p.seen)}・電池 ${p.battery}%`)):[nothing('d','この条件に合う端末はありません')]));
   $('r-list').replaceChildren(...S.receivers.map(r=>item(r.name,r.link==='切断'?'つながらない':'正常',r.link==='切断'?'silent':'safe',r.link==='切断'?'電源と電波を確かめてください':(r.via?`${r.via}からLoRaでつながる`:`${r.link}でつながる`)+(r.battery==null?'':`・電池 ${r.battery}%`))));
   drawSoft();drawWifi();
-  const notes=tab==='log'?S.log.filter(e=>(!F.g.q||norm(e.text).includes(norm(F.g.q)))&&(!F.g.kind||RegExp(F.g.kind).test(e.text))):S.log;if(tab==='log')applied('g',notes.length,S.log.length,'件',(n,v)=>n==='kind'?$('g-kind').selectedOptions[0].textContent:v,0);
+  const off=F.g.off.split('|'),notes=tab==='log'?S.log.filter(e=>(!F.g.q||norm(e.text).includes(norm(F.g.q)))&&!off.includes(kindof(e.text))):S.log.slice(0,12);
+  for(const b of $('g-show').querySelectorAll('button'))b.setAttribute('aria-pressed',!off.includes(b.textContent));if(tab==='log')applied('g',notes.length,S.log.length,'件',(n,v)=>n==='off'?`映さない: ${v.replaceAll('|','・')}`:v,0);
   $('log').hidden=!notes.length;$('l-none').hidden=!!S.log.length;
-  $('log').replaceChildren(...notes.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));l.append(t,el('p','',e.text));return l}));
+  $('log').replaceChildren(...notes.map(e=>{const l=el('li'),t=el('time','',ago(e.ago));const[who,...act]=e.text.split(/[:：] ?/),q=el('p','',act.length?'':e.text);if(act.length)q.append(el('small','',who),el('b','',act.join(': ')));l.append(t,q);if(/安全を確認$/.test(e.text))l.className='going';else if(/完了$/.test(e.text))l.className='safe';return l}));
 }
 // 端末のソフトの更新．始めるだけで，進み方は基地局が決める
 function drawSoft(){
@@ -443,7 +448,9 @@ let opening=false;async function getmap(){
   box=el('iframe');box.title='Q-STARの地図';box.referrerPolicy='no-referrer';box.src=src;$('mapbox').append(box)}
 function show(t,move){const away=t!==tab;tab=t;if(!FRAMES&&away)location.hash=t;if(S)draw();else panels();if(wants())openmap();if(away){scrollTo(0,0);$('cards').scrollTop=$('stage').scrollTop=0}if(move)$('p-name').focus({preventScroll:true})}
 for(const t in TABS)$('t-'+t).onclick=()=>show(t);$('b-menu').onclick=()=>show('menu');
-for(const k in F)for(const n in F[k]){const e=$(k+'-'+n);if(e)e.addEventListener(n==='q'?'input':'change',()=>{F[k][n]=e.value;if(S)draw()})}
+for(const k in F)for(const n in F[k]){const e=$(k+'-'+n);if(e)e.addEventListener(n==='q'?'input':'change',()=>{F[k][n]=e.value;keepf();if(S)draw()})}
+for(const k of['人の応答','呼びかけ','中継機の通信','警報と命令','故障など']){const b=el('button','',k);b.onclick=()=>{const off=new Set(F.g.off.split('|').filter(Boolean));off.has(k)?off.delete(k):off.add(k);F.g.off=[...off].join('|');keepf();if(S)draw()};$('g-show').append(b)}
+for(const k in KEEP)recall(k);
 $('h-close').onclick=()=>$('who').close();$('who').onclose=()=>{who=null};$('who').onclick=e=>{if(e.target===$('who'))$('who').close()};
 $('h-map').onclick=()=>{const p=S.people.find(p=>p.id===who);wipe('p');F.p.q=$('p-q').value=p.name;$('who').close();look('site');show('people',true)};
 // 無線での点呼や，ほかの人への連絡に貼り付けられるように，未確認の人の名前と場所を写す

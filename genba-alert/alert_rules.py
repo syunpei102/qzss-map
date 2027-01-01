@@ -114,6 +114,8 @@ class Alert:
     regions: tuple = ()  # 地域ごとに発表・解除される情報の対象地域
     state: str = ""      # 段階(津波警報と大津波警報など)．変わったら鳴らし直す
     issued: str = ""     # 発表時刻
+    title: str = ""      # 画面の見出し．空なら text を出す
+    info: tuple = ()     # 画面に出す詳しい内容 ((項目, 値), …)
 
     @property
     def keys(self):
@@ -222,7 +224,7 @@ def _eew(p, site):
     key = f"eew|{p.get('occurrence_time_of_earthquake')}"
     # 衛星経由では揺れの後に届くこともあるため，「これから揺れる」とは言い切らない．
     return [Alert(key, DANGER, "緊急地震速報です。強い揺れに警戒してください。"
-                  "作業を中止し、安全を確保してください。")]
+                  "作業を中止し、安全を確保してください。", title="緊急地震速報 強い揺れに警戒")]
 
 
 def _intensity(p, site):
@@ -241,7 +243,7 @@ def _intensity(p, site):
     return [Alert(f"intensity|{p.get('occurrence_time_of_earthquake')}|{top}|",
                   DANGER if danger else CAUTION,
                   f"地震の情報です。{'、'.join(names)}で、震度{label}を観測しました。{action}",
-                  regions=names)]
+                  regions=names, title=f"地震の情報 震度{label}を観測")]
 
 
 def _messages(p, table, limit):
@@ -286,7 +288,7 @@ def _tsunami(p, site, now=None):
                   "ただちに作業を中止し、高い所へ避難してください。"
                   + TSUNAMI_HEIGHTS.get(height, "") + arrival
                   + _messages(p, TSUNAMI_MESSAGES, TSUNAMI_MESSAGE_MAX),
-                  regions=tuple(names), state=f"{label}|{height}")]
+                  regions=tuple(names), state=f"{label}|{height}", title=f"{label} 高い所へ避難")]
 
 
 def _weather(p, site):
@@ -309,7 +311,7 @@ def _weather(p, site):
                   else "斜面や沢から離れてください。" if sub == 23 else "天気の急変に注意してください。")
         text = (f"{where}の{name}は、解除されました。" if cleared else
                 _order("気象の情報です。", f"{where}に、{name}が発表されました。", action, level == DANGER))
-        alerts.append(Alert(f"weather|{sub}|", level, text, clear=cleared, regions=tuple(regions)))
+        alerts.append(Alert(f"weather|{sub}|", level, text, clear=cleared, regions=tuple(regions), title="" if cleared else name))
     return alerts
 
 
@@ -344,7 +346,7 @@ def _flood(p, site):
             action = "ただちに川から離れてください。" if danger else "川の増水に注意してください。"
             alerts.append(Alert(f"flood|{river}|", DANGER if danger else CAUTION,
                                 _order("洪水の情報です。", f"{river}に、{label}が発表されました。",
-                                       action, danger), state=str(level)))
+                                       action, danger), state=str(level), title=f"{river} {label}"))
     return alerts
 
 
@@ -401,6 +403,67 @@ def _lalert(p, site, position):
                   f"自治体からの情報です。{where}{hazard}に関する情報が出ています。{message}")]
 
 
+NO_INFO = "情報なし"      # 通報に入っていないか，気象庁が不明としている項目
+SHOWN_AREAS = 6
+
+
+def _when(value):
+    """電文の時刻(UTC)を，日本時間の「2月21日 21:22ごろ」にする．"""
+    if not value:
+        return NO_INFO
+    t = datetime.datetime.fromisoformat(str(value)).replace(tzinfo=None) + datetime.timedelta(hours=9)
+    return f"{t.month}月{t.day}日 {t.hour}:{t.minute:02}"
+
+
+def _areas(names):
+    names = list(dict.fromkeys(names))
+    return "、".join(names[:SHOWN_AREAS]) + (f" ほか{len(names) - SHOWN_AREAS}か所" if len(names) > SHOWN_AREAS else "") or NO_INFO
+
+
+def _expected_intensity(p):
+    """緊急地震速報の予想最大震度．対象地域の中の最大で，この現場の震度ではない．"""
+    low, high = (p.get(f"seismic_intensity_{k}_limit_raw") for k in ("lower", "upper"))
+    name = p.get("seismic_intensity_lower_limit")
+    if low not in range(1, 11):
+        return NO_INFO
+    if high == 11:
+        return f"{name}程度以上"
+    return f"{name}から{p['seismic_intensity_upper_limit'].removeprefix('震度')}" if high in range(low + 1, 11) else name
+
+
+def details(p, category, alert, site):
+    """いつ，どこで，どのくらいか．通報に入っている項目だけを使い，推測で補わない．"""
+    issued = ("発表", _when(p.get("report_time")))
+    if category == 1:
+        guess = p.get("assumptive")                # 仮の震源要素(深さ10km，M1.0)は，本当の値ではない
+        depth, magnitude = p.get("depth_of_hypocenter"), p.get("magnitude")
+        place = p.get("seismic_epicenter") or NO_INFO
+        return (("発生", _when(p.get("occurrence_time_of_earthquake"))),
+                ("震源", place + (f"，深さ{depth}" if depth and not guess and depth != "不明" else "")),
+                ("規模", f"M{magnitude}" if magnitude and not guess and not magnitude.startswith("不明") else NO_INFO),
+                ("予想される最大震度", _expected_intensity(p)), ("強い揺れに警戒する地域", _areas(p.get("eew_forecast_regions") or [])))
+    if category == 3:
+        by = {}
+        for raw, label, pref, name in zip(*(p.get(k) or [] for k in ("seismic_intensities_raw", "seismic_intensities", "prefectures_raw", "prefectures"))):
+            if site.covers((pref,)):
+                by.setdefault(raw, (label, []))[1].append(name)
+        seen = [f"震度{label} {_areas(names)}" for _, (label, names) in sorted(by.items(), reverse=True)[:3]]
+        return ("発生", _when(p.get("occurrence_time_of_earthquake"))), ("観測した震度", "／".join(seen) or NO_INFO), ("震源と規模", NO_INFO)
+    if category == 5:
+        mine = [i for i, n in enumerate(p.get("tsunami_forecast_regions") or []) if n in alert.regions]
+        heights, times = p.get("tsunami_heights_raw") or [], p.get("expected_tsunami_arrival_times") or []
+        height = max((heights[i] for i in mine if i < len(heights) and heights[i] in TSUNAMI_HEIGHTS), default=None)
+        first = min((str(times[i]) for i in mine if i < len(times) and times[i]), default=None)
+        return (issued, ("対象", _areas(alert.regions)),
+                ("予想される高さ", TSUNAMI_HEIGHTS[height].removeprefix("予想される高さは、").removesuffix("。").removesuffix("です") if height else NO_INFO),
+                ("最も早い到達予想", _when(first)))
+    if category == "jalert":
+        return ("対象", _areas(p.get("ex9_target_area_list_ja") or [])),
+    if category == "lalert":
+        return ("対象", p.get("ex1_target_area_ja") or NO_INFO),
+    return (issued, *((("対象", _areas(alert.regions)),) if alert.regions else ()))
+
+
 _BY_CATEGORY = {1: _eew, 3: _intensity, 4: _nankai, 5: _tsunami, 8: _volcano,
                 10: _weather, 11: _flood}
 _CLEAR_NAME = {1: ("eew|", "緊急地震速報"), 3: ("intensity|", "震度の情報"),
@@ -434,9 +497,9 @@ def classify(p, category, site, now=None, position=None):
                 alerts = [replace(a, text="先ほどの情報は、取り消されました。", clear=True) for a in alerts]
     else:
         return []
-    alerts = [replace(a, issued=str(p.get("report_time") or "")) for a in alerts]
+    alerts = [replace(a, issued=str(p.get("report_time") or ""), info=() if a.clear else details(p, category, a, site)) for a in alerts]
     if is_training(p):
-        alerts = [replace(a, key="training|" + a.key, training=True,
+        alerts = [replace(a, key="training|" + a.key, training=True, title=a.title and a.title + "（訓練）",
                           text=f"これは訓練です。{a.text}これは訓練です。") for a in alerts]
     return alerts
 

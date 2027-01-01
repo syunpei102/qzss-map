@@ -204,12 +204,12 @@ class BaseLink:
                 if elapsed > END_S:
                     self._forget()
                     return False
-                alert = s["alert"] and Alert(**{**s["alert"], "regions": tuple(s["alert"]["regions"])})
+                alert = s["alert"] and Alert(**{**s["alert"], "regions": tuple(s["alert"]["regions"]), "info": tuple(map(tuple, s["alert"].get("info", ())))})
                 active = dict(number=int(s["number"]), kind=int(s["kind"]), training=bool(s["training"]),
                               round=int(s["round"]), started=self.clock() - elapsed, all_safe=None, ack_due=False,
                               alert=alert, zero=self.clock(), called=0)
                 self.hub.resume_alert(active["number"], str(s["title"]), active["started"], s["safe"], active["kind"] == p.RETURN,
-                                      active["kind"] in p.TWO, s.get("there", []))
+                                      active["kind"] in p.TWO, s.get("there", []), alert.info if alert else ())
             except (KeyError, TypeError, ValueError):
                 return False
             self.active = active
@@ -225,7 +225,7 @@ class BaseLink:
             self.said.clear()
             self.active = dict(number=self.counter.next_alert(), kind=kind, training=training, round=0,
                                started=now, all_safe=None, ack_due=False, alert=alert)
-            self.hub.start_alert(self.active["number"], title, kind == p.RETURN, kind in p.TWO)
+            self.hub.start_alert(self.active["number"], title, kind == p.RETURN, kind in p.TWO, alert.info if alert else ())
             self._broadcast(list(self.hub.names))
 
     def end(self):
@@ -267,7 +267,7 @@ class BaseLink:
             if self.active and self.active["alert"] and self.active["alert"].cleared_by(alert):
                 self.end()
         elif alert.level >= 2 and not self._same(alert) and self._worth_ringing(alert):
-            self.start(terminal_kind(alert), alert.text, alert.training, alert)
+            self.start(terminal_kind(alert), alert.title or alert.text, alert.training, alert)
 
     def _same(self, alert):
         """再起動のあとに，今の警報と同じ通報をもう一度受けた．退避の確認をやり直させない．"""

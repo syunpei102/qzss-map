@@ -144,6 +144,24 @@ class Rules(unittest.TestCase):
         self.assertTrue(a.clear and h.accept(a, 1))
 
 
+class Details(unittest.TestCase):
+    def info(self, name, **changes):
+        return dict(classify(*sample(name, **changes), site())[0].info)
+
+    def test_earthquake_says_when_where_and_how_strong(self):
+        self.assertEqual(self.info("eew"), {"発生": "2月21日 21:22", "震源": "胆振地方中東部，深さ30km", "規模": "M5.8", "予想される最大震度": "震度5弱",
+                                            "強い揺れに警戒する地域": "北海道道央、北海道道南、北海道道東、北海道"})
+        self.assertEqual(self.info("eew", seismic_intensity_upper_limit_raw=11)["予想される最大震度"], "震度5弱程度以上")
+
+    def test_unknown_values_are_not_shown_as_numbers(self):
+        guess = self.info("eew", assumptive=True, magnitude="1.0", depth_of_hypocenter="10km", seismic_intensity_lower_limit_raw=15)
+        self.assertEqual((guess["震源"], guess["規模"], guess["予想される最大震度"]), ("胆振地方中東部", "情報なし", "情報なし"))
+
+    def test_tsunami_shows_height_and_arrival_of_this_site(self):
+        info = self.info("tsunami")
+        self.assertEqual((info["予想される高さ"], info["最も早い到達予想"]), ("最大3メートル", "3月7日 13:05"))
+
+
 class ReceiverHelpers(unittest.TestCase):
     def test_enable_command_matches_original(self):
         self.assertEqual(main.sfrbx_enable_command(main.SFRBX_KEY_UART1),

@@ -70,8 +70,8 @@ class SafetyCheckTest(unittest.TestCase):
         self.check.add(heard(1, at=10, moving=False))
         self.check.add(heard(2, safe=True))
         first, second = self.check.report(now=250, names={1: "A班1"})
-        self.assertEqual(first, "A班1: 受信したが退避未確認／坑口の近く(推定，4分0秒前，古い)／動きなし")
-        self.assertEqual(second, "端末3: 受信を確認できない／場所の手がかりなし")
+        self.assertEqual(first, "A班1: 応答待ち／坑口の近く(推定，4分0秒前，古い)／動きなし")
+        self.assertEqual(second, "端末3: 連絡なし／場所の手がかりなし")
 
 
 if __name__ == "__main__":

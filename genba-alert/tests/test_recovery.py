@@ -100,7 +100,7 @@ class BaseRestart(unittest.TestCase):
         return BaseLink(hub, self.radio, mock.Mock(), KEY, 1, Counter(), lambda: self.now, path=self.path)
 
     def test_alert_and_confirmations_survive(self):
-        quake = Alert("eew|1", 2, "地震です", regions=("甲",))
+        quake = Alert("eew|1", 2, "地震です", regions=("甲",), info=(("規模", "M6.0"),))
         first = self.link()
         first.on_alert(quake)
         first._reply(1, 1, 5, p.R_SAFE, 90, -60, b"\xff" * 6, "基地局")
@@ -109,6 +109,7 @@ class BaseRestart(unittest.TestCase):
         self.assertTrue(again.resume())
         state = again.hub.state()
         self.assertEqual((state["alert"]["title"], [x["code"] for x in state["people"]]), ("地震です", ["going", "silent"]))
+        self.assertEqual(state["alert"]["info"], [["規模", "M6.0"]])
         first = again
         first._reply(1, 1, 6, p.R_SAFE | p.R_THERE, 90, -60, b"\xff" * 6, "基地局")
         again = self.link()

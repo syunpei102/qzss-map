@@ -93,7 +93,7 @@ class DashboardTest(unittest.TestCase):
         self.hub.start_alert(6, "帰還", True)
         self.hub.heard(Heard(6, 1, 100, "坑口", -70))
         state = self.hub.state()
-        self.assertEqual((state["alert"]["returning"], state["people"][0]["status"]), (True, "受信したが帰還未確認"))
+        self.assertEqual((state["alert"]["returning"], state["people"][0]["status"]), (True, "応答待ち"))
         self.hub.start_alert(7, "地震")
         self.assertFalse(self.hub.state()["alert"]["returning"])
 
