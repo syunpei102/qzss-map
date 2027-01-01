@@ -132,7 +132,12 @@ static uint32_t lights(uint32_t now, bool trouble) {
   bool r = false, g = false; uint32_t next;
   if (alarm_on) { r = now / 250 % 2; next = 250 - now % 250; }
   else if (trouble) { r = g = now / 200 % 2; next = 200 - now % 200; }                 // 設定か無線機の問題
-  else { uint32_t every = me.usb ? 3000 : 10000, at = now % every; bool on = at < 20; g = on && lan_ok; r = on && !lan_ok; next = on ? 20 - at : every - at; }
+  else { uint32_t every = me.usb ? 3000 : 10000, at = now % every;
+    // 緑1回=LANでつながる，緑2回=LoRaでつながる，赤1回=つながらない
+    bool lora = !lan_ok && me.up_ok, first = at < 20, second = lora && at >= 250 && at < 270;
+    g = (first && (lan_ok || lora)) || second; r = first && !lan_ok && !lora;
+    next = first ? 20 - at : second ? 270 - at : lora && at < 250 ? 250 - at : every - at;
+  }
   gpio_set_level(PIN_RED, r); gpio_set_level(PIN_GREEN, g); lit = r || g; return next;
 }
 void app_main(void) {
@@ -175,7 +180,7 @@ void app_main(void) {
     if (stay != locked) { locked = stay; if (stay) esp_pm_lock_acquire(awake); else esp_pm_lock_release(awake); }
     if (!stay) gpio_intr_enable(PIN_AUX);
     if (gpio_get_level(PIN_BUTTON)) gpio_intr_enable(PIN_BUTTON);
-    else { gpio_set_level(PIN_RED, !lan_ok); gpio_set_level(PIN_GREEN, 1); next = 50; }  // 押す間，黄=LANなし，緑=LANあり
+    else { gpio_set_level(PIN_RED, !lan_ok); gpio_set_level(PIN_GREEN, lan_ok || me.up_ok); next = 50; }  // 押す間，緑=LAN，黄=LoRa，赤=つながらない
     if (stay && next > 5) next = 5;
     if (next > 20000) next = 20000;
     if (xQueueReceive(queue, &p, pdMS_TO_TICKS(next)) && p.len) rl_receive(&me, p.data, p.len, 0, true, now_ms());
