@@ -10,6 +10,7 @@
 #include "esp_netif.h"
 #include "esp_pm.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_wifi.h"
 #include "esp_wifi_he.h"
@@ -162,11 +163,16 @@ void app_main(void) {
     gpio_wakeup_enable(pin, GPIO_INTR_LOW_LEVEL); gpio_isr_handler_add(pin, on_pin, (void *)pin);
   }
   esp_sleep_enable_gpio_wakeup(); esp_task_wdt_add(NULL);
-  uint32_t sensed = 0, joined_try = 0, hold_until = 0; bool locked = false;
+  uint32_t checked = now_ms(), sensed = 0, joined_try = 0, hold_until = 0; bool locked = false;
   for (;;) {
     uint32_t now = now_ms(); uint8_t frame[GA_MAX]; int rssi; size_t n; packet p;
     esp_task_wdt_reset(); settings_console(&set);
     uint32_t next = 5000;
+    // LoRaの無線機が止まったら，端末に届かない．起動し直し，直らなければLANの知らせも止めて，基地局の画面に出す
+    if (!usb_host() && set.ready && (ready ? !me.active && !me.asking && !me.sv_on && (e220_suspect() || (now - checked > 1800000 && !e220_busy())) : now - checked > 300000)) {
+      if (!ready || !e220_check(3)) esp_restart();
+      checked = now_ms();
+    }
     if (ready) {
       while ((n = e220_receive(frame, &rssi))) rl_receive(&me, frame, n, rssi, false, now_ms());
       bool usb = gpio_get_level(PIN_USB);

@@ -30,6 +30,8 @@ void settings_try(uint16_t version);
 bool usb_host(void);
 
 bool e220_start(uint8_t channel);     // 設定が違うときだけ書き直す
+bool e220_check(int tries);           // 無線機が答えるかを確かめる．止まっていれば，triesごとに0.5秒ほどかかる
+bool e220_suspect(void);              // 送信が終わらなかった．早めに確かめる
 void e220_listen(bool always);
 void e220_send(const uint8_t *, size_t, bool wor);
 size_t e220_receive(uint8_t out[GA_MAX], int *rssi);   // なければ0

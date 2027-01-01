@@ -13,7 +13,9 @@ enum { SOUND_TEST = GA_KINDS + 1 };              // 音の確認に使う，訓�
 void sound_start(void);
 void sound_alarm(uint8_t kind, bool training);   // 止めるまで，決めた間隔で鳴らす．kind 0で止める
 void sound_once(uint8_t kind);
-void sound_buzz(void);                           // 退避ボタンを受け付けた合図．短く1回震える
+void sound_buzz(int times);                      // 短く震える．1回=退避ボタンを受け付けた，2回=警報が届かない状態になった
+bool sound_broken(void);                         // 音を送れない
+bool sound_stuck(uint32_t now);                  // 音の処理が固まった
 bool sound_playing(void);
 void sound_wake(void);                           // napの間はOSの時計が止まるので，起きたら時刻を見直させる
 uint32_t sound_next(uint32_t now);               // 次に鳴らすまでのms
@@ -25,6 +27,7 @@ size_t lan_receive(uint8_t out[GA_MAX]);         // なければ0
 void lan_trust(void);                            // 今受け取った電文は，基地局の新しいもの．返事の宛先にする
 uint32_t lan_from(void);                          // 最後に受け取った電文の送り元
 void lan_fast(bool);                             // ソフトを受け取る間だけ，Wi-Fiを眠らせない
+void lan_alone(bool);                            // LoRaが使えなくなった，または直った
 void lan_forget(void);                           // 答えがない．全員あてに戻す
 uint32_t lan_tick(uint32_t now, bool active, bool usb);
 void lan_pause(void);

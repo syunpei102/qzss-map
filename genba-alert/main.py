@@ -388,6 +388,8 @@ def main():
                     time.sleep(3 * (terminals.link.relays + 1) + 2)   # 終わりの合図が届くまで待つ
             return
         app = App(config, announcer, terminals=terminals)
+        if terminals:
+            terminals.watch_satellite()
         names = config.get("site", {}).get("prefectures") or ["全国"]
         print(f"📍 対象: {'、'.join(names)}")
 

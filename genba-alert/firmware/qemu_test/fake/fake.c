@@ -28,6 +28,7 @@ static unsigned ms(void) { return esp_timer_get_time() / 1000; }
 
 // ---- 音．本物と同じ速さ(16kHz)で受け取り，中身の確認の値を出す
 enum { ROOM = 1440 };                       // 送り待ちに入る数(6×240)．これがなくなると，音が途切れる
+static volatile int sound_fault;            // 1=音を受け取らない，2=固まる
 static bool on; static uint32_t crc, samples, gaps; static int64_t empty_at;
 AS(esp_err_t, i2s_new_channel, const i2s_chan_config_t *c, i2s_chan_handle_t *tx, i2s_chan_handle_t *rx) { *tx = (void *)1; return ESP_OK; }
 AS(esp_err_t, i2s_channel_init_std_mode, i2s_chan_handle_t h, const i2s_std_config_t *c) {
@@ -40,6 +41,8 @@ AS(esp_err_t, i2s_channel_disable, i2s_chan_handle_t h) {
 }
 AS(esp_err_t, i2s_channel_write, i2s_chan_handle_t h, const void *d, size_t n, size_t *done, uint32_t wait) {
   if (!on) printf("@bad write while off\n");
+  if (sound_fault == 1) { vTaskDelay(pdMS_TO_TICKS(wait)); *done = 0; return ESP_ERR_TIMEOUT; }
+  while (sound_fault == 2) vTaskDelay(100);                            // 固まる
   int64_t now = esp_timer_get_time();
   if (!samples) printf("@sound t=%u\n", ms());
   if (samples && now > empty_at) gaps++;
@@ -115,12 +118,28 @@ ssize_t __wrap_lwip_recvfrom(int s, void *d, size_t n, int f, struct sockaddr *a
   return got;
 }
 
+// ---- LoRaの無線機．設定に答えるだけで，電波は出さない
+static volatile bool lora = true; static uint8_t says[9]; static int says_n;
+int __real_uart_write_bytes(uart_port_t p, const void *d, size_t n); int __real_uart_read_bytes(uart_port_t p, void *d, uint32_t n, TickType_t w);
+int __wrap_uart_write_bytes(uart_port_t p, const void *d, size_t n) {
+  if (p != UART_NUM_1) return __real_uart_write_bytes(p, d, n);
+  const uint8_t *c = d; static uint8_t kept[6]; says_n = 0;
+  if (lora && n == 9 && c[0] == 0xC0) memcpy(kept, c + 3, 6);
+  if (lora && n >= 3 && (c[0] == 0xC0 || c[0] == 0xC1)) { says[0] = 0xC1; says[1] = 0; says[2] = 6; memcpy(says + 3, kept, 6); says_n = 9; }
+  return n;
+}
+int __wrap_uart_read_bytes(uart_port_t p, void *d, uint32_t n, TickType_t w) {
+  if (p != UART_NUM_1) return __real_uart_read_bytes(p, d, n, w);
+  int got = says_n; says_n = 0; if (got) memcpy(d, says, got); else if (w) vTaskDelay(w); return got;
+}
 // ---- USBの代わりに，試験のプログラムとつなぐ
 static void command(const char *s) {
   int v = 0; const char *space = strchr(s, ' '); if (space) v = atoi(space + 1);
   if (!strncmp(s, "button", 6)) { button_up = v; if (!v && irq[2] && handler[2]) handler[2](arg_of[2]); }
   else if (!strncmp(s, "battery", 7)) battery_mv = v;
   else if (!strncmp(s, "usb", 3)) usb = v;
+  else if (!strncmp(s, "sound", 5)) sound_fault = v;
+  else if (!strncmp(s, "lora", 4)) lora = v;
   else if (!strncmp(s, "wifi", 4)) { away = !v; if (away) leave(); else up(); }
   printf("@did %s\n", s);
 }

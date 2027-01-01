@@ -5,6 +5,7 @@
 ソフトには管理者の署名が要る．現場の基地局と端末が持つのは公開鍵(release.pub)だけなので，盗まれても偽のソフトは配れない．
 """
 import hashlib
+import collections
 import json
 import os
 import secrets
@@ -109,7 +110,9 @@ class Updater:
             self.sock = socket.create_server((host, port))
         except OSError as e:                    # 警報には関係ないので，止めない
             self.trouble = f"更新の受け渡しを始められません: {e}"
-        link.on_version = self.on_version
+        # 警報の処理(link)は，知らせを置いていくだけで，こちらを待たない．待つと，互いに待ち合って警報が止まる
+        self.inbox = collections.deque(maxlen=1000)
+        link.on_version = lambda *news: self.inbox.append(news)
 
     def jobs(self):
         return [self._serve_forever, self._tick_forever, *([self._look_forever] if self.feed else [])] if self.sock else []
@@ -198,6 +201,7 @@ class Updater:
                 raise ValueError("更新の受け渡しの準備ができていません")
             if self.link.active:
                 raise ValueError("警報や帰還命令が出ている間は，更新できません")
+            self._drain()
             if self.now or self.queue:
                 raise ValueError("もう更新しています")
             self.images = self.find()
@@ -211,6 +215,7 @@ class Updater:
 
     def state(self):
         with self.lock:
+            self._drain()
             if self.looked is None or self.clock() - self.looked > 10:
                 self.looked, self.newest = self.clock(), {b: i.version for b, (i, _) in self.find().items()}
             rows = []
@@ -230,7 +235,11 @@ class Updater:
                         available=any(r["newer"] for r in rows), note=self.note, checked=self.checked, rows=rows)
 
     # ---- 1台ずつ進める
-    def on_version(self, terminal, board, version, state, detail):
+    def _drain(self):
+        while self.inbox:
+            self._on_version(*self.inbox.popleft())
+
+    def _on_version(self, terminal, board, version, state, detail):
         with self.lock:
             self.seen[terminal] = (board, version, state, detail, self.clock())
             w = self.now
@@ -268,6 +277,7 @@ class Updater:
 
     def tick(self):
         with self.lock:
+            self._drain()
             if not self.now:
                 if not self.queue:
                     return self._ask_versions()

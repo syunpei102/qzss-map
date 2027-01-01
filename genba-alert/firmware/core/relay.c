@@ -50,6 +50,9 @@ static int put(relay *r, uint8_t type, uint8_t hops, uint8_t origin, uint8_t via
   rl_post *p = &r->post[i]; *p = (rl_post){.type = type, .hops = hops, .origin = origin, .via = via, .len = len, .at = at};
   memcpy(p->data, body, len); return i;
 }
+// 警報を端末へ届けられる状態でなければtrue．基地局が止まっているのに，代わりに「正常」と答えない
+static bool blind(const relay *r) { return r->told_blind || (!r->lan_ok && !r->up_ok && (!r->met || r->ask_miss >= 3)); }
+static void linked(relay *r, const ga_frame *f) { r->met = true; r->ask_miss = 0; if (f->len >= 6) r->told_blind = f->body[4] & GA_BLIND; }
 static void lan_state(relay *r, bool ok) { if (ok != r->lan_ok) { r->lan_ok = ok; show(r); } }
 
 void rl_init(relay *r, rl_io io, const uint8_t key[GA_KEY], uint8_t site, uint8_t index, uint32_t ctr, uint16_t alert, uint32_t now) {
@@ -74,6 +77,7 @@ static void take_alert(relay *r, const ga_alert *a, int who, uint32_t now) {
     if (a->flags & GA_F_END && who <= 0) { r->alert = *a; r->zero = now; r->pass_at[2] = now + r->index * GA_WOR_SLOT; r->pass_due[2] = true; }
     return;
   }
+  r->met = true;
   if (who == 0) { r->up = 0; r->up_ok = true; }
   if (newer == 0 && a->round == r->alert.round && a->flags == r->alert.flags) return;   // もう予定に入れた
   if (newer > 0) {
@@ -144,7 +148,7 @@ void rl_receive(relay *r, const uint8_t *data, size_t len, int rssi, bool from_l
   uint8_t level = rssi < -254 ? 2 : rssi > 0 ? 255 : (uint8_t)(rssi + 256);
   if (from_lan) {
     if (f.sender) return;
-    if (f.type == GA_LANACK && f.len == 4) {
+    if (f.type == GA_LANACK && f.len >= 4) {
       uint32_t c = ga_u16(f.body) | (uint32_t)ga_u16(f.body + 2) << 16;
       if (r->report_ctr && c == r->report_ctr) {
         for (int i = 0; i < r->sent_n; i++) {
@@ -155,7 +159,7 @@ void rl_receive(relay *r, const uint8_t *data, size_t len, int rssi, bool from_l
       }
       for (int i = 0; i < 6; i++) if (r->post[i].len && r->post[i].ctr && r->post[i].ctr == c) r->post[i].len = 0;
       if (c == r->status_ctr) r->status_ctr = 0;
-      r->lan_miss = 0; lan_state(r, true); return;
+      r->lan_miss = 0; linked(r, &f); lan_state(r, true); return;
     }
     uint8_t c[4] = {f.ctr, f.ctr >> 8, f.ctr >> 16, f.ctr >> 24};
     lan(r, GA_LANACK, c, 4);            // 2度目でも返す．基地局が送り直すのを止めるため
@@ -173,7 +177,7 @@ void rl_receive(relay *r, const uint8_t *data, size_t len, int rssi, bool from_l
         for (int i = 2; i + 4 <= r->ask_len; i += 4) {   // 届いた分だけ消す．そのあと新しく聞いたものは残す
           uint8_t *b = r->beats[r->ask[i] - 1]; if (!memcmp(b, r->ask + i + 1, 3)) b[0] = GA_NONE;
         }
-        r->ask_miss = 0; r->asking = false; r->up = who; r->up_ok = true; r->up_usb = f.len >= 6 && f.body[4] & GA_R_USB; r->up_hops = f.len >= 6 ? f.body[5] : 0;
+        linked(r, &f); r->asking = false; r->up = who; r->up_ok = true; r->up_usb = f.len >= 6 && f.body[4] & GA_R_USB; r->up_hops = f.len >= 6 ? f.body[5] : 0;
         listen(r);
       }
     } else if (f.type == GA_ACK && r->active && f.len >= 3 && f.len <= sizeof r->ack && ga_u16(f.body) == r->alert.alert) {
@@ -263,7 +267,7 @@ uint32_t rl_tick(relay *r, uint32_t now) {
   if (r->ack_due && DUE(r->ack_at, now)) { r->ack_due = false; radio(r, GA_ACK, r->ack, r->ack_len, false); return 1; }
   if (r->offer_due && DUE(r->offer_at, now)) {              // 預かったと答える
     uint32_t c = r->offer_ctr; r->offer_due = false;
-    uint8_t k[6] = {c, c >> 8, c >> 16, c >> 24, r->usb ? GA_R_USB : 0, distance(r)};
+    uint8_t k[6] = {c, c >> 8, c >> 16, c >> 24, (r->usb ? GA_R_USB : 0) | (blind(r) ? GA_BLIND : 0), distance(r)};
     radio(r, GA_LANACK, k, 6, false); return 1;
   }
   if (r->asking && DUE(r->ask_end, now)) {
@@ -283,8 +287,8 @@ uint32_t rl_tick(relay *r, uint32_t now) {
   }
   if (post(r, now)) return 1;
   for (int i = 0; i < 8; i++) if (r->answer[i].terminal && DUE(r->answer[i].at, now)) {
-    uint8_t c[5] = {r->answer[i].terminal, r->active ? r->alert.alert : 0, r->active ? r->alert.alert >> 8 : 0, r->alert.kind, r->alert.flags};
-    r->answer[i].terminal = 0; radio(r, GA_BEATACK, c, 5, false); return 1;
+    uint8_t c[6] = {r->answer[i].terminal, r->active ? r->alert.alert : 0, r->active ? r->alert.alert >> 8 : 0, r->alert.kind, r->alert.flags, blind(r) ? GA_BLIND : 0};
+    r->answer[i].terminal = 0; radio(r, GA_BEATACK, c, 6, false); return 1;
   }
   if (r->active) {
     if (DUE(r->lan_at, now)) {

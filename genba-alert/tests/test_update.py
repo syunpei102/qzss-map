@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from functools import partial
@@ -143,6 +144,26 @@ class UpdateTest(unittest.TestCase):
         self.now += 100
         self.up.tick()
         self.assertEqual(len(self.sent), 1)
+
+    def test_update_never_blocks_an_alert(self):
+        """更新の処理が何をしていても，警報の側は待たされない(互いに待ち合って止まったことがある)．"""
+        from base_link import BaseLink, Counter
+        from dashboard import Hub
+        import protocol as p
+        quiet = types.SimpleNamespace(send=lambda *a: None, people=lambda *a: None, known={})
+        link = BaseLink(Hub({1: "甲"}, {"基地局": (0, 0)}), quiet, quiet, bytes(16), 1, Counter(), time.monotonic)
+        up = update.Updater(link, self.home, 0, "", "127.0.0.1")
+        self.addCleanup(up.sock.close)
+        done = threading.Event()
+
+        def alert():
+            link.receive(p.seal(bytes(16), p.VERSION, 1, 1, 1, struct.pack("<BHBB", 2, 1, 0, 0)), relay=1 - p.RELAY)
+            link.start(p.QUAKE, "試験")
+            done.set()
+        with up.lock:                                          # 更新の処理が，鍵を持ったまま止まっている
+            threading.Thread(target=alert, daemon=True).start()
+            self.assertTrue(done.wait(5))
+        self.assertEqual(up.state()["rows"][0]["version"], 1)
 
     def test_silent_terminal_and_alert(self):
         self.release(2)

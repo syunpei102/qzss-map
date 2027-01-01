@@ -128,6 +128,7 @@ class BaseLink:
         self.path = path                              # 今の警報を残すファイル
         self.ended_at, self.end_told = None, {}       # 警報を終えた時刻と，端末ごとに終わりを伝え直した時刻
         self.said = {}                                # (端末, 番号) -> 初めて聞いた時刻
+        self.blind = lambda: False                    # 衛星を受信できていないか．main.pyが入れる
         self.on_version = None                        # 端末のソフトの版と，更新のようす．update.pyが入れる
 
     # ---- 送る
@@ -332,7 +333,7 @@ class BaseLink:
                 if frame.type == p.LANACK:
                     self.lan_wait.pop((index, *struct.unpack("<I", frame.body)), None) if len(frame.body) == 4 else None
                     return True
-                self.lan.send(self._seal(p.LANACK, struct.pack("<I", frame.ctr)), index)
+                self.lan.send(self._lanack(frame.ctr), index)
             if not (from_relay or frame.sender in self.hub.names):
                 if 1 <= frame.sender <= p.MAX_TERMINALS:  # 鍵は合っている．画面に出ないまま「届いた」と思わせない
                     self.hub.troubles["未登録"] = f"登録していない端末({frame.sender}番)が動いています．この端末の確認は画面に出ません"
@@ -345,7 +346,7 @@ class BaseLink:
                 self._from_relay(frame, index, "LoRa" if relay is None else "LAN")
                 if relay is None and not self.active and (frame.type == p.STATUS or frame.type == p.HOP and frame.body[:1] == b"\xff"):
                     # LANのない中継機に，ここへ直接届くと知らせる
-                    self._at(self.clock() + 0.2, lambda: self.radio.send(self._seal(p.LANACK, struct.pack("<I", frame.ctr)), False))
+                    self._at(self.clock() + 0.2, lambda: self.radio.send(self._lanack(frame.ctr), False))
             elif frame.type == p.REPLY and len(frame.body) >= 11:
                 number, round_, flags, battery = struct.unpack_from("<HBBB", frame.body)
                 self._reply(number, frame.sender, frame.ctr & 255, flags, battery, rssi, frame.body[5:11], self.names[0], lan)
@@ -392,10 +393,14 @@ class BaseLink:
             if a:
                 self.start(a["kind"], self.hub.title, a["training"], a["alert"])
 
+    def _lanack(self, ctr):
+        return self._seal(p.LANACK, struct.pack("<IBB", ctr, p.BLIND if self.blind() else 0, 0))
+
     def _beatack(self, terminal, lan):
         a = self.active
         flags = p.TRAINING if a and a["training"] else 0
-        frame = self._seal(p.BEATACK, struct.pack("<BHBB", terminal, a["number"] if a else 0, a["kind"] if a else 0, flags))
+        frame = self._seal(p.BEATACK, struct.pack("<BHBBB", terminal, a["number"] if a else 0, a["kind"] if a else 0, flags,
+                                                     p.BLIND if self.blind() else 0))
         if lan:
             self.lan.send(frame, terminal - p.RELAY)
         else:

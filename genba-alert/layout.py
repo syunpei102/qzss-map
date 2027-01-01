@@ -85,10 +85,10 @@ class Layout:
                         odd=[[names[a], names[b]] for a, b in f["odd"]], alone=[names[n] for n in f["alone"]])
 
     def measure(self):
+        seconds = self.link.start_survey()                      # self.lockを持ったまま呼ばない．測り終わった知らせと待ち合い，警報が止まる
+        if not seconds:
+            raise ValueError("警報の間か測っている途中，または中継機が1台のときは測れません")
         with self.lock:
-            seconds = self.link.start_survey()
-            if not seconds:
-                raise ValueError("警報の間か測っている途中，または中継機が1台のときは測れません")
             self.ends = self.link.clock() + seconds
             if self.saved["at"] == -1:
                 self.saved["at"] = None

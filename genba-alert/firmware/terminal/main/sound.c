@@ -1,5 +1,6 @@
 // サイレンと定型の音声．はじめの30秒は続けて，その後は30秒ごとに1回，10分まで鳴らす．
 #include "app.h"
+#include <stdlib.h>
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_system.h"
@@ -10,29 +11,36 @@
 CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(training) CLIP(chime)
 static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {training_a, training_z}, {chime_a, chime_z}};
 enum { SIREN = 0, CHIME = SOUND_TEST + 1 };     // 帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
-enum { STEADY_MS = 30000, EVERY_MS = 30000, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300 };
+enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300 };
 static i2s_chan_handle_t out;
 static TaskHandle_t task;
 static int gain = 240;
 static volatile uint8_t want;
-static volatile bool drill, once, playing, buzz;
+static volatile bool drill, once, playing, broken;    // broken=音を送れない．次に最後まで鳴らせるまで残す
+static bool failed;                                    // 今の1回で，音を送れなかった
+static volatile uint8_t buzz;                          // 震わせる回数
+static volatile uint32_t pulse;                        // 音の処理が最後に進んだ時刻
 static volatile uint32_t began, next_at, serial;
 
 static bool play(int c, uint32_t mine) {
   int16_t buf[256]; size_t done;
+  if (!out) { failed = broken = true; return false; }
   for (const uint8_t *p = clips[c][0]; p < clips[c][1];) {
     if (mine != serial) return false;             // 止められたか，新しい警報が来た
     int n = 0; for (; n < 256 && p < clips[c][1]; n++) buf[n] = (*p++ - 128) * gain;
-    i2s_channel_write(out, buf, n * 2, &done, portMAX_DELAY);
+    if (i2s_channel_write(out, buf, n * 2, &done, 1000) != ESP_OK) { failed = broken = true; return false; }   // 待ち続けて固まらない
+    pulse = now_ms();
   }
   return true;
 }
-static void rest(int ms) { for (; ms > 0 && !want; ms -= 10) vTaskDelay(pdMS_TO_TICKS(10)); }   // 次の警報が来たら，すぐやめる
+static void rest(int ms) { for (; ms > 0 && !want; ms -= 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); } }   // 次の警報が来たら，すぐやめる
 static void run(void *arg) {
   for (;;) {
     if (buzz) {                                    // 警報の振動と区別できるよう，止めてから1回だけ震わせる
-      playing = true; buzz = false; rest(STILL_MS);
-      if (!want) { gpio_set_level(PIN_MOTOR, 1); rest(BUZZ_MS); gpio_set_level(PIN_MOTOR, 0); }
+      int times = buzz; pulse = now_ms(); playing = true; buzz = 0;
+      for (; times > 0 && !want; times--) {
+        rest(STILL_MS); if (!want) { gpio_set_level(PIN_MOTOR, 1); rest(BUZZ_MS); gpio_set_level(PIN_MOTOR, 0); }
+      }
       playing = false; continue;
     }
     if (!want) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }
@@ -40,12 +48,18 @@ static void run(void *arg) {
     if (!once && now - began > LIMIT_MS) { want = 0; continue; }
     int32_t wait = next_at - now;
     if (wait > 0) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait)); continue; }
-    playing = true; gpio_set_level(PIN_MOTOR, 1);
-    i2s_channel_enable(out); gpio_set_level(PIN_AMP, 1); vTaskDelay(pdMS_TO_TICKS(10));
+    pulse = now; playing = true; failed = false; gpio_set_level(PIN_MOTOR, 1);
+    if (out) i2s_channel_enable(out);
+    gpio_set_level(PIN_AMP, 1); vTaskDelay(pdMS_TO_TICKS(10));
     bool whole = play(want == GA_RETURN ? CHIME : SIREN, mine) && (!drill || play(SOUND_TEST, mine)) && play(want, mine);
-    if (whole) vTaskDelay(pdMS_TO_TICKS(120));   // たまっている分を鳴らし切る
-    gpio_set_level(PIN_AMP, 0); i2s_channel_disable(out); gpio_set_level(PIN_MOTOR, 0);
-    if (whole) { if (once) want = 0; else next_at = now_ms() - began < STEADY_MS ? now_ms() + 300 : now_ms() + EVERY_MS; }
+    if (whole) { vTaskDelay(pdMS_TO_TICKS(120)); broken = false; }   // たまっている分を鳴らし切る
+    bool bad = failed && mine == serial;
+    if (bad) for (int ms = 0; ms < SHAKE_MS && mine == serial; ms += 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); }   // 音の代わりに，振動だけで知らせる
+    gpio_set_level(PIN_AMP, 0);
+    if (out) i2s_channel_disable(out);
+    gpio_set_level(PIN_MOTOR, 0);
+    if (bad && mine == serial) { if (once) want = 0; else next_at = now_ms() + 1000; }
+    else if (whole) { if (once) want = 0; else next_at = now_ms() - began < STEADY_MS ? now_ms() + 300 : now_ms() + EVERY_MS; }
     playing = false;
   }
 }
@@ -54,13 +68,14 @@ void sound_start(void) {
   gpio_config_t g = {.pin_bit_mask = 1ULL << PIN_AMP | 1ULL << PIN_MOTOR, .mode = GPIO_MODE_OUTPUT};
   gpio_set_level(PIN_AMP, 0); gpio_set_level(PIN_MOTOR, 0); gpio_config(&g);
   i2s_chan_config_t c = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER); c.auto_clear = true;
-  ESP_ERROR_CHECK(i2s_new_channel(&c, &out, NULL));
+  if (i2s_new_channel(&c, &out, NULL) != ESP_OK) out = NULL;      // 音が使えなくても，振動と光と返事は動かす
   i2s_std_config_t s = {.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(16000),
     .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
     .gpio_cfg = {.mclk = I2S_GPIO_UNUSED, .bclk = PIN_BCLK, .ws = PIN_LRCLK, .dout = PIN_DIN, .din = I2S_GPIO_UNUSED}};
   s.slot_cfg.slot_mask = I2S_STD_SLOT_BOTH;
-  ESP_ERROR_CHECK(i2s_channel_init_std_mode(out, &s));
-  xTaskCreate(run, "sound", 4096, NULL, 10, &task);
+  if (out && i2s_channel_init_std_mode(out, &s) != ESP_OK) { i2s_del_channel(out); out = NULL; }
+  broken = !out;
+  if (xTaskCreate(run, "sound", 4096, NULL, 10, &task) != pdPASS) abort();   // 起動し直す
 }
 static void begin(uint8_t kind, bool training, bool single) {
   want = 0; drill = training; once = single; began = next_at = now_ms(); serial++; want = kind; xTaskNotifyGive(task);
@@ -68,6 +83,12 @@ static void begin(uint8_t kind, bool training, bool single) {
 void sound_alarm(uint8_t kind, bool training) { begin(kind, training, false); }
 void sound_once(uint8_t kind) { begin(kind, false, true); }
 void sound_wake(void) { if (want) xTaskNotifyGive(task); }
-void sound_buzz(void) { buzz = true; xTaskNotifyGive(task); }
+void sound_buzz(int times) { buzz = times; xTaskNotifyGive(task); }
+bool sound_broken(void) { return broken; }
+// 鳴らしている途中か，鳴らす時刻を過ぎているのに，5秒間進んでいない
+bool sound_stuck(uint32_t now) {
+  const bool due = want && (int32_t)(now - next_at) > STUCK_MS;
+  return (playing || due) && (int32_t)(now - pulse) > STUCK_MS;
+}
 bool sound_playing(void) { return playing || buzz || (want && (int32_t)(next_at - now_ms()) < 50); }
 uint32_t sound_next(uint32_t now) { if (!want) return 60000; int32_t d = next_at - now; return d < 1 ? 1 : d; }

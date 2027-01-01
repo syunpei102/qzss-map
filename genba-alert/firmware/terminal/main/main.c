@@ -23,6 +23,14 @@ static terminal me;
 static bool looking, radio, lan;             // radio=LoRaの無線機が動く，lan=現場のWi-Fiも使う
 static TaskHandle_t self;
 static bool rang;                            // 新しい警報で鳴り始めた
+#ifndef LORA_CHECK_MS
+#define LORA_CHECK_MS 1800000                  // LoRaの無線機が答えるかを確かめる間隔
+#define LORA_RETRY_MS 300000                   // 止まっているとき，直ったかを確かめる間隔
+#endif
+#ifndef ALONE_MS
+#define ALONE_MS 60000
+#endif
+enum { AGAIN_MS = 1800000 };                   // 警報が届かない状態が続いたら震えるまでと，次に震えるまで
 #ifndef PROVE_MS
 #define PROVE_MS 600000                        // 新しいソフトで，基地局と話せるのを待つ時間
 #endif
@@ -70,9 +78,10 @@ static uint32_t lights(uint32_t now, bool charging, bool full, bool trouble) {
   }
   if (full) { light(false, true, false); return 1000; }
   if (charging) { light(false, now % 2000 < 1000, trouble && now % 2000 >= 1000); return 1000 - now % 1000; }   // つながらなければ青と交互
-  uint32_t every = 30000, at = now % every;            // 待っている間は，30秒に1回だけ短く光る
-  bool low = me.battery <= 20;                         // 赤=電池が少ない，青=つながらない，緑=正常
-  light(at < 15 && low, at < 15 && !trouble && !low, at < 15 && trouble);
+  uint32_t every = trouble ? 5000 : 30000, at = now % every;   // 待っている間は，30秒に1回だけ短く光る．警報が届かないときは5秒に1回
+  bool low = me.battery <= 20;                         // 赤=電池が少ない，青=警報が届かない，緑=正常
+  if (low && trouble) low = now / every % 2;           // 両方なら，赤と青を交互に
+  light(at < 15 && low, at < 15 && !trouble && !low, at < 15 && trouble && !low);
   return at < 15 ? 15 - at : every - at;
 }
 static void nap(uint32_t ms) {
@@ -124,15 +133,19 @@ void app_main(void) {
     gpio_isr_handler_add(PIN_BUTTON, on_pin, (void *)PIN_BUTTON);
   }
   uint32_t full_until = 0; bool was_charging = false, stuck = false, was_busy = false;
+  uint32_t checked = now_ms(), alone_at = 0, shaken = 0; bool shook = false;
   uint32_t pressed = 0, sensed = 0, awake_until = now_ms() + 3000; bool held = false;
   for (;;) {
     uint32_t now = now_ms(); uint8_t frame[GA_MAX]; int rssi; size_t n; ga_near near[2];
     esp_task_wdt_reset();
     if (settings_console(&set)) sound_once(1);
     if (ota_proving()) {                               // 新しいソフトの試し運転．基地局と話せたら確定，10分たっても話せなければ前に戻す
-      if (lan && lan_met() && (radio || !set.lora)) ota_proven(); else if (now - born > PROVE_MS && !me.active) ota_give_up();
+      if (lan && lan_met() && (radio || !set.lora) && !sound_broken()) ota_proven(); else if (now - born > PROVE_MS && !me.active) ota_give_up();
     }
-    if (!works) {                         // 設定がまだか，無線機の故障．青を速く点滅
+    if (sound_stuck(now)) esp_restart();               // 起動し直し，警報の途中なら，次の呼びかけで鳴り直す
+    if (!works) {
+      if (set.ready && set.lora && !usb_host() && now - born > LORA_RETRY_MS) esp_restart();    // 無線機が直っていないか，起動から試す
+      // 設定がまだか，無線機の故障．青を速く点滅
       light(false, false, now / 200 % 2); if (usb_host()) vTaskDelay(pdMS_TO_TICKS(20)); else { light(false, false, now / 3000 % 2); nap(3000); } continue;
     }
     if (radio && e220_busy()) awake_until = now + 60;
@@ -148,7 +161,7 @@ void app_main(void) {
       if (!pressed) { pressed = now | 1; held = false; ota_seen(); }
       if (!held && now - pressed >= 2000) {
         held = true; tm_sense(&me, battery_percent(), true, charging);
-        if (me.active) { tm_hold(&me, now); sound_buzz(); } else sound_once(SOUND_TEST);   // 警報がないときは，音の確認
+        if (me.active) { tm_hold(&me, now); sound_buzz(1); } else sound_once(SOUND_TEST);   // 警報がないときは，音の確認
       }
       if (now - pressed > 15000 && !stuck) { stuck = true; gpio_wakeup_disable(PIN_BUTTON); }   // 押されたままなら，眠って電池を守る
     } else {
@@ -172,11 +185,30 @@ void app_main(void) {
       }
       was_lost = me.lost;
     }
+    // LoRaの無線機が，使っている途中で止まっていないか．警報の間は，じゃまをしない
+    if (set.lora && !me.active && !me.beat_wait && !ota_busy() && !sound_playing() && !(radio && e220_busy() && !e220_suspect())) {
+      uint32_t t = now_ms();
+      if (t - checked > (radio ? LORA_CHECK_MS : LORA_RETRY_MS) || (radio && e220_suspect())) {
+        bool ok = e220_check(radio ? 3 : 1); checked = now_ms();
+        if (ok != radio) {
+          radio = ok; me.lan_only = !radio; if (lan) lan_alone(!radio);
+          if (radio) gpio_wakeup_enable(PIN_AUX, GPIO_INTR_LOW_LEVEL);
+          else { gpio_wakeup_disable(PIN_AUX); if (lan) gpio_intr_disable(PIN_AUX); }              // 止まった無線機に，起こされ続けない
+          if (lan && radio) gpio_isr_handler_add(PIN_AUX, on_pin, (void *)PIN_AUX);
+        }
+      }
+    }
+    me.lan_met = lan && lan_met();
+    tm_fault(&me, (sound_broken() ? GA_R_MUTE : 0) | (set.lora && !radio ? GA_R_NOLORA : 0), now_ms());
     if (ota_busy() != was_busy) { was_busy = !was_busy; lan_fast(was_busy); }
     uint8_t news[5]; if (lan && lan_met() && ota_report(news)) tm_say(&me, GA_VERSION, news, sizeof news);
     if (ota_written() && !me.active && !sound_playing()) { vTaskDelay(pdMS_TO_TICKS(300)); esp_restart(); }
     // LoRaをつけた端末では，無線機の故障も青で知らせる．試作機では，基地局からの答えがあるかを見る
-    bool trouble = set.lora && !radio ? true : me.lost || (!radio && !lan_met());
+    bool trouble = sound_broken() || (set.lora && !radio) || me.lost || me.blind || (!radio && !lan_met());
+    // 光だけでは気づきにくい．1分続いたら，2回震えて知らせる
+    if (!trouble) alone_at = 0; else if (!alone_at) { alone_at = now_ms() | 1; shook = false; }
+    if (alone_at && !shook && !me.active && !ota_busy() && (int32_t)(now_ms() - alone_at) > ALONE_MS &&
+        (!shaken || now_ms() - shaken + 1 > AGAIN_MS)) { shook = true; shaken = now_ms() | 1; sound_buzz(2); }
     uint32_t next = tm_tick(&me, now_ms()), other = lights(now_ms(), charging, full_until, trouble);
     if (lan_next < next) next = lan_next;
     if (other < next) next = other;

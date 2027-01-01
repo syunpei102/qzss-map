@@ -6,6 +6,7 @@ import random
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 
@@ -117,6 +118,30 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(len(self.layout.state()["shape"]), 3)
         self.link.start_survey = lambda: 0
         self.assertEqual(self.ask("POST", "/api/layout", dict(do="measure"))[0], 400)
+
+
+
+class LockTest(unittest.TestCase):
+    def test_measuring_never_blocks_an_alert(self):
+        """測り始めるときと，測り終わった知らせが重なっても，互いに待ち合わない．"""
+        hub = Hub({1: "甲"}, {"基地局": (0, 0)})
+        link = types.SimpleNamespace(survey=None, clock=time.monotonic, on_survey=None)
+        with tempfile.TemporaryDirectory() as folder:
+            layout = Layout(hub, link, folder)
+            free = []
+
+            def start():
+                def other():                                  # 測り終わった知らせの側
+                    free.append(layout.lock.acquire(timeout=1))
+                    if free[-1]:
+                        layout.lock.release()
+                t = threading.Thread(target=other)
+                t.start()
+                t.join()
+                return 10
+            link.start_survey = start
+            layout.measure()
+            self.assertEqual(free, [True])
 
 
 if __name__ == "__main__":

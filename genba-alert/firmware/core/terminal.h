@@ -25,12 +25,15 @@ typedef struct {
   tm_state state;
   bool active, moving, usb, link_ok;
   bool lost;                        // 基地局からも中継機からも，続けて答えがない．正しい答えが来るまで消さない
+  bool blind;                       // 答えはあるが，衛星を受信できないか，基地局への道がない
+  bool lan_met;                     // 現場のWi-Fiで，基地局と話せている．呼ぶ側が入れる
+  uint8_t faults;                   // GA_R_MUTE，GA_R_NOLORA
   bool lan_only;                    // LoRaがなく，現場のWi-Fiだけで待つ．tm_initのあとに入れる
   uint8_t battery;
   ga_window from[1 + GA_RELAYS];
   ga_near near[2];
   uint32_t near_at, fixed_at;       // 次に調べる時刻と，最後に場所が分かった時刻
-  uint32_t alarm_at, reply_at, safe_at, window_end, quiet_at, beat_at, beat_wait, check_at;
+  uint32_t alarm_at, reply_at, safe_at, window_end, quiet_at, beat_at, beat_wait, check_at, lora_at, base_at;
   uint8_t safe_tries, beat_tries;
   bool answered, reply_due, safe_due, listening, near_due;
 } terminal;
@@ -40,6 +43,7 @@ bool tm_receive(terminal *, const uint8_t *, size_t, uint32_t now);   // 基地�
 void tm_near_found(terminal *, const ga_near near[2], uint32_t now);
 void tm_hold(terminal *, uint32_t now);                      // 退避ボタンの2秒長押し
 void tm_sense(terminal *, uint8_t battery, bool moving, bool usb);
+void tm_fault(terminal *, uint8_t faults, uint32_t now);     // 故障の印が変わったら，早めに基地局へ知らせる
 void tm_lan(terminal *, bool up, uint32_t now);              // 現場のWi-Fiにつながった，または切れた
 void tm_say(terminal *, uint8_t type, const uint8_t *body, size_t len);   // Wi-Fiだけで基地局へ知らせる
 uint32_t tm_tick(terminal *, uint32_t now);                  // 次に呼んでほしいまでのms

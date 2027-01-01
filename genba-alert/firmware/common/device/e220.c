@@ -14,6 +14,8 @@ static int mode = -1, resting = NORMAL;
 static uint8_t in[GA_MAX + 1];
 static size_t in_len;
 static uint32_t in_at;
+static uint8_t air;                   // チャンネル
+static bool suspect;
 
 static bool ready(int ms) {           // AUXがHighなら，手が空いている
   for (int i = 0; i < ms; i += 2) { if (gpio_get_level(PIN_AUX)) return true; vTaskDelay(pdMS_TO_TICKS(2)); }
@@ -39,12 +41,17 @@ bool e220_start(uint8_t channel) {
   ESP_ERROR_CHECK(uart_driver_install(PORT, 1024, 0, 0, NULL, 0));
   ESP_ERROR_CHECK(uart_param_config(PORT, &u));
   ESP_ERROR_CHECK(uart_set_pin(PORT, PIN_LORA_TX, PIN_LORA_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
-  vTaskDelay(pdMS_TO_TICKS(200)); set_mode(CONFIG);
+  vTaskDelay(pdMS_TO_TICKS(200)); air = channel; return e220_check(3);
+}
+bool e220_check(int tries) {
+  suspect = false;
+  if (!ready(tries > 1 ? 1500 : 100)) return false;      // 忙しいまま戻らない
+  set_mode(CONFIG);
   // 宛先FFFF，9600bps・SF9/125kHz，200バイト・13dBm，チャンネル，強さをつける・起こす周期1秒，暗号なし(HMACで確かめる)
-  const uint8_t want[8] = {0xFF, 0xFF, 0x70, 0x01, channel, 0x81, 0, 0};
+  const uint8_t want[8] = {0xFF, 0xFF, 0x70, 0x01, air, 0x81, 0, 0};
   uint8_t got[11] = {0}, write[11] = {0xC0, 0x00, 0x06};
   bool ok = false;
-  for (int i = 0; i < 3 && !ok; i++) {
+  for (int i = 0; i < tries && !ok; i++) {
     // 鍵(06，07)は読み出せないので，読めるところだけを比べる
     if (!command((uint8_t[]){0xC1, 0x00, 0x06}, 3, got, 9)) continue;
     if (memcmp(got + 3, want, 6)) {   // 書き込みの回数に限りがあるので，違うときだけ書く
@@ -53,15 +60,16 @@ bool e220_start(uint8_t channel) {
     } else ok = true;
   }
   if (!ok) ESP_LOGE(TAG, "無線機から答えがありません．配線を確かめてください");
-  set_mode(resting); uart_flush_input(PORT);
+  set_mode(resting); uart_flush_input(PORT); in_len = 0;
   return ok;
 }
+bool e220_suspect(void) { return suspect; }
 void e220_listen(bool always) { resting = always ? NORMAL : WOR_LISTEN; set_mode(resting); }
 void e220_send(const uint8_t *data, size_t len, bool wor) {
   set_mode(wor ? WOR_SEND : NORMAL);
   uart_write_bytes(PORT, data, len); uart_wait_tx_done(PORT, pdMS_TO_TICKS(400));
   vTaskDelay(pdMS_TO_TICKS(10));
-  if (!ready(4000)) ESP_LOGW(TAG, "送信が終わりません");
+  if (!ready(4000)) { suspect = true; ESP_LOGW(TAG, "送信が終わりません"); }
   set_mode(resting);
 }
 bool e220_busy(void) { return in_len || !gpio_get_level(PIN_AUX); }

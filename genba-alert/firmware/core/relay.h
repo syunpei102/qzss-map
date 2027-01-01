@@ -41,6 +41,7 @@ typedef struct {
   uint32_t quiet_to;                    // 前の送信が終わるまで
   // LANがないときの，基地局への道
   uint8_t up, up_hops;                  // 渡す相手(0は基地局)と，その先の回数
+  bool met, told_blind;                 // 基地局への道が一度でもできた，基地局の方から「衛星を受信できない」と聞いた
   bool up_ok, up_usb, asking;           // 相手がUSBで動くなら，起こす合図はいらない
   uint8_t ask_miss, ask_len, ask_to, ask[2 + 40 * 4]; uint32_t ask_ctr, ask_end;
   uint32_t offer_ctr, offer_at; uint8_t offer_who, offer_post; bool offer_due, offer_any;

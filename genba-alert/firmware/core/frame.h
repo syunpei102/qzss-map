@@ -36,7 +36,9 @@
 enum { GA_ALERT = 1, GA_REPLY, GA_ACK, GA_BEAT, GA_BEATACK, GA_REPORT, GA_STATUS, GA_LANACK,
        GA_HOP, GA_SURVEY, GA_RANGES, GA_VERSION, GA_UPDATE };                     // あとの2つは，ソフトの更新．Wi-Fiだけで使う
 enum { GA_F_TRAINING = 1, GA_F_END = 2 };                                       // 警報の印
-enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16, GA_R_ACTIVE = 32 };
+enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN = 16, GA_R_ACTIVE = 32,
+       GA_R_MUTE = 64, GA_R_NOLORA = 128 };                                       // 端末の故障: 音が出ない，LoRaの無線機が動かない
+enum { GA_BLIND = 64 };                            // BEATACKとLANACKの印．衛星を受信できないか，基地局への道がなく，警報が来ない
 
 enum { GA_RETURN = 5, GA_KINDS = 5 };              // 帰還命令と，種類の数
 typedef struct { uint8_t relay, rssi, dist; } ga_near;                          // distは1m単位．255は不明

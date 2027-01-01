@@ -124,6 +124,16 @@ class SystemTest(unittest.TestCase):
         self.folder = folder.name
         register.make_keys(self.folder)
 
+    def test_terminals_are_told_when_the_satellite_is_lost(self):
+        system = SiteSystem(self.config(), mock.Mock(), mock.Mock(), self.folder)
+        self.assertFalse(system.link.blind())                  # 受信機を使わない試作では，いつも正常
+        with mock.patch("site_radio.time.monotonic", return_value=1000.0):
+            system.watch_satellite()
+        for now, seen, blind in ((1100, None, False), (1400, None, True), (1400, 1390, False), (1700, 1390, True)):
+            system.hub.satellite_at = seen
+            with mock.patch("site_radio.time.monotonic", return_value=float(now)):
+                self.assertEqual(system.link.blind(), blind, (now, seen))
+
     def config(self):
         config = alarm.load_config(os.path.join(HERE, "..", "config.example.toml"))
         config["terminals"].update(screen_port=0, relays=[dict(name="資材置場", place=[40, 30])])

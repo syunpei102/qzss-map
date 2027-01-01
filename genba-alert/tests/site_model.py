@@ -38,10 +38,10 @@ def core():
         _core.make.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int,
                                ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32, CALLBACK]
         for name, args in dict(drop=[], receive=[ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint32],
-                               tick=[ctypes.c_uint32], hold=[ctypes.c_uint32], sense=[ctypes.c_int] * 3, on_lan=[ctypes.c_int, ctypes.c_uint32], lost=[], lan_only=[ctypes.c_int], ranged=[ctypes.c_char_p, ctypes.c_int, ctypes.c_uint32],
+                               tick=[ctypes.c_uint32], hold=[ctypes.c_uint32], sense=[ctypes.c_int] * 3, on_lan=[ctypes.c_int, ctypes.c_uint32], lost=[], blind=[], fault=[ctypes.c_int, ctypes.c_uint32], lan_met=[ctypes.c_int], lan_only=[ctypes.c_int], ranged=[ctypes.c_char_p, ctypes.c_int, ctypes.c_uint32],
                                near_found=[ctypes.c_char_p, ctypes.c_uint32]).items():
             getattr(_core, name).argtypes = [ctypes.c_void_p, *args]
-            getattr(_core, name).restype = dict(tick=ctypes.c_uint32, lost=ctypes.c_int).get(name)
+            getattr(_core, name).restype = dict(tick=ctypes.c_uint32, lost=ctypes.c_int, blind=ctypes.c_int).get(name)
     return _core
 
 

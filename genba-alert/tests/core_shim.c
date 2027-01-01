@@ -35,6 +35,9 @@ uint32_t tick(device *v, uint32_t now) { return v->relay ? rl_tick(&v->r, now) :
 void hold(device *v, uint32_t now) { tm_hold(&v->t, now); }
 void on_lan(device *v, int up, uint32_t now) { tm_lan(&v->t, up, now); }
 void say(device *v, int type, const uint8_t *d, int n) { tm_say(&v->t, type, d, n); }
+int blind(device *v) { return v->t.blind; }
+void fault(device *v, int f, uint32_t now) { tm_fault(&v->t, f, now); }
+void lan_met(device *v, int on) { v->t.lan_met = on; }
 int lost(device *v) { return v->t.lost; }
 void lan_only(device *v, int on) { v->t.lan_only = on; }
 void sense(device *v, int battery, int moving, int usb) {

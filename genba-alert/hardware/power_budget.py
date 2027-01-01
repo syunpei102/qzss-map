@@ -88,7 +88,7 @@ BEFORE = dict(work_cycle=0.5, rest_cycle=0.5, work_beat_min=5, rest_beat_min=5,
               sleep_ua=60, blink_ua=20, alarm_min=10)
 # 今のソフト: 単体マイコン，いつも1秒周期，鳴動は区切る．
 # 眠っている回路は，ESP32-C6のlight sleep 約180uA＋電源，動きセンサーなど約20uAの仮定
-AFTER = dict(work_cycle=1, rest_cycle=1, work_beat_min=10, rest_beat_min=30,
+AFTER = dict(work_cycle=1, rest_cycle=1, work_beat_min=10, rest_beat_min=10,
              sleep_ua=200, blink_ua=5, alarm_min=2)
 # 周辺回路も眠らせられたとき(実験的な設定．今は使っていない)
 DEEPER = dict(AFTER, sleep_ua=55)
@@ -97,7 +97,7 @@ DEEPER = dict(AFTER, sleep_ua=55)
 def main():
     cases = [("改良前", BEFORE), ("今のソフト", AFTER), ("もっと深く眠らせられたとき", DEEPER),
              ("今のソフト，毎日10分鳴った場合", dict(AFTER, alarm_min=10)),
-             ("今のソフト，動きの判定が働かない場合", dict(AFTER, rest_beat_min=10))]
+             ("今のソフト，警報が届かない状態が1日続いた場合(青を5秒ごと)", dict(AFTER, blink_ua=30))]
     for name, case in cases:
         use = terminal_day(**case)
         print(f"{name}: 1日{sum(use.values()):.1f}mAh → 1000mAhで約{days(use):.0f}日")

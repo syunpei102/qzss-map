@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import log10
 
 import map_view
+import protocol as p
 import relay_map
 from layout import IMAGE_MAX, image_kind
 from safety_check import NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
@@ -33,11 +34,16 @@ LOG_MAX = 50
 SATELLITE_LOST_S = 300
 
 
+def fault_text(flags):
+    return "．".join(t for bit, t in ((p.R_MUTE, "端末から音が出ません．振動と光だけです"), (p.R_NOLORA, "端末のLoRaが動いていません")) if flags & bit) or None
+
+
 class Hub:
     """無線の受信部と画面の間に立ち，今の状態を持つ．"""
 
     def __init__(self, names, receivers, clock=time.time, demo=False):
         self.names = dict(names)                 # {端末の番号: 名前}
+        self.faults = {}                         # {端末の番号: 故障の印}
         self.terminals = {}                      # {端末の番号: (最後に聞こえた時刻, 電池%)}
         self.receivers = {name: dict(x=x, y=y, link=None, seen=None, battery=None, via=None)
                           for name, (x, y) in receivers.items()}   # x, yは画面の中の位置(0〜100)
@@ -93,6 +99,10 @@ class Hub:
     def terminal_seen(self, terminal, battery, flags=0):
         with self.lock:
             self.terminals[terminal] = (self.clock(), battery)
+            faults = flags & (p.R_MUTE | p.R_NOLORA)
+            if faults & ~self.faults.get(terminal, 0) and terminal in self.names:
+                self._note(f"{self.names[terminal]}: {fault_text(faults)}")
+            self.faults[terminal] = faults
 
     def call_due(self):
         """呼びかける相手を返す．受信部が1秒ごとに呼び，返った番号へ送る．"""
@@ -116,7 +126,7 @@ class Hub:
         with self.lock:
             now, people = self.clock(), []
             for number, name in self.names.items():
-                row = dict(id=number, name=name, code=None)
+                row = dict(id=number, name=name, code=None, fault=fault_text(self.faults.get(number, 0)))
                 if number in self.terminals:
                     seen, battery = self.terminals[number]
                     row.update(battery=battery, seen=max(0, int(now - seen)))
@@ -133,7 +143,7 @@ class Hub:
                           link=s["link"] if s["seen"] is not None and now - s["seen"] <= LINK_LOST_S[s["link"]] else "切断")
                      for name, s in self.receivers.items()]
             quiet = None if self.satellite_at is None else int(now - self.satellite_at)
-            return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join(self.troubles.values()) or None,
+            return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join([*self.troubles.values(), *(f"{r['name']}: {r['fault']}" for r in people if r["fault"])]) or None,
                         demo=self.demo, now=now, people=people, receivers=spots, plan=self.plan,
                         log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log[:12]],
                         alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning) if self.check else None)

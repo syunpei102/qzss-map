@@ -2,7 +2,7 @@
 #include <string.h>
 
 #define DUE(t, now) ((int32_t)((now) - (t)) >= 0)
-enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_WORK_MS = 600000, BEAT_REST_MS = 1800000,
+enum { QUIET_MS = 120000, GIVE_UP_MS = 7200000, BEAT_MS = 600000, BEAT_MET_MS = 300000,
        BEAT_WAIT_MS = 3500, BEAT_RETRY_MS = 60000, BEAT_LAN_MS = 120000, SAFE_TRIES = 6,
        STILL_MS = 540000 };              // 動きの印は10分続くので，その間に動いていなければ場所は前と同じ
 
@@ -27,7 +27,7 @@ static void listen(terminal *t, bool on) {
 }
 static uint8_t flags(const terminal *t) {
   return (t->state >= TM_SAFE_WAIT ? GA_R_SAFE : 0) | (t->moving ? GA_R_MOVING : 0) |
-         (t->battery <= 20 ? GA_R_LOWBATT : 0) | (t->usb ? GA_R_USB : 0) | (t->active ? GA_R_ACTIVE : 0);
+         (t->battery <= 20 ? GA_R_LOWBATT : 0) | (t->usb ? GA_R_USB : 0) | (t->active ? GA_R_ACTIVE : 0) | t->faults;
 }
 static void reply(terminal *t, int how) {
   uint8_t b[11] = {t->alert, t->alert >> 8, t->round, flags(t), t->battery};
@@ -41,7 +41,7 @@ static void beat(terminal *t, int how) {
   emit(t, GA_BEAT, b, sizeof b, how);
 }
 static uint32_t pause_of(terminal *t) {                // 次のつながり確認までの時間
-  return (t->lan_only ? BEAT_LAN_MS : t->moving || t->active ? BEAT_WORK_MS : BEAT_REST_MS) + t->io.random(t->io.ctx) % 20000;
+  return (t->lan_only ? BEAT_LAN_MS : t->lan_met && !t->active ? BEAT_MET_MS : BEAT_MS) + t->io.random(t->io.ctx) % 20000;
 }
 static void learn(terminal *t, uint16_t alert, uint8_t kind, uint8_t fl, uint32_t now) {
   t->alert = alert; t->kind = kind; t->flags = fl; t->active = true; t->alarm_at = now;
@@ -119,6 +119,8 @@ bool tm_receive(terminal *t, const uint8_t *data, size_t len, uint32_t now) {
     if (t->state == TM_SAFE_WAIT && ga_bit(f.body + 2, f.len - 2, t->id)) { t->safe_due = false; settle(t, TM_SAFE_OK); }
   } else if (f.type == GA_BEATACK && f.len >= 5 && f.body[0] == t->id) {
     t->beat_wait = 0; t->link_ok = true; t->lost = false;
+    if (from_base) t->base_at = now | 1;           // 基地局の答えを，中継機の答えより信じる
+    if (from_base || !t->base_at || (int32_t)(now - t->base_at) > 60000) t->blind = f.len >= 6 && f.body[5] & GA_BLIND;
     if (!t->active) listen(t, false);
     uint16_t alert = ga_u16(f.body + 1);           // 警報を聞き逃していたら，ここで鳴らす
     if (alert && (!t->alert || (int16_t)(alert - t->alert) > 0) && f.body[3] >= 1 && f.body[3] <= GA_KINDS) {
@@ -139,6 +141,12 @@ void tm_hold(terminal *t, uint32_t now) {
   t->safe_due = true;
   // みんなの返事の順番が終わるまでは，ぶつからないように待つ
   t->safe_at = DUE(t->window_end, now) ? now + t->io.random(t->io.ctx) % 300 : t->window_end + t->io.random(t->io.ctx) % 4000;
+}
+void tm_fault(terminal *t, uint8_t faults, uint32_t now) {
+  if (faults == t->faults) return;
+  t->faults = faults;
+  if (!t->active) { if (!t->beat_wait) t->beat_at = now + t->io.random(t->io.ctx) % 5000; return; }
+  reply(t, 0); t->check_at = now + 2000 + t->io.random(t->io.ctx) % 5000;
 }
 void tm_lan(terminal *t, bool up, uint32_t now) {
   if (up) {                                        // 居場所を基地局に教える．警報を聞き逃していたら，その答えで鳴る
@@ -169,7 +177,10 @@ uint32_t tm_tick(terminal *t, uint32_t now) {
     if (!t->beat_wait && DUE(t->beat_at, now)) {
       if (t->link_ok) t->beat_tries = 0;
       // 1回目は短く送り，答えがなければ，眠っている中継機を起こす合図をつける
-      listen(t, true); beat(t, t->beat_tries ? LORA | WAKE : LORA);
+      // Wi-Fiで話せている間は，LoRaは10分ごとにして，あとはWi-Fiだけで確かめる
+      int how = t->beat_tries ? LORA | WAKE : t->lan_met && t->lora_at && !DUE(t->lora_at, now) ? 0 : LORA;
+      if (how) { t->lora_at = (now + BEAT_MS - 30000) | 1; listen(t, true); }
+      beat(t, how);
       t->beat_wait = (now + BEAT_WAIT_MS + (t->beat_tries ? 1100 : 0)) | 1;
       t->beat_at = now + pause_of(t);
       t->link_ok = false;

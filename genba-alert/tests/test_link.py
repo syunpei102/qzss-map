@@ -420,6 +420,62 @@ class SiteTest(unittest.TestCase):
         site.run(400)
         self.assertFalse(site.lib.lost(device))
 
+    def test_terminal_learns_that_nobody_is_watching(self):
+        """衛星を受信できないとき，中継機を通していても，端末は正常と見せない．戻れば消える．"""
+        for name, place, relays, lan, wait in (("直接", (50, 0), [], True, 660), ("中継機(LAN)", (400, 0), [(200, 0)], True, 800),
+                                               ("中継機(LoRa)", (400, 0), [(200, 0)], False, 1500)):
+            with self.subTest(name):
+                site = Site([place], relays, lan=lan)
+                device = site.nodes[1].device
+                site.run(700)
+                self.assertEqual((site.lib.lost(device), site.lib.blind(device)), (0, 0))
+                site.link.blind = lambda: True
+                site.run(wait)
+                self.assertTrue(site.lib.blind(device))
+                site.link.blind = lambda: False
+                site.run(wait)
+                self.assertFalse(site.lib.blind(device))
+
+    def test_relay_does_not_answer_for_a_dead_base(self):
+        for lan in (True, False):
+            with self.subTest(lan=lan):
+                site = Site([(400, 0)], [(200, 0)], lan=lan)
+                device = site.nodes[1].device
+                site.run(700)
+                self.assertFalse(site.lib.blind(device))
+                site.link.receive = lambda *a, **k: False             # 基地局が止まった
+                site.link.tick = lambda: None
+                site.run(1600)
+                self.assertTrue(site.lib.blind(device) or site.lib.lost(device))
+
+    def test_resting_terminal_notices_a_dead_base_within_eleven_minutes(self):
+        site = Site([(50, 0)])
+        device = site.nodes[1].device
+        site.lib.sense(device, 80, 0, 0)                              # 動いていない
+        site.run(60)
+        site.lora_up = False
+        site.run(660)
+        self.assertTrue(site.lib.lost(device))
+
+    def test_fault_reaches_the_screen(self):
+        site = Site([(50, 0), (60, 0)])
+        site.run(30)
+        device = site.nodes[1].device
+        site.lib.fault(device, p.R_MUTE, int(site.now * 1000))
+        site.run(15)
+        state = site.hub.state()
+        self.assertIn("音が出ません", state["people"][0]["fault"])
+        self.assertIsNone(state["people"][1]["fault"])
+        self.assertIn("作業員1", state["trouble"])
+        site.lib.fault(device, 0, int(site.now * 1000))
+        site.run(15)
+        self.assertIsNone(site.hub.state()["trouble"])
+        site.link.start(p.QUAKE, "試験")                                 # 警報の間に壊れても届く
+        site.run(20)
+        site.lib.fault(device, p.R_NOLORA, int(site.now * 1000))
+        site.run(20)
+        self.assertIn("LoRa", site.hub.state()["people"][0]["fault"])
+
     def test_missed_end_is_told_again(self):
         for name, place, relays, wait in (("LoRa", (50, 0), [], 700), ("Wi-Fi", (5000, 0), [], 160), ("中継機", (400, 0), [(200, 0)], 2600)):
             with self.subTest(name):

@@ -69,6 +69,7 @@ size_t lan_receive(uint8_t out[GA_MAX]) {
 uint32_t lan_from(void) { return last.s_addr; }
 void lan_fast(bool fast) { if (on) esp_wifi_set_ps(fast ? WIFI_PS_NONE : only ? WIFI_PS_MIN_MODEM : WIFI_PS_MAX_MODEM); }
 void lan_trust(void) { if (up) { base.sin_addr = last; met = true; } }
+void lan_alone(bool alone) { only = alone; if (on) esp_wifi_set_ps(only ? WIFI_PS_MIN_MODEM : WIFI_PS_MAX_MODEM); }
 void lan_forget(void) { base.sin_addr = everyone; met = false; }
 static void radio(bool want) {
   if (want == on) return;

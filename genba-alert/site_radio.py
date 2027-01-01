@@ -219,6 +219,15 @@ class SiteSystem:
             from office import Uploader
             self.office = Uploader(self.hub, config["office"], folder)
 
+    def watch_satellite(self):
+        """衛星を受信できない間は，端末にも知らせる．緑(正常)のまま待たせない．"""
+        began = time.monotonic()
+
+        def blind():
+            at = self.hub.satellite_at
+            return time.monotonic() - (began if at is None else at) > self.hub.satellite_lost_s
+        self.link.blind = blind
+
     def start(self, resume=True):
         if resume:
             self.link.resume()

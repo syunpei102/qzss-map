@@ -137,6 +137,7 @@ function draw(){
   // 一覧
   $('lh').textContent=a?(left.length?`${word2}を確認できない人 ${left.length}人`:`全員の${word2}を確認しました`):'登録している人';
   $('list').replaceChildren(...(a?left:P).map(p=>{const l=el('li'),d=el('div'),t=el('strong','',p.name);d.append(t);
+    if(p.fault)d.append(el('p','old',p.fault));
     if(p.code){d.append(el('span','tag '+p.code,p.status));const q=el('p');
       if(p.place){q.append(`${p.place.receivers.join('か')}${p.place.metres==null?'の近く':`から約${Math.max(10,Math.round(p.place.metres/10)*10)}m`}(${p.place.by}で推定)・`,el('span',p.place.old?'old':'',ago(p.place.age)+(p.place.old?'．古い':'')))}else q.append('場所の手がかりなし');
       if(p.moving!=null)q.append('・動き'+(p.moving?'あり':'なし'));d.append(q);

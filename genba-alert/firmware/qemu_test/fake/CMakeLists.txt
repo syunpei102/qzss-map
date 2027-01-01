@@ -9,6 +9,6 @@ foreach(f
   esp_pm_configure esp_pm_lock_create esp_pm_lock_acquire esp_pm_lock_release
   usb_serial_jtag_driver_install usb_serial_jtag_is_connected usb_serial_jtag_read_bytes usb_serial_jtag_write_bytes
   esp_netif_create_default_wifi_sta esp_wifi_init esp_wifi_deinit esp_wifi_start esp_wifi_stop esp_wifi_connect esp_wifi_disconnect
-  esp_wifi_set_ps esp_wifi_set_mode esp_wifi_set_storage esp_wifi_set_config esp_wifi_set_country_code esp_wifi_set_bandwidth lwip_recvfrom esp_restart_noos)
+  esp_wifi_set_ps esp_wifi_set_mode esp_wifi_set_storage esp_wifi_set_config esp_wifi_set_country_code esp_wifi_set_bandwidth lwip_recvfrom esp_restart_noos uart_write_bytes uart_read_bytes)
   target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${f}")
 endforeach()

@@ -1,6 +1,6 @@
 """仮想のマイコンで端末のソフトを動かし，登録，警報の音，ボタン，更新，失敗したときの戻りを，通しで確かめる．
 
-  python3 run.py <qemu-system-riscv32> <試験用のファイルのフォルダー> [123]     1=音とボタン 2=正しい更新 3=失敗する更新
+  python3 run.py <qemu-system-riscv32> <試験用のファイルのフォルダー> [123]     1=音とボタン 2=正しい更新 3=失敗する更新 4=部品の故障
 フォルダーには，flash1_0.bin(最初に書く全体)と，更新用の v2_0.bin(正常)，v3_1.bin(起動してすぐ止まる)，v4_2.bin(Wi-Fiにつながらない)，v5_0.bin(正常)を置く．
 パソコン側は，本物の try_wifi.py，register.py，update.py をそのまま使う．
 """
@@ -87,21 +87,26 @@ class Board:
                 rest = b""
 
     def stalled(self):
-        """仮想のマイコン(QEMU 9.0.0)の側の不具合で止まったか．
-        タイマーの割り込みが許可されて発生中で，CPUも受け付ける状態なのに，2秒間ずっと同じ所で待っている．本物のチップでは起こらない．"""
+        """仮想のマイコン(QEMU)の側の不具合で止まったか．
+        タイマーの割り込みが許可されて発生中なのに，2秒間ずっと同じ所で待っている．ESP-IDFの部品だけのプログラムでも起きる(README)．
+        ソフトの無限ループとは，これだけでは区別しきれない．だから合格には数えず，最後まで通るまでやり直す．"""
         seen = set()
         try:
             with socket.socket(socket.AF_UNIX) as s:
                 s.connect(self.monitor)
                 for _ in range(5):
-                    s.sendall(b"info registers\nxp /1xw 0x60023070\n")
+                    s.sendall(b"info registers\nxp /1xw 0x60023070\nxp /1xw 0x600c2194\nxp /2xw 0x600cd004\n")
                     time.sleep(.4)
                     x = s.recv(1 << 20).decode("latin1").replace("\r", "")
-                    pc, status, st = (re.search(p, x) for p in (r"\n pc +(\w+)", r"\n mstatus +(\w+)", r"\n0+60023070: 0x(\w+)"))
-                    seen.add((pc[1], int(status[1], 16) & 8, int(st[1], 16) & 1))
+                    pc, ra, status, st, least = (re.search(p, x)[1] for p in (
+                        r"\n pc +(\w+)", r"x1/ra +(\w+)", r"\n mstatus +(\w+)", r"\n0+60023070: 0x(\w+)", r"\n0+600c2194: 0x(\w+)"))
+                    seen.add((pc, ra, int(status, 16) & 8, int(st, 16) & 1, int(least, 16)))
         except (OSError, TypeError):
             return False
-        return len(seen) == 1 and min(seen)[1:] == (8, 1)
+        net = re.findall(r"\n0+600cd004: (.*)", x)
+        print(f"   仮想のLANの部品(割り込みの原因，許可): {net[-1:]}")
+        print(f"   CPUの様子(場所，戻る先，割り込みの許可，タイマーの割り込み，受け付ける下限): {sorted(seen)}", flush=True)
+        return len(seen) == 1 and min(seen)[2:4] == (8, 1)
 
     # register.py が使うUSBの口
     def write(self, data):
@@ -333,9 +338,67 @@ def main(qemu, files, parts="123"):
                 _, done, r = renew(150)
                 check("もう一度更新すると，入る", done and r["ok"] and version() == 5, r["text"])
                 board.text[:0] = old.text
+        if "4" in parts:
+            people = lambda: system.hub.state()["people"][0]  # noqa: E731
+            # 音を送れない
+            board.line.sendall(b"!sound 1\n")
+            at = board.mark()
+            try_wifi.act(system, "1")
+            check("音を送れないと，画面に「音が出ません」と出る", until(lambda: "音が出ません" in (people()["fault"] or ""), 15), people()["fault"] or "出ない")
+            check("そのあいだも，振動と赤の光で知らせる", board.blinks(AMP, 8) >= 2 and board.blinks(RED, 2) >= 3)
+            board.press(2.4)
+            check("音が出なくても，退避のボタンは届く", until(lambda: status() == "safe", 15))
+            try_wifi.act(system, "0")
+            time.sleep(2)
+            board.line.sendall(b"!sound 0\n")
+            at = board.mark()
+            board.press(2.5)
+            ok, more, _ = heard(board, at, ["siren", "training"], 20)
+            check("直ると，音が出て，画面の表示も消える", ok and until(lambda: not people()["fault"], 20), more)
+            # 音の処理が固まる
+            board.line.sendall(b"!sound 2\n")
+            time.sleep(1)
+            at = board.mark()
+            try_wifi.act(system, "2")
+            restarted = until(lambda: board.find(r"^@restart", at), 20)
+            check("音の処理が固まると，自動で起動し直す", restarted)
+            ok, more, _ = heard(board, board.mark(), ["siren", "training", "kind2"], 90)
+            check("起動し直したあと，同じ警報をもう一度鳴らす", ok, more)
+            try_wifi.act(system, "0")
+            time.sleep(3)
+            # 衛星を受信できない
+            system.link.blind = lambda: True
+            at = board.mark()
+            check("基地局が衛星を受信できないと，端末が青になる", until(lambda: board.find(rf"^@pin {BLUE} 1", at), 150))
+            check("2回震えて知らせる", until(lambda: len(board.find(rf"^@pin {AMP} 1", at)) >= 2, 30))
+            system.link.blind = lambda: False
+            at = board.mark()
+            green = until(lambda: board.find(rf"^@pin {GREEN} 1", at), 190)
+            at = board.mark()
+            time.sleep(12)
+            check("受信が戻ると，青が消えて緑になる", green and not board.find(rf"^@pin {BLUE} 1", at))
+        if "5" in parts:
+            people = lambda: system.hub.state()["people"][0]  # noqa: E731
+            register.write(board, dict(lora=1))
+            at = board.mark()
+            register.ask(board, "restart")
+            board.wait(r"^@wifi ssid", 30, at)
+            time.sleep(25)
+            check("LoRaの無線機が動いていれば，故障と出ない", not people()["fault"], people()["fault"] or "なし")
+            board.line.sendall(b"!lora 0\n")
+            at = board.mark()
+            check("使っている途中でLoRaが止まると，画面に出る", until(lambda: "LoRa" in (people()["fault"] or ""), 50), people()["fault"] or "出ない")
+            check("端末も青になる", until(lambda: board.find(rf"^@pin {BLUE} 1", at), 15))
+            at = board.mark()
+            try_wifi.act(system, "3")
+            ok, more, gaps = heard(board, at, ["siren", "training", "kind3"], 30)
+            check("LoRaが止まっていても，Wi-Fiで届いた警報は正しく鳴る", ok and not gaps, more)
+            try_wifi.act(system, "0")
+            board.line.sendall(b"!lora 1\n")
+            check("直ると，画面の表示が消える", until(lambda: not people()["fault"], 50))
         bad = board.find(r"^@bad|Guru|panic|assert|WDT|Backtrace|Brownout")
         check("異常な止まり方がない(わざと壊したソフトを除く)", not bad and len(board.find(r"abort\(\) was called")) == ("3" in parts), f"記録{len(board.text)}行" + "".join("，" + m.string[:80] for _, m in bad[:3]))
-    except AssertionError:
+    except Exception:
         if board.stalled():
             raise Stalled from None
         raise
