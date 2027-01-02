@@ -26,6 +26,8 @@ from layout import IMAGE_MAX, image_kind
 from safety_check import GOING, NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, SafetyCheck
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
+APP = {"/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+       **{f"/app/icon-{n}.png": (f"icon-{n}.png", "image/png") for n in (180, 192, 512)}}     # ホーム画面に足して，アプリのように開くためのもの
 FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
 CODES = {SAFE: "safe", GOING: "going", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
@@ -217,6 +219,7 @@ class Demo:
 class Handler(BaseHTTPRequestHandler):
     hub, pin, layout = None, None, None
     updates = None               # 端末のソフトの更新(update.py)
+    book = None                  # 登録した緊急の連絡(order_book.py)
     usb = None                   # USBでつないだ端末へのWi-Fiの書き込み(usb_setup.py)
     map_url = None               # 同じ機械で地図が動いていないときに出す，公開の地図
     map_port, order = None, None     # 同じラズパイで動くQ-STARの地図の番号と，帰還命令を受ける関数(始めるならTrue)
@@ -243,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
         for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": cache,
                            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                            "Content-Security-Policy": f"default-src 'none'; frame-src 'self' {self.map_url or ''}; style-src 'unsafe-inline'; "
-                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src blob:; base-uri 'none'"}.items():
+                           "script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'"}.items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
@@ -295,6 +298,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/":
             with open(PAGE, "rb") as page:
                 self._send(200, page.read(), "text/html; charset=utf-8")
+        elif self.path in APP:
+            name, kind = APP[self.path]
+            with open(os.path.join(os.path.dirname(PAGE), "app", name), "rb") as part:
+                self._send(200, part.read(), kind, "no-cache")
         elif self.path in FONTS:
             with open(os.path.dirname(PAGE) + self.path, "rb") as font:
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
@@ -303,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/state":
             if self._allowed():
                 state = self.hub.state()              # 離れた所の画面には，現場から届いた更新の様子が入っている
-                self._send(200, dict(state, layout=bool(self.layout), order=self.order and orders.choices(), updates=self.updates.state() if self.updates else state.get("updates"), wifi=self.usb and dict(self.usb.state(), here=self._here())))
+                self._send(200, dict(state, layout=bool(self.layout), order=self.order and orders.choices(self.book.items if self.book else ()), updates=self.updates.state() if self.updates else state.get("updates"), wifi=self.usb and dict(self.usb.state(), here=self._here())))
         elif self.path == "/api/layout" and self.layout:
             if self._allowed():
                 self._send(200, self.layout.state())
@@ -320,7 +327,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         """帰還命令，端末のソフトの更新，端末のWi-Fi，中継機の位置を決める操作だけ．X-Pinを必ず付けさせ，ほかのページからの操作を防ぐ．"""
         self.close_connection = True
-        if not (self.path == "/api/return" and self.order or self.path == "/api/update" and self.updates or self.path == "/api/wifi" and self.usb or self.path in ("/api/layout", "/api/plan") and self.layout):
+        if not (self.path == "/api/return" and self.order or self.path == "/api/orders" and self.order and self.book or self.path == "/api/update" and self.updates or self.path == "/api/wifi" and self.usb or self.path in ("/api/layout", "/api/plan") and self.layout):
             return self._send(404, dict(error="ありません"))
         if self.headers.get("X-Pin") is None:
             return self._send(403, dict(error="画面から操作してください"))
@@ -341,6 +348,13 @@ class Handler(BaseHTTPRequestHandler):
                     self.order(True, body["kind"], body["reason"], body["training"])
                 else:
                     self.order(on)
+                return self._send(200, dict(ok=True))
+            if self.path == "/api/orders":                   # 登録だけ．流すのは /api/return
+                body = json.loads(data)
+                if body["do"] == "add":
+                    self.book.add(body["name"], body["kind"], body["reason"])
+                else:
+                    {"drop": self.book.drop}[body["do"]](body["id"])
                 return self._send(200, dict(ok=True))
             if self.path == "/api/update":
                 body = json.loads(data)
@@ -376,8 +390,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None, usb=None, map_url=None):
-    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, map_url=map_url, layout=layout, updates=updates, usb=usb, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
+def make_server(hub, host="127.0.0.1", port=8090, pin=None, base=Handler, map_port=None, layout=None, order=None, updates=None, usb=None, map_url=None, book=None):
+    handler = type("SiteHandler", (base,), dict(hub=hub, pin=pin, map_port=map_port, map_url=map_url, layout=layout, updates=updates, usb=usb, book=book, order=order and staticmethod(order), missed={}, guard=threading.Lock()))
     return ThreadingHTTPServer((host, port), handler)
 
 
@@ -426,7 +440,7 @@ def demo_frames(step=3):
         if second % 6 == 0:
             back.append(demo.hub.state())
     frames[0]["back"] = back
-    frames[0]["order"] = orders.choices()
+    frames[0]["order"] = orders.choices(orders.FIRST)
     names, rng = list(Demo.PLACES), random.Random(2)      # 中継機の位置を決める画面の見本
     at = [(x * 3.6, y * 2.4) for x, y in Demo.PLACES.values()]
     found = relay_map.shape({(a, b): ((at[a][0] - at[b][0]) ** 2 + (at[a][1] - at[b][1]) ** 2) ** .5 + rng.gauss(0, 3)
@@ -450,6 +464,8 @@ def main():
             text = page.read()
         start, end = text.index("/*FONT*/"), text.index("/*FONT-END*/")   # 書き出した1枚はフォントをネットから読む
         text = text[:start] + text[end:]
+        start, end = text.index("<!--APP-->"), text.index("<!--APP-END-->")
+        text = text[:start] + text[end + len("<!--APP-END-->"):]
         text = text.replace("<style>", WEB_FONTS + "<style>", 1)
         frames = json.dumps(demo_frames(), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         with open(args.export_demo, "w", encoding="utf-8") as out:

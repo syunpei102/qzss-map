@@ -23,6 +23,9 @@ ESCAPE = (p.GATHER, p.HIGH_GROUND, p.SLOPE_RIVER)        # 避難の指示．サ
 # 高い所へ逃げると，かえって危ない理由(火災の煙，雷，強風)と，逃げる意味のない理由(熱中症)．選べないようにし，責任者に確認を勧める
 NOT_UP = (5, 6, 7, 8)
 
+# 初めから登録してある連絡(order_book.py)．現場で消したり足したりできる
+FIRST = [dict(id=1, name="川の水が増えた", kind=p.GATHER, reason=3), dict(id=2, name="火事", kind=p.ASK, reason=7), dict(id=3, name="雷が近い", kind=p.ASK, reason=5)]
+
 
 def check(kind, reason):
     if type(kind) is not int or kind not in ACTIONS:
@@ -48,7 +51,7 @@ def info(kind, reason):
     return (*((("理由", REASONS[reason][0]),) if reason > 1 else ()), ("指示", ACTIONS[kind][0]))
 
 
-def choices():
-    """画面に並べるもの．"""
-    return dict(lead=LEAD, reasons=[dict(id=n, name=name, text=text, bars=[p.HIGH_GROUND] if n in NOT_UP else [], suggest=p.ASK if n in NOT_UP else None) for n, (name, text) in REASONS.items()],
+def choices(saved=()):
+    """画面に並べるもの．saved: 登録した連絡．"""
+    return dict(saved=list(saved), lead=LEAD, reasons=[dict(id=n, name=name, text=text, bars=[p.HIGH_GROUND] if n in NOT_UP else [], suggest=p.ASK if n in NOT_UP else None) for n, (name, text) in REASONS.items()],
                 actions=[dict(id=k, name=a[0], text=a[1] + (PRESS[a[2]] if a[2] else ""), title=a[3], word=a[4], escape=k in ESCAPE) for k, a in ACTIONS.items()])

@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import dashboard
 import map_view
+from order_book import OrderBook
 from safety_check import Heard
 
 
@@ -100,6 +101,34 @@ class DashboardTest(unittest.TestCase):
         self.serve()
         self.assertEqual(self.ask("/api/return", {"do": "start"}, X_Pin="")[0], 404)
         self.assertFalse(json.loads(self.ask("/api/state")[1])["order"])
+
+    def test_saved_orders_need_the_pin_and_never_sound(self):
+        got, book = [], OrderBook()
+        self.serve(pin="123456", order=lambda *a: got.append(a), book=book)
+        add = {"do": "add", "name": "斜面が動いた", "kind": 7, "reason": 4}
+        self.assertEqual(self.ask("/api/orders", add)[0], 403)
+        self.assertEqual(self.ask("/api/orders", add, X_Pin="000000")[0], 401)
+        self.assertEqual(self.ask("/api/orders", add, X_Pin="123456")[0], 200)
+        self.assertEqual(self.ask("/api/orders", add, X_Pin="123456")[0], 400)
+        for bad in ({"do": "send"}, {"do": "add"}, {**add, "name": "火", "kind": 2, "reason": 7}, {"do": "drop"}, []):
+            self.assertEqual(self.ask("/api/orders", bad, X_Pin="123456")[0], 400)
+        saved = json.loads(self.ask("/api/state", X_Pin="123456")[1])["order"]["saved"]
+        self.assertEqual(saved[-1]["name"], "斜面が動いた")
+        self.assertEqual(self.ask("/api/orders", {"do": "drop", "id": saved[-1]["id"]}, X_Pin="123456")[0], 200)
+        self.assertEqual((len(book.items), got), (3, []))
+
+    def test_saved_orders_are_absent_where_orders_cannot_be_given(self):
+        self.serve(pin="123456", book=OrderBook())
+        self.assertEqual(self.ask("/api/orders", {"do": "drop", "id": 1}, X_Pin="123456")[0], 404)
+
+    def test_app_parts_are_served_without_the_pin(self):
+        self.serve(pin="123456")
+        sheet = json.loads(self.ask("/manifest.webmanifest")[1])
+        for path in ["/app/icon-180.png", *(x["src"] for x in sheet["icons"])]:
+            with urllib.request.urlopen(self.url + path) as r:
+                self.assertEqual(r.read(4), b"\x89PNG")
+        shell = self.ask("/sw.js")[1].split("SHELL=", 1)[1].split(";", 1)[0]
+        self.assertNotIn("/api", shell)                      # 古い警報や安否を，ためて見せない
 
     def test_words_change_for_a_return_order(self):
         self.hub.start_alert(6, "帰還", True)

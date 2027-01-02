@@ -199,6 +199,8 @@ sudo systemctl start genba-alert
 | `voice_names.py` | 先に音声を作っておく地名などの一覧 |
 | `sounds.py` | サイレンとチャイムの作成，読み上げの強調 |
 | `safety_check.py` | 端末の返事から，退避の状況と場所の目安をまとめる |
+| `order_book.py` | 登録した緊急の連絡 |
+| `app/` | 画面をアプリのように開くための部品 |
 | `dashboard.py` `dashboard.html` | 退避の状況を見る画面([説明](hardware/README.md#ダッシュボード)) |
 | `protocol.py` `base_link.py` `site_radio.py` | 端末と中継機への無線とLANのやりとり |
 | `register.py` | 鍵を作り，端末と中継機に番号を書き込む |

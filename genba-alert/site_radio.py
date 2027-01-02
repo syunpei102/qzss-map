@@ -15,6 +15,7 @@ import protocol as p
 from base_link import BaseLink, Counter, read_state, write_state
 from dashboard import Hub, make_server
 from layout import Layout
+from order_book import OrderBook
 from update import FEED, Updater, public_key
 from usb_setup import UsbSetup
 
@@ -223,7 +224,7 @@ class SiteSystem:
                             lambda: public_key(home), c.get("lora", True), new=self.register, first=self.updates.first)
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
-                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, map_url=c.get("map_url", map_view.PUBLIC) or None, layout=self.layout, order=self.order, updates=self.updates, usb=self.usb)
+                                  c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, map_url=c.get("map_url", map_view.PUBLIC) or None, layout=self.layout, order=self.order, book=OrderBook(os.path.join(folder, "state", "orders.json")), updates=self.updates, usb=self.usb)
         self.office = None
         if "office" in config:
             from office import Uploader
