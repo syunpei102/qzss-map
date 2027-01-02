@@ -45,6 +45,7 @@ class Place:
 class _Person:
     safe_at: float = None
     there_at: float = None
+    first_at: float = None    # 初めて返事が来た時刻．警報が届いたことが分かった時刻
     last_at: float = None
     moving: bool = None
     heard: dict = field(default_factory=dict)  # 直接聞こえた最新の返事だけ {受信機: 強さ}
@@ -75,6 +76,7 @@ class SafetyCheck:
             person.safe_at = heard.at
         if heard.there and person.there_at is None:
             person.there_at = heard.at
+        person.first_at = heard.at if person.first_at is None else min(person.first_at, heard.at)
         if person.last_at is None or heard.at >= person.last_at:
             person.last_at = heard.at
             if heard.moving is not None:
@@ -93,6 +95,11 @@ class SafetyCheck:
         if person.safe_at is not None:
             return GOING if self.two and person.there_at is None else SAFE
         return NO_REPLY if person.last_at is None else NO_BUTTON
+
+    def times(self, terminal):
+        """警報から，(届いたと分かるまで，確認が終わるまで)の秒数．まだならNone．"""
+        person = self.people[terminal]
+        return tuple(None if at is None else max(0, int(at - self.started_at)) for at in (person.first_at, person.there_at if self.two else person.safe_at))
 
     def pressed(self):
         """1回目のボタンが届いた人．"""

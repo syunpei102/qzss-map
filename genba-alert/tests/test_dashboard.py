@@ -241,11 +241,23 @@ class DashboardTest(unittest.TestCase):
         self.assertIn(f"frame-src 'self' {map_view.PUBLIC};", policy)     # ほかのサイトは画面の中に出せない
         self.assertIn("connect-src 'self';", policy)
 
+    def test_dummy_terminal_has_every_sound(self):
+        self.serve(pin="123456")
+        for path, (name, _) in dashboard.APP.items():
+            with self.subTest(path), urllib.request.urlopen(self.url + path) as r:
+                self.assertEqual(r.status, 200)
+        for reason in range(2, 9):
+            self.assertIn(f"/app/voice/r{reason}.mp3", dashboard.APP)
+        for kind in dashboard.orders.ACTIONS:
+            self.assertIn(f"/app/voice/kind{kind}.mp3", dashboard.APP)
+
     def test_sample_is_marked_and_has_no_controls(self):
         self.serve(pin="123456")
         code, body = self.ask("/api/sample")
         self.assertEqual(code, 200)
-        for state in json.loads(body).values():
+        data = json.loads(body)
+        self.assertEqual(data.pop("order"), json.loads(json.dumps(dashboard.orders.choices(dashboard.orders.FIRST))))   # ダミーの端末で選ぶ言葉．流す先は，画面の中だけ
+        for state in data.values():
             self.assertTrue(state["demo"])
             self.assertFalse({"order", "layout", "wifi"} & set(state))
         self.assertNotIn("一郎", body)

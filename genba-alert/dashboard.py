@@ -27,7 +27,9 @@ from safety_check import GOING, NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, Safet
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 APP = {"/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"), "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
-       **{f"/app/icon-{n}.png": (f"icon-{n}.png", "image/png") for n in (180, 192, 512)}}     # ホーム画面に足して，アプリのように開くためのもの
+       **{f"/app/icon-{n}.png": (f"icon-{n}.png", "image/png") for n in (180, 192, 512)},
+       **{f"/app/voice/{n}.mp3": (f"voice/{n}.mp3", "audio/mpeg") for n in ("siren", "quick", "chime", "training", "lead", "out", "ask", "next", "done", "w2", "w3",
+                                                                          *(f"kind{k}" for k in range(1, 8)), *(f"r{k}" for k in range(2, 9)))}}   # アプリのように開くための部品と，ダミーの端末の声
 FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
 CODES = {SAFE: "safe", GOING: "going", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
@@ -146,7 +148,8 @@ class Hub:
                 if self.check:
                     person, place = self.check.people[number], self.check.place(number)
                     status = self.check.status(number)
-                    row.update(code=CODES[status], status=self._say(status), moving=person.moving)
+                    got, done = self.check.times(number)
+                    row.update(code=CODES[status], status=self._say(status), moving=person.moving, got=got, done=done)
                     if place and status != SAFE:   # 確認できた人の場所は出さない
                         age = max(0, now - place.at)
                         row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S,
@@ -414,7 +417,7 @@ def sample():
                 hub.terminal_seen(i, 15 if i == 6 else 96 - 3 * i)
     rows = [dict(id=i, name=name, version=2 if i < 2 else 1, text="版2" if i < 2 else "版1", ok=True, newer=i >= 2) for i, name in calm.hub.names.items() if i != 11]
     updates = dict(busy=False, ready=True, newest=2, available=True, note="声を聞き取りやすくしました", checked="見本", rows=rows)
-    return {k: dict(hub.state(), office=dict(age=0), updates=updates) for k, hub in (("calm", calm.hub), ("alarm", alarm.hub))}
+    return dict({k: dict(hub.state(), office=dict(age=0), updates=updates) for k, hub in (("calm", calm.hub), ("alarm", alarm.hub))}, order=orders.choices(orders.FIRST))
 
 
 def demo_frames(step=3):

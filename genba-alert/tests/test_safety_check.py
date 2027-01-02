@@ -26,6 +26,21 @@ class SafetyCheckTest(unittest.TestCase):
         self.check.add(heard(at=30))
         self.assertEqual(self.check.status(1), SAFE)
 
+    def test_times_tell_who_was_late(self):
+        check = SafetyCheck(7, [1, 2], started_at=100)
+        check.add(heard(at=145.5))
+        check.add(heard(at=142))                             # あとから着いた，先の返事
+        check.add(heard(at=190, safe=True))
+        check.add(heard(at=220, safe=True))
+        self.assertEqual((check.times(1), check.times(2)), ((42, 90), (None, None)))
+
+    def test_time_of_gathering_is_the_second_press(self):
+        check = SafetyCheck(7, [1], started_at=0, two=True)
+        check.add(heard(at=5, safe=True))
+        self.assertEqual(check.times(1), (5, None))
+        check.add(heard(at=60, safe=True, there=True))
+        self.assertEqual(check.times(1), (5, 60))
+
     def test_other_alerts_and_unknown_terminals_are_ignored(self):
         self.assertFalse(self.check.add(heard(alert=6, safe=True)))
         self.assertFalse(self.check.add(heard(99)))
