@@ -162,31 +162,31 @@ class Speaker:
                 os.remove(path)
         self._ready.update({s: p for s, p in wanted.items() if os.path.exists(p)})
         self._same.update({s: p for s, (_, p) in same.items() if os.path.exists(p)})
-        for sentence, (source, path) in same.items():
-            if sentence in self._same:
-                continue
-            if sentence not in sentences:
-                if not make_names:
-                    break
-                self._idle.wait()
-            try:
-                self._keep(self._unpack(source, sentence), path)
-            except (OSError, ValueError, subprocess.SubprocessError) as e:   # 戻せなければ，これまでの声で読む
-                print(f"⚠️ 端末と同じ声を用意できません．これまでの声で放送します: {e}")
-                break
-            self._same[sentence] = path
-        for sentence in (wanted if make_names else sentences):
-            if sentence in self._ready:
-                continue
-            if sentence in clauses:
-                self._idle.wait()
-            path = wanted[sentence]
-            try:
-                self._keep(self.synthesize(sentence), path)
-            except subprocess.SubprocessError as e:  # 1つ失敗しても残りは作る
-                print(f"⚠️ 「{sentence}」の音声を用意できませんでした: {e}")
-                continue
-            self._ready[sentence] = path
+        usable = True
+        for named in (False, True) if make_names else (False,):       # 決まった文を先に全部そろえる．地名などは，鳴らしていない間に作る
+            for sentence, (source, path) in same.items():
+                if not usable or sentence in self._same or (sentence not in sentences) != named:
+                    continue
+                if named:
+                    self._idle.wait()
+                try:
+                    self._keep(self._unpack(source, sentence), path)
+                except (OSError, ValueError, subprocess.SubprocessError) as e:   # 戻せなければ，これまでの声で読む
+                    print(f"⚠️ 端末と同じ声を用意できません．これまでの声で放送します: {e}")
+                    usable = False
+                    continue
+                self._same[sentence] = path
+            for sentence, path in wanted.items():
+                if sentence in self._ready or (sentence not in sentences) != named:
+                    continue
+                if named:
+                    self._idle.wait()
+                try:
+                    self._keep(self.synthesize(sentence), path)
+                except subprocess.SubprocessError as e:  # 1つ失敗しても残りは作る
+                    print(f"⚠️ 「{sentence}」の音声を用意できませんでした: {e}")
+                    continue
+                self._ready[sentence] = path
 
     @staticmethod
     def _keep(made, path):

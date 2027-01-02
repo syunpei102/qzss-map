@@ -383,7 +383,9 @@ class VoiceCache(unittest.TestCase):
         self.speaker().prepare(["あ。", "い。"])
         self.speaker().prepare(["あ。", "い。"])
         self.assertEqual(self.made, ["あ。", "い。"])
-        self.speaker().prepare(["あ。"])
+        last = self.speaker()
+        last.office_voice = os.path.join(self.dir.name, "none")      # 一緒に配る声は数えない
+        last.prepare(["あ。"])
         self.assertEqual(len(os.listdir(self.dir.name)), 1)  # 使わない音声は残さない
 
     def test_prepared_sentence_plays_without_waiting(self):
