@@ -68,6 +68,8 @@ class Relay:
                 self._device = OutputDevice(gpio, active_high=not active_low, initial_value=False)
             except Exception as e:  # 回転灯が使えなくても，音声は動かす
                 print(f"❌ {name}(GPIO{gpio})を使えません．ほかの処理は続けます: {e!r}")
+                if "busy" in str(e):
+                    print("   ほかのソフトが使っています．試すときは，先に sudo systemctl stop genba-alert で止めてください")
 
     def set(self, on):
         if on == self._on:
@@ -235,13 +237,29 @@ class Speaker:
                                              stderr=subprocess.PIPE)
             return self._process
 
+    def _sound(self, path):
+        """1つの音を最後まで鳴らす．おまかせ("default")で出せないときは，ほかの出力先を順に試し，出せた所を使い続ける．"""
+        error, tried = self._finish(self._start(path)), self.device
+        if error and tried == "default":
+            for device in other_outputs():
+                self.device = device
+                failed = self._finish(self._start(path))
+                if self._stop.is_set():
+                    break
+                if not failed:
+                    print(f"🔈 音の出力先を {device} に切り替えました")
+                    return
+            self.device = tried
+        if error and not self._stop.is_set():
+            print(f"❌ 音を出せませんでした({tried}): {error}")
+
     @staticmethod
     def _finish(process):
+        """鳴り終わるのを待ち，出せなかったときだけ理由を返す．"""
         if process is None:
-            return
+            return None
         _, error = process.communicate(timeout=120)
-        if process.returncode > 0:
-            print(f"❌ 音を出せませんでした: {error.decode(errors='replace').strip()}")
+        return (error.decode(errors="replace").strip() or "理由は不明") if process.returncode > 0 else None
 
     def play(self, text, danger, repeat):
         """サイレンと保存済みの文を鳴らしている間に，残りの文を作って続けて読む．
@@ -261,7 +279,7 @@ class Speaker:
         voices = self._voices(text)
         quick = danger and "緊急地震速報です。" in text
         for i in range(repeat):
-            self._finish(self._start(self.first_siren if quick and i == 0 else signal))
+            self._sound(self.first_siren if quick and i == 0 else signal)
             spoken = False
             for voice, _ in voices:
                 if self._stop.is_set():
@@ -271,10 +289,10 @@ class Speaker:
                 except (OSError, subprocess.SubprocessError) as e:
                     print(f"❌ 音声を作れませんでした: {e}")
                     continue
-                self._finish(self._start(path))
+                self._sound(path)
                 spoken = True
             if not spoken:  # 1文も読めないときも，気づけるように警報音は鳴らす
-                self._finish(self._start(signal))
+                self._sound(signal)
         for voice, temporary in voices:
             # その場で作った音声は消す(長く動かしても一時領域を埋めない)
             if temporary and not voice.cancel():
@@ -314,6 +332,17 @@ class Mute:
 
     def interrupt(self):
         pass
+
+
+def other_outputs():
+    """今つながっている音の出力先．USBなど，3.5mmジャック，HDMIの順．"""
+    try:
+        text = subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = re.findall(r"^card \d+: (\S+) .*?, device (\d+):", text, re.M)
+    found.sort(key=lambda f: 2 if "hdmi" in f[0].lower() else 1 if f[0] == "Headphones" else 0)
+    return [f"plughw:CARD={card},DEV={number}" for card, number in found]
 
 
 def check_environment():

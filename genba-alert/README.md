@@ -45,8 +45,8 @@ ACアダプター(+) ── CH1 COM
 ACアダプター(−) ─────────── 回転灯(−)      CH1 NC は使わない
 ```
 
-音が出ないときは，`aplay -l` で3.5mmジャックの名前(多くは `Headphones`)を確認し，
-`config.toml` の `audio_device` を `"plughw:CARD=Headphones,DEV=0"` にする．
+`audio_device` が `"default"` のときは，音を出せなければ，USB，3.5mmジャック，HDMIの順に自動で試す．
+別の所から鳴るときは，`aplay -l` で名前を確認し，`config.toml` の `audio_device` を `"plughw:CARD=Headphones,DEV=0"` のように決める．
 
 > AC100Vをリレー基板に直接つながないこと．感電や火災の危険があり，電気工事の資格が必要になる場合もある．
 

@@ -481,6 +481,54 @@ class VoiceCache(unittest.TestCase):
         self.assertLess(times[1], 0.2)
 
 
+class SoundOutput(unittest.TestCase):
+    """HDMIが初めの出力先で，そこから音を出せないラズパイをまねる．"""
+    LIST = ("card 0: vc4hdmi [vc4-hdmi], device 0: MAI PCM i2s-hifi-0 [MAI PCM i2s-hifi-0]\n"
+            "card 1: Headphones [bcm2835 Headphones], device 0: bcm2835 Headphones [bcm2835 Headphones]\n")
+
+    def speaker(self, listing, works, device="default"):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        log = os.path.join(folder.name, "log")
+        with open(os.path.join(folder.name, "list"), "w") as f:
+            f.write(listing)
+        fake = os.path.join(folder.name, "aplay")
+        with open(fake, "w") as f:
+            f.write(f'#!/bin/sh\n[ "$1" = -l ] && exec cat {folder.name}/list\necho "$3" >> {log}\n'
+                    f'case "$3" in {works}) exit 0;; esac\necho "audio open error 524" >&2; exit 1\n')
+        os.chmod(fake, 0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": folder.name + os.pathsep + os.environ["PATH"]})
+        patch.start()
+        self.addCleanup(patch.stop)
+        speaker = Speaker(device, cache_dir=folder.name)
+
+        def used():
+            with open(log) as f:
+                return f.read().split()
+        return speaker, used
+
+    def test_moves_to_the_jack_and_stays_there(self):
+        speaker, used = self.speaker(self.LIST, "*Headphones*")
+        speaker._sound("a.wav")
+        speaker._sound("b.wav")
+        self.assertEqual(used(), ["default"] + ["plughw:CARD=Headphones,DEV=0"] * 2)
+
+    def test_usb_is_tried_before_the_jack(self):
+        speaker, used = self.speaker(self.LIST + "card 2: Device [USB Audio Device], device 0: USB Audio [USB Audio]\n", "plughw*")
+        speaker._sound("a.wav")
+        self.assertEqual(used()[1], "plughw:CARD=Device,DEV=0")
+
+    def test_all_failing_goes_back_to_default(self):
+        speaker, used = self.speaker(self.LIST, "nothing")
+        speaker._sound("a.wav")
+        self.assertEqual((speaker.device, len(used())), ("default", 3))
+
+    def test_chosen_output_is_never_changed(self):
+        speaker, used = self.speaker(self.LIST, "*Headphones*", device="plughw:CARD=X,DEV=0")
+        speaker._sound("a.wav")
+        self.assertEqual(used(), ["plughw:CARD=X,DEV=0"])
+
+
 class TestVoice(unittest.TestCase):
     def test_real_voice_only_when_asked(self):
         for name in main.TEST_NAMES:
