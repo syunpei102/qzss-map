@@ -17,6 +17,7 @@ void sound_once(uint8_t kind, uint8_t flags);
 void sound_guide(bool again);                    // 集合の案内．サイレンなしですぐ1回，あとは3分ごと，30分まで．againでなければ，流している途中は何もしない
 void sound_done(void);                           // 最後のボタンが基地局に届いた．サイレンなしで1回だけ
 void sound_buzz(int times);                      // 短く震える．1回=退避ボタンを受け付けた，2回=警報が届かない状態になった
+const char *sound_speaks(void);                  // 声の言葉("ja"など)．サイレンとチャイム，振動，光は，どの言葉でも同じ
 bool sound_broken(void);                         // 音を送れない
 bool sound_stuck(uint32_t now);                  // 音の処理が固まった
 bool sound_playing(void);

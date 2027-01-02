@@ -84,7 +84,7 @@ body:not(.in) #body{grid-template-columns:minmax(0,1fr)}body:not(.in):not([data-
 .good{background:var(--okbg);border-radius:8px;padding:12px 16px;font-weight:700;color:var(--ok)}
 body.vacant #cards{background:transparent!important}body.vacant #c-none{border-radius:10px!important;max-width:640px}body.vacant[data-tab=people] #stage{display:none!important}body.vacant[data-tab=people] #body{grid-template-columns:minmax(0,1fr)}
 .tiles .up{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;margin-top:6px;min-height:44px}.tiles .up p{flex:1 1 120px;color:var(--ink)}.tiles .up p.bad{color:var(--red);font-weight:700;flex-basis:100%}.up button{min-height:44px;padding:4px 14px}.up progress{width:100%;height:10px;accent-color:var(--key)}
-#wf:not([hidden]){margin-top:12px}#w-msg:empty,#d-msg:empty,#h-msg:empty{display:none}#h-msg{margin-bottom:12px}
+#wf:not([hidden]){margin-top:12px}#vf:not([hidden]){display:grid;gap:12px;margin-top:16px;padding-bottom:20px;border-bottom:1px solid var(--edge)}#vf label{display:grid;gap:8px;font-weight:700}#vf .note{margin:0}#t-side .pickone{display:grid;gap:6px;justify-items:start}#w-msg:empty,#d-msg:empty,#h-msg:empty{display:none}#h-msg{margin-bottom:12px}
 /* 記録は，縦の線に沿って新しい順に */
 #log{list-style:none;margin:0;padding:0;position:relative}#log::before{content:"";position:absolute;inset:14px auto 14px 103px;border-inline-start:2px solid #b3b3b3}
 #log li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:24px;align-items:center;padding:5px 0;position:relative}#log li::before{content:"";position:absolute;left:98px;width:12px;height:12px;border-radius:50%;background:var(--key);border:2px solid var(--bg)}
@@ -138,6 +138,12 @@ body:is([data-tab=home],[data-tab=order],[data-tab=device],[data-tab=soft],[data
 @media(min-width:861px){body:is([data-tab=menu],[data-tab=log]) #cards{max-width:760px}}
 /* 緊急連絡: 広い画面では，左に端末と指示，右に結果(ないときは登録した連絡) */
 @media(min-width:1181px){[data-tab=order] #cards{grid-template-rows:repeat(5,auto) 1fr}[data-tab=order] #cards .card{grid-column:1}[data-tab=order] #cards:not(:has(>:is(#c-sent,#c-saved):not([hidden]))) .card{grid-column:1/-1}[data-tab=order] #cards :is(#c-sent,#c-sent[hidden]~#c-saved){grid-column:2;grid-row:1/-1;align-self:start}}
+/* シール．画面には出さず，印刷のときだけ，これだけを出す．色だけに頼らず，必ず文字でも分かるようにする */
+#seals{display:none}
+@media print{@page{size:A4;margin:10mm}html,body{background:#fff!important;height:auto!important;overflow:visible!important}body>*{display:none!important}body>#seals{display:flex!important;flex-wrap:wrap;gap:3mm}
+.seal{box-sizing:border-box;width:60mm;height:22mm;border:.4mm solid #000;border-radius:2mm;display:flex;align-items:stretch;overflow:hidden;break-inside:avoid;background:#fff;color:#000;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.seal strong{flex:none;width:21mm;display:flex;align-items:center;justify-content:center;font-size:14pt;background:#fff;border-right:.4mm solid #000}.seal.far strong{background:#123a6b;color:#fff;font-size:20pt}
+.seal div{padding:2mm;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:1mm}.seal b{font-size:11pt;line-height:1.25;overflow-wrap:anywhere}.seal span{font-size:9pt;line-height:1.25}}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v11h14V10M10 21v-6h4v6"/></symbol><symbol id="i-call" viewBox="0 0 24 24"><path d="M4 10v5h3l9 5V5L7 10H4zM8 15.5V21h3v-4M19 9.5a4 4 0 0 1 0 6"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M16 12l2 2 4-5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M12 22s7-7 7-12a7 7 0 0 0-14 0c0 5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></symbol><symbol id="i-device" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 6h4"/><circle cx="12" cy="15" r="2.5"/></symbol><symbol id="i-soft" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol><symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0M12 20h.01"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol></svg>
 <div id="app">
@@ -162,6 +168,7 @@ body:is([data-tab=home],[data-tab=order],[data-tab=device],[data-tab=soft],[data
 <section class="card" id="c-app" data-on="menu" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>アプリのように使う</h2></header><p id="a-how"></p><p class="row" style="margin-top:12px"><button id="a-add" class="go" hidden>ホーム画面に追加</button></p><p class="note">アプリを閉じている間は，警報のお知らせは届きません．</p></section>
 <section class="card" id="c-dummy" data-on="home order people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>ダミーの端末</h2></header>
 <div id="toy"><div id="t-body"><span id="t-led"></span><button id="t-press" type="button"><b>確認</b><small>2秒<br>押し続ける</small></button></div><div id="t-side"><p id="t-now" role="status"></p><p id="t-say"></p>
+<label class="pickone">声の言葉<select id="t-voice"></select></label>
 <label><input id="t-out" type="checkbox">電波の届かない所に置く</label><label><input id="t-mute" type="checkbox">音を消す</label></div></div>
 <p class="row" style="margin-top:12px"><button id="t-go" class="stop go" data-to="order">緊急連絡を流してみる</button><button id="t-quake">緊急地震速報を試す</button></p><p class="note">作業員の端末のまねです．押すまでの流れと声は，本物の端末のソフトに合わせています．本物の現場には，何も送りません．</p></section>
 <section class="card" id="c-none" data-on="home order people device soft log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><h2>まだ現場とつながっていません</h2></header>
@@ -181,10 +188,11 @@ body:is([data-tab=home],[data-tab=order],[data-tab=device],[data-tab=soft],[data
 <ul id="list" class="items"></ul><p id="fine" class="good" hidden>確認が必要なものはありません</p><button id="more" hidden></button></section>
 <section class="card" id="c-wifi" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>端末を追加</h2></header>
 <p id="w-how"></p><p class="row" style="margin-top:12px"><button id="w-look" class="go">端末を追加</button></p><p id="w-msg" role="status" style="margin-top:12px"></p>
-<form id="wf" hidden autocomplete="off"><label id="w-kind">端末の種類<select id="w-board"></select></label><label>使う人の名前<input id="w-name" maxlength="20" required placeholder="例: A班 山田"></label><label>端末の番号<select id="w-no"></select></label><label>Wi-Fiの名前(2.4GHz)<input id="w-ssid" maxlength="32" required autocapitalize="off" spellcheck="false"></label><label>Wi-Fiの合言葉<input id="w-pass" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label><label class="check"><input id="w-show" type="checkbox">合言葉を表示する</label><label class="check"><input id="w-lora" type="checkbox">LoRaの無線機とアンテナを付けている</label><button id="w-go" class="go"></button><p class="note">合言葉は端末に書き込むだけで，この機械には残しません．</p></form></section>
+<form id="vf" hidden autocomplete="off"><label>声の言葉<select id="w-tongue"></select></label><button id="w-say" class="go">声の言葉だけを変える</button><p class="note">声のデータはサーバーから取ってきて入れます．名前とWi-Fiは，今のままです．</p></form>
+<form id="wf" hidden autocomplete="off"><label id="w-kind">端末の種類<select id="w-board"></select></label><label>使う人の名前<input id="w-name" maxlength="20" required placeholder="例: A班 山田"></label><label>端末の番号<select id="w-no"></select></label><label>声の言葉<select id="w-voice"></select></label><label>Wi-Fiの名前(2.4GHz)<input id="w-ssid" maxlength="32" required autocapitalize="off" spellcheck="false"></label><label>Wi-Fiの合言葉<input id="w-pass" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label><label class="check"><input id="w-show" type="checkbox">合言葉を表示する</label><label class="check"><input id="w-lora" type="checkbox">LoRaの無線機とアンテナを付けている</label><button id="w-go" class="go"></button><p class="note">合言葉は端末に書き込むだけで，この機械には残しません．</p></form></section>
 <section class="card" id="c-dev" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2 id="v-h"></h2></header>
-<div class="tools"><input id="d-q" type="search" placeholder="名前で探す" aria-label="名前で探す" autocomplete="off"><select id="d-code" aria-label="状態で絞り込む"></select><select id="d-team" aria-label="班で絞り込む"></select><select id="d-sort" aria-label="並べ替え"><option value="name">登録の順</option><option value="battery">電池が少ない順</option><option value="seen">連絡が古い順</option></select></div><div id="d-now" class="now" role="status"></div><p id="d-msg" class="warn" role="alert"></p>
-<ul id="v-list" class="items tiles"></ul></section>
+<div class="tools"><input id="d-q" type="search" placeholder="名前で探す" aria-label="名前で探す" autocomplete="off"><select id="d-code" aria-label="状態で絞り込む"></select><select id="d-team" aria-label="班で絞り込む"></select><select id="d-voice" aria-label="声の言葉で絞り込む"></select><select id="d-sort" aria-label="並べ替え"><option value="name">登録の順</option><option value="battery">電池が少ない順</option><option value="seen">連絡が古い順</option></select></div><div id="d-now" class="now" role="status"></div><p id="d-msg" class="warn" role="alert"></p>
+<ul id="v-list" class="items tiles"></ul><p class="row" style="margin-top:16px"><button id="v-seal">名前と言葉のシールを印刷</button></p><p class="note">今映している端末の分を印刷します．言葉を変えたら，シールも貼り替えてください．</p></section>
 <section class="card" id="c-relay" data-on="device" hidden><header><svg class="i" aria-hidden="true"><use href="#i-wifi"/></svg><h2>中継機</h2></header><p class="note" style="margin:0 0 8px">事務所の電波が届かない場所へ，警報を中継する機械です．</p>
 <ul id="r-list" class="items"></ul><p class="row" style="margin-top:16px"><button id="b-place" hidden>中継機の位置を決める</button></p></section>
 <section class="card" id="c-soft" data-on="home soft" hidden><header><svg class="i" aria-hidden="true"><use href="#i-soft"/></svg><h2>アップデート</h2><button data-on="home" data-to="soft">詳しく見る</button></header>
@@ -204,6 +212,7 @@ body:is([data-tab=home],[data-tab=order],[data-tab=device],[data-tab=soft],[data
 <li><h3>現場と見比べて決める</h3><p id="pwhy" role="status"></p><div class="row"><button id="psave" class="go">この位置で決める</button><button id="pback">やめる</button></div></li></ol></section>
 </div></section>
 </div></div></main></div>
+<div id="seals" aria-hidden="true"></div>
 <dialog id="who" aria-labelledby="h-name"><h2 id="h-name"></h2><p id="h-tag"></p><dl id="h-facts"></dl><h3>この人の記録</h3><ol id="h-log"></ol><p id="h-msg" class="warn" role="alert"></p><div class="row"><button id="h-del" class="stop">登録を外す</button><button id="h-map">現場の図で見る</button><button id="h-close" class="go">閉じる</button></div></dialog>
 <script>
 {
@@ -231,12 +240,15 @@ function panels(){                       // 選んだ画面の札だけを出す
   for(const t in TABS)if(t===tab||t==='menu'&&['device','soft','log'].includes(tab))$('t-'+t).setAttribute('aria-current','page');else $('t-'+t).removeAttribute('aria-current');
   [$('p-name').textContent,$('p-what').textContent]=TABS[tab];$('place').hidden=!S||!spot;$('pin').hidden=!!S||!last;if(!S&&tab==='home')$('c-map').hidden=true;$('c-go').hidden=!S||tab!=='menu'}
 // 絞り込み．Fの中身が条件．警報が始まったら全部外し，隠れている未確認の人がいれば必ず知らせる
-const F={p:{q:'',code:'',team:'',place:'',sort:'rank'},d:{q:'',code:'',team:'',sort:'name'},g:{q:'',off:''}},LABEL={silent:'連絡なし',waiting:'応答待ち',going:'安全を確認',safe:'避難完了',care:'確認が必要',ok:'正常'},HINT={silent:'警報が届いたか分かりません',waiting:'警報は届いています',going:'避難はまだです'};
+const F={p:{q:'',code:'',team:'',place:'',sort:'rank'},d:{q:'',code:'',team:'',voice:'',sort:'name'},g:{q:'',off:''}},LABEL={silent:'連絡なし',waiting:'応答待ち',going:'安全を確認',safe:'避難完了',care:'確認が必要',ok:'正常'},HINT={silent:'警報が届いたか分かりません',waiting:'警報は届いています',going:'避難はまだです'};
 const key=p=>S.alert?(open(p)?p.code:'safe'):p.fault||weak(p)?'care':'ok',team=p=>/[ 　]/.test(p.name)?p.name.split(/[ 　]/)[0]:'',norm=t=>t.normalize('NFKC').toLowerCase().replace(/\s/g,'');
 const RANK={silent:0,waiting:1,going:2,care:3,safe:4,ok:5},late=p=>p.seen==null?1e9:p.seen,ORDER={rank:(a,b)=>RANK[key(a)]-RANK[key(b)]||(a.moving===false?0:1)-(b.moving===false?0:1),name:()=>0,seen:(a,b)=>late(b)-late(a),battery:(a,b)=>(a.battery??-1)-(b.battery??-1)};
-const sift=f=>S.people.filter(p=>(!f.q||norm(p.name).includes(norm(f.q)))&&(!f.code||key(p)===f.code)&&(!f.team||team(p)===f.team)&&(!f.place||(f.place==='-'?!p.place:p.place?.receivers.includes(f.place)))).sort(ORDER[f.sort]);
+// 声の言葉．languages.py の LANGUAGES と同じ: [名前, シールの短い名前, 分け方, その言葉での名前]
+const LANG={ja:['日本語','日本語','日本語','日本語'],easy:['やさしい日本語','やさしい','日本語','やさしい日本語'],en:['英語','EN','外国語','English'],vi:['ベトナム語','VI','外国語','Tiếng Việt'],id:['インドネシア語','ID','外国語','Bahasa Indonesia'],fil:['フィリピン語','FIL','外国語','Filipino'],zh:['中国語','ZH','外国語','中文']};
+const tongue=p=>LANG[p.voice]?p.voice:'ja',tongues=(box,have,now)=>{const sel=$(box);sel.replaceChildren(...['日本語','外国語'].flatMap(g=>{const l=Object.keys(LANG).filter(k=>LANG[k][2]===g&&have.includes(k));if(!l.length)return[];const o=el('optgroup');o.label=g;o.append(...l.map(k=>{const x=el('option','',LANG[k][0]+(g==='外国語'?`（${LANG[k][3]}）`:''));x.value=k;return x}));return[o]}));sel.value=have.includes(now)?now:'ja'};
+const sift=f=>S.people.filter(p=>(!f.q||norm(p.name).includes(norm(f.q)))&&(!f.code||key(p)===f.code)&&(!f.team||team(p)===f.team)&&(!f.voice||tongue(p)===f.voice)&&(!f.place||(f.place==='-'?!p.place:p.place?.receivers.includes(f.place)))).sort(ORDER[f.sort]);
 // 選んだ条件は，この機械に残す．名前の検索と，警報のたびに変わる状態・場所は残さない
-const KEEP={p:['team','sort'],d:['code','team','sort'],g:['off']},KINDS={人の応答:/(確認|完了)$/,呼びかけ:/呼びかけ$/,中継機の通信:/^中継機 /,警報と命令:/^全員へ|^基地局が再起動/},kindof=t=>Object.keys(KINDS).find(k=>KINDS[k].test(t))||'故障など';
+const KEEP={p:['team','sort'],d:['code','team','voice','sort'],g:['off']},KINDS={人の応答:/(確認|完了)$/,呼びかけ:/呼びかけ$/,中継機の通信:/^中継機 /,警報と命令:/^全員へ|^基地局が再起動/},kindof=t=>Object.keys(KINDS).find(k=>KINDS[k].test(t))||'故障など';
 const keepf=()=>{if(FRAMES||S&&S.alert&&!sample&&F.p.code)return;try{localStorage.setItem('genba-filters',JSON.stringify(Object.fromEntries(Object.entries(KEEP).map(([k,l])=>[k,Object.fromEntries(l.map(n=>[n,F[k][n]]))]))))}catch{}};
 function recall(k){try{const s=JSON.parse(localStorage.getItem('genba-filters')||'{}')[k]||{};for(const n of KEEP[k])if(typeof s[n]==='string'){const e=$(k+'-'+n);if(n==='sort'&&![...e.options].some(o=>o.value===s[n]))continue;F[k][n]=s[n];if(e)e.value=s[n]}}catch{}}
 function wipe(k){for(const n of Object.keys(F[k]))if(n!=='sort')F[k][n]='';for(const n of Object.keys(F[k]))if($(k+'-'+n))$(k+'-'+n).value=F[k][n]}
@@ -251,7 +263,7 @@ function nothing(k,text){const l=el('li','none'),b=el('button','','条件をす�
 let who=null;function person(id){who=id;unsure();drawwho();if(!$('who').open)$('who').showModal()}
 function drawwho(){if(who==null)return;const p=S&&S.people.find(p=>p.id===who);if(!p){$('who').close();return}const k=key(p);
   $('h-name').textContent=p.name;$('h-tag').replaceChildren(el('span','tag '+({care:'waiting',ok:'safe'}[k]||k),S.alert?p.status:p.fault?'故障':LABEL[k]));
-  const rows=[['最後の連絡',p.seen==null?'まだありません':ago(p.seen)],['電池',p.battery==null?'分かりません':p.battery+'%'],...(S.alert?[['場所の手がかり',p.place?p.place.receivers.join('か')+'の近く('+ago(p.place.age)+')':'ありません'],...(p.moving==null?[]:[['動き',p.moving?'あり':'なし']])]:[]),...(p.fault||weak(p)?[['確認すること',p.fault||weak(p)]]:[])];
+  const rows=[['最後の連絡',p.seen==null?'まだありません':ago(p.seen)],['電池',p.battery==null?'分かりません':p.battery+'%'],['声の言葉',LANG[tongue(p)][0]],...(S.alert?[['場所の手がかり',p.place?p.place.receivers.join('か')+'の近く('+ago(p.place.age)+')':'ありません'],...(p.moving==null?[]:[['動き',p.moving?'あり':'なし']])]:[]),...(p.fault||weak(p)?[['確認すること',p.fault||weak(p)]]:[])];
   $('h-facts').replaceChildren(...rows.flatMap(([t,v])=>[el('dt','',t),el('dd','',v)]));
   const mine=S.log.filter(e=>e.text.startsWith(p.name+':')).slice(0,6);$('h-log').replaceChildren(...(mine.length?mine.map(e=>{const l=el('li');l.append(el('time','',ago(e.ago)),e.text.slice(p.name.length+1).trim());return l}):[el('li','','まだありません')]));$('h-map').hidden=!S.alert||!open(p);const w=usb();$('h-del').hidden=!!S.alert||!w||!w.here||!w.free}
 function named(p){const b=el('button','name',p.name);b.dataset.f='n'+p.id;b.onclick=()=>person(p.id);return b}
@@ -305,10 +317,10 @@ function redraw(){
     :[...cuts.map(r=>item(r.name,'つながらない','silent','中継機の電源と電波を確かめてください')),...rows.map(p=>item(named(p),...(p.fault?['故障','silent']:weak(p)?['要確認','waiting']:['正常','safe']),p.fault&&el('p','old',p.fault),weak(p)||`最後の連絡 ${ago(p.seen)}・電池の残り ${p.battery}%`))]).slice(0,few));
   if(all&&!count)$('list').replaceChildren(P.length?nothing('p','この条件に合う人はいません'):el('li','','まだ誰も登録していません'));
   // 端末のタブ
-  $('v-h').textContent='作業員の端末';F.d.team=choices('d-team','すべての班',[...new Set(P.map(team).filter(Boolean))].map(t=>[t,t]),F.d.team);$('d-team').hidden=$('d-team').options.length<3;
+  $('v-h').textContent='作業員の端末';F.d.team=choices('d-team','すべての班',[...new Set(P.map(team).filter(Boolean))].map(t=>[t,t]),F.d.team);$('d-team').hidden=$('d-team').options.length<3;F.d.voice=choices('d-voice','すべての言葉',Object.keys(LANG).filter(k=>P.some(p=>tongue(p)===k)).map(k=>[k,`声: ${LANG[k][0]}(${P.filter(p=>tongue(p)===k).length}台)`]),F.d.voice);$('d-voice').hidden=$('d-voice').options.length<3;
   const sick=p=>p.fault||weak(p)?'care':'ok',tell={care:'確認が必要',ok:'正常'};F.d.code=choices('d-code','すべての状態',['care','ok'].map(k=>[k,`${tell[k]}(${P.filter(p=>sick(p)===k).length}台)`]),F.d.code);
   const gear=sift({...F.d,code:''}).filter(p=>!F.d.code||sick(p)===F.d.code);applied('d',gear.length,P.length,'台',(n,v)=>n==='code'?tell[v]:v,0);
-  $('v-list').replaceChildren(...(gear.length?gear.map(p=>item(named(p),p.fault?'故障':weak(p)?'要確認':'正常',p.fault?'silent':weak(p)?'waiting':'safe',p.fault&&el('p','old',p.fault),p.seen==null?weak(p):`最後の連絡 ${ago(p.seen)}・電池の残り ${p.battery}%`,upd(p,'d'))):[nothing('d','この条件に合う端末はありません')]));
+  $('v-list').replaceChildren(...(gear.length?gear.map(p=>item(named(p),p.fault?'故障':weak(p)?'要確認':'正常',p.fault?'silent':weak(p)?'waiting':'safe',p.fault&&el('p','old',p.fault),p.seen==null?weak(p):`最後の連絡 ${ago(p.seen)}・電池の残り ${p.battery}%`,`声: ${LANG[tongue(p)][0]}`,upd(p,'d'))):[nothing('d','この条件に合う端末はありません')]));
   $('r-list').replaceChildren(...S.receivers.map((r,i)=>{const off=r.link==='切断',low=r.battery!=null&&r.battery<=20;   // 予備の電池は，少ないときだけ出す
     return item(r.name,off?'つながらない':low?'要確認':'正常',off?'silent':low?'waiting':'safe',off?'電源と電波を確かめてください':!i?'警報を端末へ送る親機です':r.via?`${r.via}を経由して，事務所とつながっています`:'事務所とつながっています',low&&el('p','old',`予備の電池が残り${r.battery}%です`))}));
   drawSoft();drawWifi();plugged();
@@ -360,18 +372,22 @@ const wifi=async(d,doing,ms)=>{wbusy=true;wnote=doing;draw();let r=null;
   catch(e){wnote=/[ぁ-ん]/.test(e.message)?e.message:'終わったか分かりません．「端末を追加」を押して調べ直してください'}
   wbusy=false;if(S)draw();return r};
 const known=()=>S.people.find(p=>p.id===+$('w-no').value),pick=()=>{const p=known();$('w-name').value=p?p.name:'';$('w-go').textContent=p?'この端末に書き込む':'この端末を追加する'};$('w-no').onchange=pick;
-let blank=false;$('w-look').onclick=async()=>{$('wf').hidden=true;const t=sample?{same:false,blank:true,boards:[[2,'試作の端末']],ssid:'見本のWi-Fi',lora:true}:await wifi({do:'look'},'端末を調べています');if(!t||!S)return;
+let blank=false;$('w-look').onclick=async()=>{$('wf').hidden=$('vf').hidden=true;const t=sample?{same:false,blank:true,boards:[[2,'試作の端末']],ssid:'見本のWi-Fi',lora:true}:await wifi({do:'look'},'端末を調べています');if(!t||!S)return;
   const ids=S.people.map(p=>[p.id,p.name]),top=Math.max(0,...ids.map(i=>i[0]));if(usb().free&&top<96)ids.push([top+1,'新しい端末']);
   $('w-no').replaceChildren(...ids.map(([n,name])=>{const o=el('option','',`${n}番　${name}`);o.value=n;return o}));
   const unused=!sample&&S.people.find(p=>p.seen==null);$('w-no').value=ids.some(i=>i[0]===t.number)?t.number:unused?unused.id:ids.at(-1)[0];pick();
   blank=!!t.blank;$('w-kind').hidden=!blank||t.boards.length<2;$('w-board').required=!$('w-kind').hidden;$('w-board').replaceChildren(...(blank?t.boards.length>1?[['','選んでください'],...t.boards]:t.boards:[]).map(([n,name])=>{const o=el('option','',name);o.value=n;return o}));$('w-ssid').value=t.ssid;$('w-pass').value=sample?'mihon-mihon':'';$('w-ssid').disabled=$('w-pass').disabled=!!sample;$('w-lora').checked=t.lora;$('wf').hidden=false;
+  const have=sample?Object.keys(LANG):(usb().voices||[['ja']]).map(v=>v[0]),now=(t.voice||'ja').split(':')[0];tongues('w-voice',have,now);tongues('w-tongue',have,now);$('vf').hidden=!t.same||!t.voice||have.length<2;
   wnote=t.same?`${known()?known().name+'の':t.number+'番の'}端末です．電池の残り${t.battery}%．今のWi-Fi: ${t.ssid||'なし'}`:blank?'まだソフトの入っていない端末が見つかりました．名前とWi-Fiを入れると，ソフトもサーバーから取ってきて入れます．端末に別のソフトが入っていたら，消えます':'新しい端末が見つかりました．使う人の名前とWi-Fiを入れてください';draw();$('w-name').focus()};
+$('vf').onsubmit=async e=>{e.preventDefault();if(wbusy)return;plugAt=Date.now()+150000;const k=$('w-tongue').value,ok=await wifi({do:'voice',voice:k},'声を入れています．USBを抜かないでください',120000);plugAt=Date.now()+30000;if(ok){$('wf').hidden=$('vf').hidden=true;wnote=`✅ 声を${LANG[k][0]}に変えました．シールも貼り替えてください`;draw()}};
 $('w-show').onchange=()=>{$('w-pass').type=$('w-show').checked?'text':'password'};
 $('wf').onsubmit=async e=>{e.preventDefault();if(wbusy)return;plugAt=Date.now()+450000;
-  if(sample){const id=+$('w-no').value,name=$('w-name').value.trim(),p=known();if(!name)return;if(p)p.name=name;else{S.people.push({id,name,code:null,fault:null,battery:100,seen:0});S.updates.rows.push({id,name,version:S.updates.newest,text:'版'+S.updates.newest,ok:true,newer:false})}
+  if(sample){const id=+$('w-no').value,name=$('w-name').value.trim(),p=known();if(!name)return;const voice=$('w-voice').value;if(p)Object.assign(p,{name,voice});else{S.people.push({id,name,voice,code:null,fault:null,battery:100,seen:0});S.updates.rows.push({id,name,version:S.updates.newest,text:'版'+S.updates.newest,ok:true,newer:false})}
     $('wf').hidden=true;wnote=`✅ ${name}の端末を${p?'書き換え':'追加し'}ました(見本)`;draw();return}
-  const ok=await wifi({do:'save',name:$('w-name').value,number:+$('w-no').value,ssid:$('w-ssid').value,password:$('w-pass').value,lora:$('w-lora').checked,...(blank?{board:+$('w-board').value}:{})},'書き込んでいます．USBを抜かないでください',blank?420000:20000);plugAt=Date.now()+30000;
-  if(ok){$('w-pass').value='';$('w-show').checked=false;$('w-pass').type='password';$('wf').hidden=true}};
+  const ok=await wifi({do:'save',name:$('w-name').value,number:+$('w-no').value,ssid:$('w-ssid').value,password:$('w-pass').value,lora:$('w-lora').checked,voice:$('w-voice').value,...(blank?{board:+$('w-board').value}:{})},'書き込んでいます．USBを抜かないでください',blank?480000:120000);plugAt=Date.now()+30000;
+  if(ok){$('w-pass').value='';$('w-show').checked=false;$('w-pass').type='password';$('wf').hidden=$('vf').hidden=true}};
+// シール．今映している端末の分を，新しい紙面に並べて印刷する
+$('v-seal').onclick=()=>{$('seals').replaceChildren(...sift(F.d).map(p=>{const k=LANG[tongue(p)],b=el('div','seal '+(k[2]==='外国語'?'far':'')),t=el('div');t.append(el('b','',`${p.id}番　${p.name}`),el('span','',k[0]+(k[2]==='外国語'?' / '+k[3]:'')));b.append(el('strong','',k[1]),t);return b}));print()};
 // 帰還命令．災害の警報が出ている間は出せず，災害の警報は止められない
 let asked=null,sending=false;
 // 監督者の指示．文は基地局(orders.py)から受け取り，流れるとおりに見せてから送る
@@ -555,11 +571,11 @@ let shown={};async function sampling(k){try{shown=shown.calm?shown:await(await f
 // ダミーの端末．声は端末に入れたものと同じ．連絡が届く→鳴る→ボタン→安否，までを，この画面の中だけでまねる
 const toy={hush:0,
   async start(){const n=++toy.hush;try{shown=shown.calm?shown:await(await fetch('/api/sample',{signal:AbortSignal.timeout(8000)})).json()}catch{return}if(n!==toy.hush||S&&S.alert)return;
-    Object.assign(toy,{log:[],a:null,order:structuredClone(shown.order)});$('t-out').checked=false;sample='dummy';asked=null;had=null;wnote='';toy.sync();clearInterval(toy.timer);toy.timer=setInterval(toy.tick,500);toy.beat=0;draw()},
+    Object.assign(toy,{log:[],a:null,order:structuredClone(shown.order)});$('t-out').checked=false;tongues('t-voice',['ja',...Object.keys(shown.voices||{})],$('t-voice').value);sample='dummy';asked=null;had=null;wnote='';toy.sync();clearInterval(toy.timer);toy.timer=setInterval(toy.tick,500);toy.beat=0;draw()},
   note(t){toy.log.unshift({at:Date.now(),text:t})},
   sync(){const a=toy.a,s=at=>at==null?null:Math.floor((at-a.at)/1000),two=!!a&&a.two,code=!a?null:two&&a.there||!two&&a.safe?'safe':a.safe?'going':a.got?'waiting':'silent',ago=e=>Math.max(0,Math.floor((Date.now()-e)/1000));
     S={demo:true,satellite:{age:0,lost:false},trouble:null,plan:null,receivers:[{name:'事務所（基地局）',x:50,y:50,link:'LAN',battery:null,via:null}],order:toy.order,
-      people:[{id:1,name:'ダミーの端末',battery:100,fault:null,seen:toy.last?ago(toy.last):0,code,status:!a?null:{safe:(a.word||'避難')+'完了',going:'安全を確認',waiting:'応答待ち',silent:'連絡なし'}[code],moving:null,got:a?s(a.got):null,done:a?s(two?a.there:a.safe):null,...(a&&a.got&&code!=='safe'?{place:{receivers:['事務所（基地局）'],age:ago(a.got),old:ago(a.got)>180,metres:null,by:'Wi-Fi'}}:{})}],
+      people:[{id:1,name:'ダミーの端末',voice:$('t-voice').value,battery:100,fault:null,seen:toy.last?ago(toy.last):0,code,status:!a?null:{safe:(a.word||'避難')+'完了',going:'安全を確認',waiting:'応答待ち',silent:'連絡なし'}[code],moving:null,got:a?s(a.got):null,done:a?s(two?a.there:a.safe):null,...(a&&a.got&&code!=='safe'?{place:{receivers:['事務所（基地局）'],age:ago(a.got),old:ago(a.got)>180,metres:null,by:'Wi-Fi'}}:{})}],
       log:toy.log.slice(0,50).map(e=>({ago:ago(e.at),text:e.text})),alert:a?{title:a.title,elapsed:s(Date.now()),returning:!!a.word&&!a.escape,word:a.word,drill:a.drill,swap:null,two,info:a.info}:null}},
   begin(act,why,drill){toy.stop();toy.unlock();toy.a={at:Date.now(),title:'（ダミー）'+act.title,word:act.word,escape:act.escape,drill,two:false,info:[...(why.id>1?[['理由',why.name]]:[]),['指示',act.name]],text:ORD().lead+why.text+act.text,
       play:[act.escape?'siren':'chime',...(drill?['training']:[]),'lead',...(why.id>1?['r'+why.id]:[]),'kind'+act.id,...({4:['ask'],5:[]}[act.id]||['out'])]};toy.note(`全員へ: ${act.name}`);toy.sync()},
@@ -578,12 +594,13 @@ const toy={hush:0,
   look(){const a=toy.a,ring=a&&a.got&&!a.one,mid=a&&a.two&&a.one&&!a.both,sent=a&&(a.two?a.there:a.safe),held=a&&a.one&&!(a.two&&a.safe?a.both?a.there:true:a.safe);
     $('t-led').className=ring||mid?(ring&&a.escape?'red':'yel')+' on':sent?'grn on':'';
     $('t-now').textContent=!a?'待っています．連絡を流すと，ここで端末が鳴ります':!a.got?$('t-out').checked?'電波が届いていないので，鳴りません':'送っています':ring?'鳴っています．ボタンを2秒押し続けると，安否が届きます':held?$('t-out').checked?'ボタンは押しました．電波が届く所に戻ると送ります':'安否を送っています':mid?'黄色の点滅．集合場所に着いたら，もう一度2秒押します':'緑の点滅．安否が届きました';
-    $('t-say').textContent=ring?'「'+(a.drill?'これは訓練です。':'')+a.text+'」':'';$('t-say').hidden=!ring;$('t-go').hidden=!!a||tab==='order';$('t-quake').textContent=a&&a.two?'警報を終える':'緊急地震速報を試す';$('t-quake').hidden=!!a&&!a.two},
+    $('t-say').textContent=ring?'「'+toy.says(a)+'」':'';$('t-say').hidden=!ring;$('t-go').hidden=!!a||tab==='order';$('t-quake').textContent=a&&a.two?'警報を終える':'緊急地震速報を試す';$('t-quake').hidden=!!a&&!a.two},
+  says(a){const t=shown.voices?.[$('t-voice').value];return t?a.play.map(n=>t[n]).filter(Boolean).join(' '):(a.drill?'これは訓練です。':'')+a.text},
   press(){const a=toy.a;if(!a||!a.got){$('t-now').textContent='いまは警報がありません．本物の端末では，音の確認が鳴ります';return}
     if(!a.one){a.one=Date.now();toy.stop();if(a.two)toy.play(['next'])}else if(a.two&&a.safe&&!a.both){a.both=Date.now();toy.stop()}toy.look()},
   // 音．スマホでは，押したときに始めないと鳴らせない
   unlock(){try{toy.ctx??=new(window.AudioContext||window.webkitAudioContext)();toy.ctx.resume()}catch{}},
-  sounds:{},load(n){return toy.sounds[n]??=fetch(`/app/voice/${n}.mp3`).then(r=>r.arrayBuffer()).then(b=>toy.ctx.decodeAudioData(b)).catch(()=>{delete toy.sounds[n];return null})},
+  sounds:{},load(n){const l=$('t-voice').value;if(l&&l!=='ja'&&!['siren','quick','chime'].includes(n))n=l+'/'+n;return toy.sounds[n]??=fetch(`/app/voice/${n}.mp3`).then(r=>r.arrayBuffer()).then(b=>toy.ctx.decodeAudioData(b)).catch(()=>{delete toy.sounds[n];return null})},
   async play(names){toy.stop();const my=toy.playing={};if(!toy.ctx){setTimeout(()=>{if(toy.playing===my)toy.playing=null},8000);return}
     const list=(await Promise.all(names.map(toy.load))).filter(Boolean);if(toy.playing!==my)return;
     my.gain=toy.ctx.createGain();my.gain.gain.value=$('t-mute').checked?0:.8;my.gain.connect(toy.ctx.destination);let t=toy.ctx.currentTime+.05;my.nodes=list.map(b=>{const s=toy.ctx.createBufferSource();s.buffer=b;s.connect(my.gain);s.start(t);t+=b.duration;return s});

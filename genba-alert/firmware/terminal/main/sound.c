@@ -1,10 +1,13 @@
 // サイレンと定型の音声．はじめの30秒は続けて，その後は30秒ごとに1回，10分まで鳴らす．
 #include "app.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
+#include "esp_partition.h"
 #include "esp_system.h"
+#include "mbedtls/sha256.h"
 #include "opus.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -13,7 +16,26 @@
 CLIP(siren, adpcm) CLIP(chime, adpcm)
 CLIP(kind1, opus) CLIP(kind2, opus) CLIP(kind3, opus) CLIP(kind4, opus) CLIP(kind5, opus) CLIP(kind6, opus) CLIP(kind7, opus) CLIP(lead, opus) CLIP(out, opus) CLIP(ask, opus) CLIP(w2, opus) CLIP(w3, opus) CLIP(r2, opus) CLIP(r3, opus) CLIP(r4, opus) CLIP(r5, opus) CLIP(r6, opus) CLIP(r7, opus) CLIP(r8, opus) CLIP(next, opus) CLIP(done, opus) CLIP(training, opus)
 enum { QUICK_BYTES = 17280, QUICK_REST = 9, VOICE_REST = 28 };      // 短いサイレンは，サイレンの初めの鐘9回．音のあとの無音(256個ずつ，16ミリ秒)は，入れずにここで作る
-static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {w2_a, w2_z}, {w3_a, w3_z}, {siren_a, siren_a + QUICK_BYTES}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
+static const uint8_t *clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {w2_a, w2_z}, {w3_a, w3_z}, {siren_a, siren_a + QUICK_BYTES}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
+// ほかの言葉の声は，ソフトとは別の場所(partitions.csv の voice)に1つだけ書く．中身は languages.py の pack()
+//   ["GVOICE1" と0][言葉 8文字][続きの大きさ 4][続きのSHA-256 32] [声ごとの大きさ 4 × 22][声 …]
+// 読めないか壊れていれば，まるごと使わず日本語で読む．1回の放送の中で，言葉を混ぜない
+enum { PACKED = SOUND_REASON + SOUND_REASONS - 3, PACK_HEAD = 52 };
+static char lang[16] = "ja";          // ほかの言葉なら "vi:1a2b"(うしろは，中身の確認の値の初め)
+static bool foreign(int c) { return c && c != SOUND_CHIME && c != SOUND_QUICK; }       // サイレンとチャイムは，どの言葉でも同じ
+static void load_voice(void) {
+  const esp_partition_t *at = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "voice");
+  const void *map; esp_partition_mmap_handle_t h; uint8_t hash[32];
+  if (!at || esp_partition_mmap(at, 0, at->size, ESP_PARTITION_MMAP_DATA, &map, &h) != ESP_OK) return;
+  const uint8_t *p = map; uint32_t size, sizes[PACKED], sum = sizeof sizes; memcpy(&size, p + 16, 4);
+  bool ok = !memcmp(p, "GVOICE1", 8) && p[8] >= 'a' && p[8] <= 'z' && !p[15] && size > sizeof sizes && size <= at->size - PACK_HEAD &&
+            !mbedtls_sha256(p + PACK_HEAD, size, hash, 0) && !memcmp(hash, p + 20, 32);
+  if (ok) { memcpy(sizes, p + PACK_HEAD, sizeof sizes); for (int i = 0; i < PACKED; i++) { if (!sizes[i] || sizes[i] > size - sum) { ok = false; break; } sum += sizes[i]; } }
+  if (!ok || sum != size) { esp_partition_munmap(h); return; }
+  snprintf(lang, sizeof lang, "%.7s:%02x%02x", (const char *)p + 8, p[20], p[21]); p += PACK_HEAD + sizeof sizes;
+  for (int c = 0, i = 0; c < SOUND_REASON + SOUND_REASONS; c++) if (foreign(c)) { clips[c][0] = p; p += sizes[i++]; clips[c][1] = p; }
+}
+const char *sound_speaks(void) { return lang; }
 enum { SIREN = 0 };     // 緊急地震速報は，早く読み始めるため短い方(SOUND_QUICK)．帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
 enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300,
        GUIDE_LIMIT_MS = 1800000 };
@@ -130,6 +152,7 @@ static void run(void *arg) {
   }
 }
 void sound_start(void) {
+  load_voice();
   if (esp_reset_reason() == ESP_RST_BROWNOUT) gain = 120;   // 電圧が落ちて止まったあとは，小さめに鳴らして止まりにくくする
   gpio_config_t g = {.pin_bit_mask = 1ULL << PIN_AMP | 1ULL << PIN_MOTOR, .mode = GPIO_MODE_OUTPUT};
   gpio_set_level(PIN_AMP, 0); gpio_set_level(PIN_MOTOR, 0); gpio_config(&g);

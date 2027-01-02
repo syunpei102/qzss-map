@@ -122,7 +122,7 @@ void app_main(void) {
   gpio_config_t ant = {.pin_bit_mask = 1ULL << PIN_ANT_ON | 1ULL << PIN_ANT_OUT, .mode = GPIO_MODE_OUTPUT};
   gpio_set_level(PIN_ANT_ON, 0); gpio_set_level(PIN_ANT_OUT, 0); gpio_config(&ant); keep_in_sleep((int[]){PIN_ANT_ON, PIN_ANT_OUT}, 2);
 #endif
-  sound_start(); motion_start();
+  sound_start(); settings_speaks(sound_speaks()); motion_start();
   keep_in_sleep((int[]){PIN_RED, PIN_GREEN, PIN_BLUE, PIN_CHARGING, PIN_AMP, PIN_MOTOR, PIN_BUTTON}, 7);
   radio = set.lora && e220_start(set.channel); self = xTaskGetCurrentTaskHandle();
   uint32_t ctr; uint16_t alert; settings_state(&ctr, &alert);
@@ -181,7 +181,7 @@ void app_main(void) {
       }
       if (now - pressed > 15000 && !stuck) { stuck = true; gpio_wakeup_disable(PIN_BUTTON); }   // 押されたままなら，眠って電池を守る
     } else {
-      if (pressed && !held && now - pressed > 50 && me.active && me.state != TM_ALARM) { if (tm_half(&me)) sound_guide(true); else sound_once(me.kind, me.flags & ~GA_F_TRAINING); }   // 短押しで聞き直す
+      if (pressed && !held && now - pressed > 50 && me.active && me.state != TM_ALARM) { if (tm_half(&me)) sound_guide(true); else sound_once(me.kind, me.flags); }   // 短押しで聞き直す
       if (stuck) { stuck = false; gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL); }
       pressed = 0;
     }

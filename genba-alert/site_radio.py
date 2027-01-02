@@ -11,6 +11,7 @@ import time
 
 import map_view
 import orders
+import languages
 import protocol as p
 from base_link import BaseLink, Counter, read_state, write_state
 from dashboard import Hub, make_server
@@ -210,6 +211,8 @@ class SiteSystem:
         if c.get("screen_lan", False) and not (pin.isdigit() and len(pin) >= 6):
             raise ValueError("画面をLANで見るには，6桁以上の数字の pin が必要です")
         self.settings, self.hub = c, Hub(names, places, time.monotonic)
+        self.voices_at = os.path.join(folder, "state", "voices.json")    # 端末ごとの，声の言葉
+        self.hub.voices = {int(n): v for n, v in read_state(self.voices_at).items() if v in languages.LANGUAGES}
         self.radio = radio or (_Later(c) if c.get("lora", True) else NoRadio())
         os.makedirs(os.path.join(folder, "state"), exist_ok=True)
         self.lan = lan or Lan(path=os.path.join(folder, "state", "lan.json"))
@@ -221,7 +224,8 @@ class SiteSystem:
         self.announcer = None                # 事務所の放送．main.pyが入れる
         self.updates = Updater(self.link, home, c.get("update_port", 47101), c.get("update_url", FEED))
         self.usb = UsbSetup(self.hub, self.link, dict(site=c.get("site", 1), channel=c.get("channel", 0), wifi_channel=c.get("wifi_channel", 1)),
-                            lambda: public_key(home), c.get("lora", True), new=self.register, first=self.updates.first)
+                            lambda: public_key(home), c.get("lora", True), new=self.register, first=self.updates.first, voices=languages.Voices(home, c.get("voice_url", languages.SERVER)))
+        self.usb.voiced = self.voiced
         self.layout = Layout(self.hub, self.link, os.path.join(folder, "state"))
         self.server = make_server(self.hub, "0.0.0.0" if c.get("screen_lan", False) else "127.0.0.1",
                                   c.get("screen_port", 8090), pin or None, map_port=c.get("map_port", 8080) or None, map_url=c.get("map_url", map_view.PUBLIC) or None, layout=self.layout, order=self.order, book=OrderBook(os.path.join(folder, "state", "orders.json")), updates=self.updates, usb=self.usb)
@@ -235,10 +239,18 @@ class SiteSystem:
         names = {n: v for n, v in self.hub.names.items() if n != number}
         self.hub.names = dict(sorted({**names, number: name}.items())) if name else names
         self.hub.troubles.pop("未登録", None)
+        if not name and number in self.hub.voices:
+            self.voiced(number, None)
         with self.link.lock:
             self.link.highest = max(self.link.highest, number)
         if not write_state(self.names_at, {**read_state(self.names_at), str(number): name}):
             self.hub.troubles["名前"] = "端末の名前を保存できません．基地局を再起動すると，登録が元に戻ります"
+
+    def voiced(self, number, lang):
+        """端末の声の言葉を変えた．画面とシールに使うので，再起動のあとも残す．"""
+        self.hub.voices = {n: v for n, v in {**self.hub.voices, number: lang}.items() if v}
+        if not write_state(self.voices_at, {str(n): v for n, v in self.hub.voices.items()}):
+            self.hub.troubles["名前"] = "端末の言葉を保存できません．基地局を再起動すると，画面の言葉の表示が元に戻ります"
 
     def watch_satellite(self):
         """衛星を受信できない間は，端末にも知らせる．緑(正常)のまま待たせない．"""

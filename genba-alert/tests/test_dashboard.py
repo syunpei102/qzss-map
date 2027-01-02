@@ -257,6 +257,7 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(code, 200)
         data = json.loads(body)
         self.assertEqual(data.pop("order"), json.loads(json.dumps(dashboard.orders.choices(dashboard.orders.FIRST))))   # ダミーの端末で選ぶ言葉．流す先は，画面の中だけ
+        self.assertEqual(set(data.pop("voices")), set(dashboard.languages.listed()))                                     # ダミーの端末が話す，ほかの言葉の文
         for state in data.values():
             self.assertTrue(state["demo"])
             self.assertFalse({"order", "layout", "wifi"} & set(state))

@@ -8,6 +8,7 @@
 #include "nvs_flash.h"
 
 static nvs_handle_t nvs;
+static const char *speaks;  // 声の言葉．端末だけが入れる
 static bool rewritten;       // 登録し直した．再起動するまで，前の番号で上書きしない
 static uint8_t number(const char *name, uint8_t otherwise) { uint8_t v = otherwise; nvs_get_u8(nvs, name, &v); return v; }
 
@@ -28,6 +29,7 @@ void settings_state(uint32_t *ctr, uint16_t *alert) { *ctr = 0; *alert = 0; nvs_
 void settings_save_state(uint32_t ctr, uint16_t alert) { if (rewritten) return; nvs_set_u32(nvs, "ctr", ctr); nvs_set_u16(nvs, "alert", alert); nvs_commit(nvs); }
 uint16_t settings_tried(void) { uint16_t v = 0; nvs_get_u16(nvs, "tried", &v); return v; }
 void settings_try(uint16_t v) { nvs_set_u16(nvs, "tried", v); nvs_commit(nvs); }
+void settings_speaks(const char *lang) { speaks = lang; }
 bool usb_host(void) { return usb_serial_jtag_is_connected(); }
 
 static void say(const char *text) { usb_serial_jtag_write_bytes(text, strlen(text), pdMS_TO_TICKS(100)); usb_serial_jtag_write_bytes("\r\n", 2, 0); }
@@ -67,8 +69,8 @@ bool settings_console(settings_t *s) {
     if (name) { *name++ = 0; value = strchr(name, ' '); if (value) *value++ = 0; }
     if (!strcmp(line, "show")) {
       uint8_t mark[32]; ga_hmac(s->key, (const uint8_t *)"mark", 4, mark);   // 鍵そのものは出さない
-      snprintf(out, sizeof out, "site=%d id=%d channel=%d wifi_channel=%d key=%02x%02x ssid=%s lora=%d battery=%d%% ready=%d version=%d",
-               s->site, s->id, s->channel, s->wifi_channel, mark[0], mark[1], s->ssid, s->lora, battery_percent(), s->ready, (int)ota_mark.version);
+      snprintf(out, sizeof out, "site=%d id=%d channel=%d wifi_channel=%d key=%02x%02x ssid=%s lora=%d battery=%d%% ready=%d version=%d%s%s",
+               s->site, s->id, s->channel, s->wifi_channel, mark[0], mark[1], s->ssid, s->lora, battery_percent(), s->ready, (int)ota_mark.version, speaks ? " voice=" : "", speaks ? speaks : "");
       say(out);
     } else if (!strcmp(line, "set") && value) { bool ok = set(name, value); nvs_commit(nvs); say(ok ? "ok" : "error"); }
     else if (!strcmp(line, "restart")) { say("ok"); vTaskDelay(pdMS_TO_TICKS(100)); esp_restart(); }

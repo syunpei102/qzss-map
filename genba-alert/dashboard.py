@@ -18,6 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import log10
 
+import languages
 import map_view
 import orders
 import protocol as p
@@ -30,6 +31,9 @@ APP = {"/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+j
        **{f"/app/icon-{n}.png": (f"icon-{n}.png", "image/png") for n in (180, 192, 512)},
        **{f"/app/voice/{n}.mp3": (f"voice/{n}.mp3", "audio/mpeg") for n in ("siren", "quick", "chime", "training", "lead", "out", "ask", "next", "done", "w2", "w3",
                                                                           *(f"kind{k}" for k in range(1, 8)), *(f"r{k}" for k in range(2, 9)))}}   # アプリのように開くための部品と，ダミーの端末の声
+VOICES = {f"/voices/{k}.voice": k for k in languages.listed()}        # 端末に書く声．基地局が，言葉を切り替えるときに取りに来る
+APP.update({path.replace("voice/", f"voice/{k}/"): (name.replace("voice/", f"voice/{k}/"), kind) for path, (name, kind) in list(APP.items()) if kind == "audio/mpeg"
+            for k in languages.listed() if not path.endswith(("/siren.mp3", "/quick.mp3", "/chime.mp3"))})
 FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
 CODES = {SAFE: "safe", GOING: "going", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
@@ -47,6 +51,7 @@ class Hub:
     """無線の受信部と画面の間に立ち，今の状態を持つ．"""
 
     def __init__(self, names, receivers, clock=time.time, demo=False):
+        self.voices = {}                         # {端末の番号: 声の言葉}．なければ日本語
         self.names = dict(names)                 # {端末の番号: 名前}
         self.faults = {}                         # {端末の番号: 故障の印}
         self.terminals = {}                      # {端末の番号: (最後に聞こえた時刻, 電池%)}
@@ -141,7 +146,7 @@ class Hub:
         with self.lock:
             now, people = self.clock(), []
             for number, name in self.names.items():
-                row = dict(id=number, name=name, code=None, fault=fault_text(self.faults.get(number, 0)))
+                row = dict(id=number, name=name, voice=self.voices.get(number, "ja"), code=None, fault=fault_text(self.faults.get(number, 0)))
                 if number in self.terminals:
                     seen, battery = self.terminals[number]
                     row.update(battery=battery, seen=max(0, int(now - seen)))
@@ -305,6 +310,12 @@ class Handler(BaseHTTPRequestHandler):
             name, kind = APP[self.path]
             with open(os.path.join(os.path.dirname(PAGE), "app", name), "rb") as part:
                 self._send(200, part.read(), kind, "no-cache")
+        elif self.path in VOICES:
+            try:
+                with open(os.path.join(os.path.dirname(PAGE), "voices", VOICES[self.path] + ".voice"), "rb") as voice:
+                    self._send(200, voice.read(), "application/octet-stream", "no-cache")
+            except OSError:
+                self._send(404, dict(error="声がありません"))
         elif self.path in FONTS:
             with open(os.path.dirname(PAGE) + self.path, "rb") as font:
                 self._send(200, font.read(), "font/woff2", "max-age=86400")
@@ -372,10 +383,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(data)
                 if body["do"] == "look":
                     return self._send(200, self.usb.look())
-                if body["do"] == "remove":
+                if body["do"] == "voice":
+                    self.usb.voice(body["voice"])
+                elif body["do"] == "remove":
                     self.usb.remove(body["number"])
                 else:
-                    {"save": self.usb.save}[body["do"]](body["number"], body["ssid"], body["password"], body["lora"], body.get("name"), body.get("board"))
+                    {"save": self.usb.save}[body["do"]](body["number"], body["ssid"], body["password"], body["lora"], body.get("name"), body.get("board"), body.get("voice"))
                 return self._send(200, dict(ok=True))
             if self.path == "/api/plan":
                 self.layout.put_plan(data, float(self.headers.get("X-Aspect", "")))
@@ -412,12 +425,13 @@ def sample():
         calm.hub.receiver_seen(name, "LoRa" if name == "谷の奥" else "LAN", None if "基地局" in name else 82, "沢側" if name == "谷の奥" else None)
     calm.hub.satellite_seen()
     for hub in (calm.hub, alarm.hub):
+        hub.voices = {i: k for i, k in ((4, "vi"), (5, "vi"), (7, "id"), (9, "easy")) if k in languages.listed()}
         for i in hub.names:
             if i != 11:
                 hub.terminal_seen(i, 15 if i == 6 else 96 - 3 * i)
     rows = [dict(id=i, name=name, version=2 if i < 2 else 1, text="版2" if i < 2 else "版1", ok=True, newer=i >= 2) for i, name in calm.hub.names.items() if i != 11]
     updates = dict(busy=False, ready=True, newest=2, available=True, note="声を聞き取りやすくしました", checked="見本", rows=rows)
-    return dict({k: dict(hub.state(), office=dict(age=0), updates=updates) for k, hub in (("calm", calm.hub), ("alarm", alarm.hub))}, order=orders.choices(orders.FIRST))
+    return dict({k: dict(hub.state(), office=dict(age=0), updates=updates) for k, hub in (("calm", calm.hub), ("alarm", alarm.hub))}, order=orders.choices(orders.FIRST), voices={k: languages.TEXTS[k] for k in languages.listed()})
 
 
 def demo_frames(step=3):

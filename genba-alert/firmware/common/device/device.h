@@ -23,6 +23,7 @@ typedef struct {
 void settings_load(settings_t *);
 void settings_state(uint32_t *ctr, uint16_t *alert);
 void settings_save_state(uint32_t ctr, uint16_t alert);
+void settings_speaks(const char *lang);                  // showの答えに，声の言葉を付ける
 // USBでつながったパソコンからの1行の命令を処理する．テストの依頼があればtrue
 bool settings_console(settings_t *);
 uint16_t settings_tried(void);        // 入れ替えを試している版．0はなし

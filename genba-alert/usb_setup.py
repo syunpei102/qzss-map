@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 
+import languages
 import protocol as p
 import register
 from base_link import first_number
@@ -21,7 +22,7 @@ from update import BOARDS
 ESPRESSIF = 0x303A           # 端末と中継機のマイコンのUSB．衛星の受信機や無線機とは取り違えない
 JOIN_S = 90                  # 書き込んでから，つながるのを待つ時間
 IN_USE_S = 1500              # この時間に連絡のあった番号は，ほかの端末が使っているとみなす
-SHOW = re.compile(r"site=(\d+) id=(\d+) channel=(\d+) wifi_channel=(\d+) key=(\w{4}) ssid=(.*) lora=(\d) battery=(\d+)% ready=(\d) version=(\d+)$")
+SHOW = re.compile(r"site=(\d+) id=(\d+) channel=(\d+) wifi_channel=(\d+) key=(\w{4}) ssid=(.*) lora=(\d) battery=(\d+)% ready=(\d) version=(\d+)(?: voice=([a-z]+(?::\w{4})?))?$")
 
 
 def find_ports():
@@ -34,14 +35,14 @@ def open_port(name):
     return serial.Serial(name, 115200, timeout=.2, write_timeout=3)
 
 
-def flash(port, whole):
-    """まだソフトのない端末の先頭から書く．中にあったものは消える．"""
+def flash(port, whole, at=0):
+    """まだソフトのない端末の先頭から書く．中にあったものは消える．atは，声だけを書くときの場所．"""
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "first.bin")
         with open(path, "wb") as f:
             f.write(whole)
         try:
-            done = subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32c6", "--port", port, "write_flash", "0x0", path],
+            done = subprocess.run([sys.executable, "-m", "esptool", "--chip", "esp32c6", "--port", port, "write_flash", hex(at), path],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240, check=False)
         except subprocess.TimeoutExpired:
             raise ValueError("ソフトの書き込みが終わりません．USBを挿し直して，もう一度試してください") from None
@@ -70,12 +71,15 @@ def clean_name(name, others):
 
 
 class UsbSetup:
-    def __init__(self, hub, link, common, update_key, lora=True, new=None, ports=find_ports, opener=open_port, clock=time.monotonic, first=None, boards=tuple(BOARDS)):
+    def __init__(self, hub, link, common, update_key, lora=True, new=None, ports=find_ports, opener=open_port, clock=time.monotonic, first=None, boards=tuple(BOARDS), voices=None):
         """common=どの端末にも入れる値(site，channel，wifi_channel)．update_key=管理者の公開鍵を返す関数．
         new=番号に名前を付けるときに new(番号, 名前) と呼ぶ．名前がNoneなら登録を外す．newがなければ，登録した番号だけを使える．
-        first=基板の番号から，まだソフトのない端末に書く (版, 中身) を返す関数．boards=選べる基板．"""
+        first=基板の番号から，まだソフトのない端末に書く (版, 中身) を返す関数．boards=選べる基板．
+        voices=端末の声(languages.Voices)．"""
         self.hub, self.link, self.common, self.update_key, self.lora, self.new = hub, link, common, update_key, lora, new
         self.ports, self.opener, self.clock, self.first, self.boards, self.flash = ports, opener, clock, first, boards, flash
+        self.voiced = None                                      # 声を変えたら voiced(番号, 言葉) と呼ぶ
+        self.voices = voices or languages.Voices()
         self.step, self.seen = "", (-9.0, 0)                    # seen=(調べた時刻, USBにつながっている台数)
         self.lock, self.wrote = threading.Lock(), None          # wrote=(番号, 書き込んだ時刻)
         self.mark = hmac.new(link.key, b"mark", hashlib.sha256).hexdigest()[:4]
@@ -91,14 +95,14 @@ class UsbSetup:
 
     def state(self):
         """USBの様子と，書き込んだ端末がつながったか．"""
-        now = dict(free=bool(self.new), plugged=self.plugged(), step=self.step)
+        now = dict(voices=self.voices.choices(), free=bool(self.new), plugged=self.plugged(), step=self.step)
         if not self.wrote:
             return dict(now, wrote=None)
         number, at = self.wrote
         joined = self.link.lan_heard.get(number, -1) > at
         return dict(now, wrote=number, joined=joined, late=not joined and self.clock() - at > JOIN_S)
 
-    def _wait(self, number=None):
+    def _wait(self):
         """書いたあと，起動してUSBに戻るのを待つ．"""
         until = time.monotonic() + 20
         while time.monotonic() < until:
@@ -113,8 +117,8 @@ class UsbSetup:
                 pass
         raise ValueError("ソフトは書き込みましたが，端末が起動しません．USBを挿し直して，もう一度「端末を追加」を押してください")
 
-    def _use(self, job, board=None):
-        """jobに，つながった端末を渡す．boardがあれば，ソフトのない端末には先にソフトを入れる．"""
+    def _use(self, job, board=None, after=None):
+        """jobに，つながった端末を渡す．afterは，そのあと線を閉じてから行うこと．boardがあれば，ソフトのない端末には先にソフトを入れる．"""
         if self.link.active:
             raise ValueError("警報や帰還命令が出ている間は，設定できません")
         if not self.lock.acquire(blocking=False):
@@ -130,7 +134,10 @@ class UsbSetup:
             try:
                 try:
                     with self.opener(found[0]) as port:
-                        return job(port)
+                        got = job(port)
+                    if after:
+                        after()
+                    return got
                 except register.NoAnswer:
                     if board is None:
                         raise
@@ -143,7 +150,10 @@ class UsbSetup:
                 self.step = "端末の起動を待っています"
                 with self.opener(self._wait()) as port:
                     self.step = "番号とWi-Fiを書き込んでいます"
-                    return job(port)
+                    got = job(port)
+                if after:
+                    after()
+                return got
             except OSError:                                     # serial.SerialExceptionも含む
                 raise ValueError("端末と通信できません．ケーブルを挿し直して，もう一度試してください") from None
         finally:
@@ -154,10 +164,10 @@ class UsbSetup:
         m = SHOW.match(register.ask(port, "show"))
         if not m:
             raise ValueError("この端末のソフトが古いか違います．先に端末のソフトを書き込んでください")
-        site, number, channel, wifi_channel, mark, ssid, lora, battery, ready, version = m.groups()
+        site, number, channel, wifi_channel, mark, ssid, lora, battery, ready, version, voice = m.groups()
         same = ready == "1" and mark == self.mark and int(site) == self.common["site"]
         return dict(number=int(number) if same else None, ssid=ssid, lora=lora == "1" if same else self.lora,
-                    battery=int(battery), version=int(version), same=same)
+                    battery=int(battery), version=int(version), same=same, voice=voice)
 
     def look(self):
         try:
@@ -182,8 +192,40 @@ class UsbSetup:
             raise ValueError("その番号の端末はありません")
         self.new(number, None)
 
-    def save(self, number, ssid, password, lora, name=None, board=None):
-        """board=まだソフトのない端末に，この基板のソフトを入れてから書き込む．"""
+    def _speak(self, number, lang, data):
+        """端末の声を，この言葉にする．データは，書き始める前にサーバーから取っておく．"""
+        want = "ja" if lang == "ja" else languages.spoken(data)
+        place = self._wait()
+        with self.opener(place) as port:
+            now = self._look(port)["voice"]
+        if now != want:
+            if now is None:
+                raise ValueError("この端末のソフトは古く，声の言葉を変えられません．先に端末のソフトを新しくしてください")
+            self.step = "端末に声を入れています"
+            self.flash(place, data, languages.AT)
+            self.step = "端末の起動を待っています"
+            with self.opener(self._wait()) as port:
+                if self._look(port)["voice"] != want:
+                    raise ValueError("声を書き込みましたが，端末が読めません．端末は日本語で鳴ります．もう一度試してください")
+        if self.voiced:
+            self.voiced(number, lang)
+
+    def voice(self, lang):
+        """USBでつないだ端末の，声の言葉だけを変える．"""
+        self.step = "サーバーから声を取ってきています"
+        try:
+            data, got = self.voices.get(lang), {}
+        finally:
+            self.step = ""
+
+        def job(port):
+            got.update(self._look(port))
+            if got["number"] is None or got["number"] not in self.hub.names:
+                raise ValueError("この現場に登録されていない端末です．先に，名前とWi-Fiを書き込んでください")
+        self._use(job, after=lambda: self._speak(got["number"], lang, data))
+
+    def save(self, number, ssid, password, lora, name=None, board=None, voice=None):
+        """board=まだソフトのない端末に，この基板のソフトを入れてから書き込む．voice=声の言葉．Noneなら変えない．"""
         check_wifi(ssid, password)
         if type(number) is not int or not 1 <= number <= p.MAX_TERMINALS or type(lora) is not bool:
             raise ValueError("端末の番号を選んでください")
@@ -194,6 +236,7 @@ class UsbSetup:
         if board is not None and (not self.first or type(board) is not int or board not in self.boards):
             raise ValueError("端末の種類を選んでください")
         update_key = self.update_key()
+        data = self.voices.get(voice) if voice else None       # 取れなければ，端末には何も書かない
 
         def job(port):
             now = self._look(port)
@@ -209,4 +252,4 @@ class UsbSetup:
                 self.new(number, label)
             register.ask(port, "restart")
             self.wrote = (number, self.clock() + 1)             # 再起動する前の電文を，つながったと取り違えない
-        self._use(job, board)
+        self._use(job, board, after=voice and (lambda: self._speak(number, voice, data)))
