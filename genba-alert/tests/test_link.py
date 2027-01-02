@@ -184,6 +184,8 @@ class SiteTest(unittest.TestCase):
             site.run(70)
             for kind in orders.ACTIONS:
                 for reason in (1, 8):
+                    if kind == p.HIGH_GROUND and reason == 8:
+                        continue
                     with self.subTest(lan=lan, kind=kind, reason=reason):
                         self.assertTrue(site.link.order(kind, reason))
                         site.run(20)
@@ -191,6 +193,15 @@ class SiteTest(unittest.TestCase):
             site.link.end_order()
             site.run(15)
             self.assertEqual({site.nodes[i].shown[-1][1] for i in (1, 2, 3, 4)}, {0})
+
+    def test_high_ground_is_refused_when_it_is_dangerous(self):
+        for reason in orders.REASONS:
+            if reason in (1, 2, 3, 4):
+                orders.check(p.HIGH_GROUND, reason)
+            else:                                         # 火災，雷，強風，熱中症
+                self.assertRaises(ValueError, orders.check, p.HIGH_GROUND, reason)
+                orders.check(p.ASK, reason)
+                orders.check(p.GATHER, reason)
 
     def test_missed_order_is_learned_with_its_reason(self):
         site = Site([(20, 0)])

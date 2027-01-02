@@ -223,7 +223,6 @@ class BaseLink:
         """画面に出す(詳しい内容, 監督者の指示なら確認の言い方)．今から指示を出せるかも画面に伝える．"""
         self.hub.drill, self.hub.swap = training, None if reason else "all" if training else "escape" if kind == p.ASK else None
         if reason:
-            orders.check(kind, reason)
             return orders.info(kind, reason), orders.ACTIONS[kind][4]
         return alert.info if alert else (), None
 

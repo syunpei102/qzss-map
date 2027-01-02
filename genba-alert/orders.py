@@ -20,12 +20,17 @@ ACTIONS = {
 }
 ESCAPE = (p.GATHER, p.HIGH_GROUND, p.SLOPE_RIVER)        # 避難の指示．サイレンと赤いライトで知らせる
 
+# 高い所へ逃げると，かえって危ない理由(火災の煙，雷，強風)と，逃げる意味のない理由(熱中症)．選べないようにし，責任者に確認を勧める
+NOT_UP = (5, 6, 7, 8)
+
 
 def check(kind, reason):
     if type(kind) is not int or kind not in ACTIONS:
         raise ValueError("指示を選んでください")
     if type(reason) is not int or reason not in REASONS:
         raise ValueError("理由を選んでください")
+    if kind == p.HIGH_GROUND and reason in NOT_UP:
+        raise ValueError(f"「{REASONS[reason][0]}」のときは，高い所へ避難させられません")
 
 
 def terminal_text(kind, reason):
@@ -45,5 +50,5 @@ def info(kind, reason):
 
 def choices():
     """画面に並べるもの．"""
-    return dict(lead=LEAD, reasons=[dict(id=n, name=name, text=text) for n, (name, text) in REASONS.items()],
+    return dict(lead=LEAD, reasons=[dict(id=n, name=name, text=text, bars=[p.HIGH_GROUND] if n in NOT_UP else [], suggest=p.ASK if n in NOT_UP else None) for n, (name, text) in REASONS.items()],
                 actions=[dict(id=k, name=a[0], text=a[1] + (PRESS[a[2]] if a[2] else ""), title=a[3], word=a[4], escape=k in ESCAPE) for k, a in ACTIONS.items()])
