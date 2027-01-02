@@ -22,8 +22,8 @@ def distance(tx_dbm, gain_db, cable_db, base_m, far_m, spread="SF9",
 
 
 CASES = [
-    ("今まで: 20mW，高さ3m，速い設定", dict(tx_dbm=13, gain_db=0, cable_db=0, base_m=3, spread="SF7")),
-    ("遠くへ届く設定(SF9)", dict(tx_dbm=13, gain_db=0, cable_db=0, base_m=3)),
+    ("比較用の前の設定(SF7): 20mW，高さ3m", dict(tx_dbm=13, gain_db=0, cable_db=0, base_m=3, spread="SF7")),
+    ("今の設定(SF9): 20mW，高さ3m", dict(tx_dbm=13, gain_db=0, cable_db=0, base_m=3)),
     ("＋アンテナを高さ6mへ", dict(tx_dbm=13, gain_db=1, cable_db=1.5, base_m=6)),
     ("＋160mWの無線機", dict(tx_dbm=22, gain_db=1, cable_db=1.5, base_m=6)),
 ]
