@@ -10,6 +10,7 @@ import threading
 import time
 
 import map_view
+import orders
 import protocol as p
 from base_link import BaseLink, Counter, read_state, write_state
 from dashboard import Hub, make_server
@@ -183,7 +184,6 @@ def read_key(path):
     return key
 
 
-RETURN_TEXT = "緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください。"
 
 
 class SiteSystem:
@@ -258,19 +258,19 @@ class SiteSystem:
             threading.Thread(target=job, daemon=True).start()
         print(f"📟 端末{len(self.hub.names)}台，中継機{self.link.relays}台．画面: http://127.0.0.1:{self.server.server_port}/")
 
-    def order(self, on):
-        """画面からの帰還命令．"""
+    def order(self, on, kind=p.RETURN, reason=1, training=False):
+        """画面からの，監督者の指示．"""
         if not on:
-            self.link.end_return()
+            self.link.end_order()
             if self.announcer:
                 self.announcer.order(None)
-        elif self.link.order_return() and self.announcer:
-            self.announcer.order(RETURN_TEXT)
+        elif self.link.order(kind, reason, training) and self.announcer:
+            self.announcer.order(("これは訓練です。" if training else "") + orders.office_text(kind, reason), kind in orders.ESCAPE)
             self._keep_disaster()                # ちょうど災害が来ていたら，すぐ取り消す
 
     def _keep_disaster(self):
         a = self.link.active
-        if self.announcer and a and a["kind"] != p.RETURN:
+        if self.announcer and a and not a["reason"]:
             self.announcer.order(None)
 
     def alive(self):

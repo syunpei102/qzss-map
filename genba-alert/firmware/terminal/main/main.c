@@ -47,10 +47,10 @@ static void show_(void *c, tm_state s, uint8_t kind, bool training) {
   if (s == TM_ALARM) ota_cancel();                     // 警報が先．更新はやめる
   static bool told;                                    // 完了の声は，1つの警報で1回だけ
   shown_at = now_ms(); rang |= s == TM_ALARM; if (s == TM_ALARM) told = false;
-  if (s == TM_ALARM) sound_alarm(kind, training);
+  if (s == TM_ALARM) sound_alarm(kind, me.flags);
   else if (s == TM_SAFE_OK && ga_two(kind)) sound_guide(false);   // 途中なら続ける
   else if ((s == TM_SAFE_OK || s == TM_THERE_OK) && !told) { told = true; sound_done(); }   // ボタンを押しただけでなく，基地局に届いてから
-  else if (s != TM_SAFE_WAIT || !ga_two(kind)) sound_alarm(0, false);
+  else if (s != TM_SAFE_WAIT || !ga_two(kind)) sound_alarm(0, 0);
 }
 static bool powered(void) { return usb_host() || (PIN_CHARGING >= 0 && !gpio_get_level(PIN_CHARGING)); }
 static void update_(void *c, const uint8_t *d, size_t n) {
@@ -64,7 +64,7 @@ static void light(bool red, bool green, bool blue) {
 static uint32_t lights(uint32_t now, bool charging, bool full, bool trouble) {
   uint32_t t = now - shown_at;
   switch (me.state) {
-    case TM_ALARM: if (me.kind == GA_RETURN) {         // 帰還命令は黄のゆっくりした点滅．赤は災害だけに使う
+    case TM_ALARM: if (ga_calm(me.kind, me.flags)) {   // 帰還命令と作業の中止は黄のゆっくりした点滅．赤は災害と避難の指示だけに使う
         uint32_t every = t > 600000 ? 3000 : 1000, lit = t > 600000 ? 60 : 500, at = t % every;
         light(at < lit, at < lit, false); return at < lit ? lit - at : every - at;
       }
@@ -151,7 +151,7 @@ void app_main(void) {
   for (;;) {
     uint32_t now = now_ms(); uint8_t frame[GA_MAX]; int rssi; size_t n; ga_near near[2];
     esp_task_wdt_reset();
-    if (settings_console(&set)) sound_once(1);
+    if (settings_console(&set)) sound_once(1, 0);
     if (ota_proving()) {                               // 新しいソフトの試し運転．基地局と話せたら確定，10分たっても話せなければ前に戻す
       if (lan && lan_met() && (radio || !set.lora) && !sound_broken()) ota_proven(); else if (now - born > PROVE_MS && !me.active) ota_give_up();
     }
@@ -177,11 +177,11 @@ void app_main(void) {
         if (me.active) {
           const bool took = tm_hold(&me, now);
           if (tm_half(&me)) sound_guide(true); else if (took) sound_buzz(1);   // 1回目のすぐあとなら，案内をもう一度
-        } else sound_once(SOUND_TEST);   // 警報がないときは，音の確認
+        } else sound_once(SOUND_TEST, 0);   // 警報がないときは，音の確認
       }
       if (now - pressed > 15000 && !stuck) { stuck = true; gpio_wakeup_disable(PIN_BUTTON); }   // 押されたままなら，眠って電池を守る
     } else {
-      if (pressed && !held && now - pressed > 50 && me.active && me.state != TM_ALARM) { if (tm_half(&me)) sound_guide(true); else sound_once(me.kind); }   // 短押しで聞き直す
+      if (pressed && !held && now - pressed > 50 && me.active && me.state != TM_ALARM) { if (tm_half(&me)) sound_guide(true); else sound_once(me.kind, me.flags & ~GA_F_TRAINING); }   // 短押しで聞き直す
       if (stuck) { stuck = false; gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL); }
       pressed = 0;
     }

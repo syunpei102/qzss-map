@@ -11,6 +11,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, replace
 
+import orders
+
 CAUTION = 1  # チャイム＋音声
 DANGER = 2   # 回転灯＋サイレン＋音声
 
@@ -58,6 +60,7 @@ QUAKE_MAX_AGE_MIN = 10
 
 # 毎回同じ文．起動時に音声を作って保存し，すぐ読み始められるようにする．
 # 文面を変えたらここも変える(tests の FixedSentences が食い違いを見つける)．
+ORDER_SENTENCES = tuple(dict.fromkeys(s + "。" for k in orders.ACTIONS for r in orders.REASONS for s in orders.office_text(k, r).split("。") if s))
 FIXED_SENTENCES = (
     "緊急地震速報です。", "強い揺れに警戒してください。", "作業を中止し、安全を確保してください。",
     "地震の情報です。", "作業を中止し、足場や重機、斜面から離れてください。", "周囲の安全を確認してください。",
@@ -70,7 +73,7 @@ FIXED_SENTENCES = (
     "南海トラフ地震に関連する情報が発表されました。", "詳しい内容を確認してください。",
     "Jアラートです。", "直ちに避難。", "ただちに安全を確保してください。", "自治体からの情報です。",
     "先ほどの緊急地震速報は、取り消されました。", "先ほどの情報は、取り消されました。",
-    "これは訓練です。", "緊急の連絡です。", "ただちに作業を中止し、事務所へ戻ってください。",
+    "これは訓練です。", *ORDER_SENTENCES,
     "衛星の受信が、回復しました。",
     "衛星を受信できていません。", "アンテナと、受信機の接続を確認してください。",
 )

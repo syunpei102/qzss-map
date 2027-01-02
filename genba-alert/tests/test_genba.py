@@ -230,6 +230,15 @@ class Output(unittest.TestCase):
         self.a.wait_idle()
         self.assertEqual(self.speaker.log[-1], ("戻ってください。", True))
 
+    def test_evacuation_order_uses_the_siren_and_the_light(self):
+        self.a.order("避難してください。", True)
+        time.sleep(0.1)
+        self.assertEqual(self.light.log, [True])
+        self.a.order(None)                                 # 終えたら，回転灯も消す
+        self.a.wait_idle()
+        time.sleep(0.1)
+        self.assertEqual((self.light.log, self.speaker.log[0]), ([True, False], ("避難してください。", False)))
+
     def test_light_works_when_speaker_is_broken(self):
         def broken(*_):
             raise OSError("no speaker")

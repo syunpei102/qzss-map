@@ -276,7 +276,7 @@ class Announcer:
         self._cond = threading.Condition()
         self._playing = None  # (danger, text, alert)．alertは災害以外のお知らせならNone
         self._drop_playing = False  # 読み上げ中の情報が古くなり，読み直さない
-        self._order = None          # 帰還命令の文
+        self._order = None          # 監督者の指示の文
         self._light_until = 0.0
         self._light_kind = None
         self._closed = False
@@ -326,14 +326,22 @@ class Announcer:
                 self._drop_playing = True
                 self.speaker.interrupt()
             self._order = None
+            if self._light_kind == "order":
+                self._light_until = 0.0
 
-    def order(self, text):
-        """帰還命令を，くり返して放送する．Noneならやめる．災害の放送が始まったときもやめる．"""
+    def order(self, text, danger=False):
+        """監督者の指示を，くり返して放送する．Noneならやめる．災害の放送が始まったときもやめる．dangerは避難の指示で，サイレンと回転灯も使う．"""
         with self._cond:
             self._drop_order()
             if text:
                 self._order = text
-                self._queue.append((False, text, None))
+                if danger:
+                    self._light_until, self._light_kind = self.clock() + self.light_seconds, "order"
+                    self._queue.insert(sum(1 for i in self._queue if i[0]), (True, text, None))
+                    if self._playing and not self._playing[0]:
+                        self.speaker.interrupt()
+                else:
+                    self._queue.append((False, text, None))
                 self._cond.notify_all()
 
     def say(self, text):

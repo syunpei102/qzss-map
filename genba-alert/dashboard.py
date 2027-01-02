@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import log10
 
 import map_view
+import orders
 import protocol as p
 import relay_map
 from layout import IMAGE_MAX, image_kind
@@ -26,7 +27,6 @@ from safety_check import GOING, NO_BUTTON, NO_REPLY, SAFE, STALE_S, Heard, Safet
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 FONTS = {f"/fonts/{name}-{weight}.woff2" for name in ("NotoSansJP", "Roboto") for weight in (400, 700)}
-RETURNING = {SAFE: "帰還完了"}            # 帰還命令のときの言い方
 CODES = {SAFE: "safe", GOING: "going", NO_BUTTON: "waiting", NO_REPLY: "silent"}
 WEB_FONTS = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?"
              "family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap\">\n")
@@ -56,22 +56,27 @@ class Hub:
         self.troubles = {}                       # 直るまで画面に出す故障 {場所: 説明}
         self.plan = None                         # 図面: dict(id, aspect=横÷縦)．中継機の位置を画面で決めたとき
         self.returning = False                   # 今の知らせが，災害ではなく帰還命令か
+        self.drill, self.swap = False, None      # 訓練か．災害の警報中に，指示へ替えられるか("all"，避難だけなら"escape")
+        self.word = None                         # 監督者の指示のときの，確認の言い方．災害ならNone
         self.log = []
+
+    def _say(self, status):
+        return self.word + "完了" if self.word and status == SAFE else status
 
     def _note(self, text):
         self.log = [dict(at=self.clock(), text=text), *self.log][:LOG_MAX]
 
-    def start_alert(self, number, title, returning=False, two=False, info=()):
+    def start_alert(self, number, title, returning=False, two=False, info=(), word=None):
         with self.lock:
             self.check, self.title = SafetyCheck(number, self.names, self.clock(), two), title
-            self.returning, self.log, self.info = returning, [], info
-            self._note("全員へ: 帰還命令を送信" if returning else f"全員へ: 警報を送信({title})")
+            self.returning, self.log, self.info, self.word = returning, [], info, word or ("帰還" if returning else None)
+            self._note("全員へ: " + "，".join(v for _, v in info) + "の指示を送信" if word else f"全員へ: 警報を送信({title})")
 
-    def resume_alert(self, number, title, started_at, safe, returning=False, two=False, there=(), info=()):
+    def resume_alert(self, number, title, started_at, safe, returning=False, two=False, there=(), info=(), word=None):
         """再起動の前の警報を続ける．場所の手がかりは残していない．"""
         with self.lock:
             self.check, self.title = SafetyCheck(number, self.names, started_at, two), title
-            self.returning, self.info = returning, info
+            self.returning, self.info, self.word = returning, info, word or ("帰還" if returning else None)
             for terminal in safe:
                 if terminal in self.names:
                     self.check.people[terminal].safe_at = started_at
@@ -79,13 +84,13 @@ class Hub:
                 if terminal in self.names:
                     self.check.people[terminal].there_at = started_at
             self.check.call_now()
-            self._note("基地局が再起動しました．" + ("帰還の命令" if returning else "警報") + "を続けています")
+            self._note("基地局が再起動しました．" + ("指示" if self.word else "警報") + "を続けています")
 
     def finish_alert(self):
         """対応の終わり．場所の記録も一緒に捨てる．"""
         with self.lock:
             self.check = self.title = None
-            self.returning, self.log, self.info = False, [], ()
+            self.returning, self.log, self.info, self.word = False, [], (), None
 
     def heard(self, heard):
         with self.lock:
@@ -96,7 +101,7 @@ class Hub:
                 return False
             after = self.check.status(heard.terminal)
             if before != after and after in (SAFE, GOING):
-                self._note(f"{self.names[heard.terminal]}: {RETURNING.get(after, after) if self.returning else after}")
+                self._note(f"{self.names[heard.terminal]}: {self._say(after)}")
             return True
 
     def satellite_seen(self):
@@ -139,7 +144,7 @@ class Hub:
                 if self.check:
                     person, place = self.check.people[number], self.check.place(number)
                     status = self.check.status(number)
-                    row.update(code=CODES[status], status=RETURNING.get(status, status) if self.returning else status, moving=person.moving)
+                    row.update(code=CODES[status], status=self._say(status), moving=person.moving)
                     if place and status != SAFE:   # 確認できた人の場所は出さない
                         age = max(0, now - place.at)
                         row["place"] = dict(receivers=place.receivers, age=int(age), old=age > STALE_S,
@@ -152,7 +157,7 @@ class Hub:
             return dict(satellite=dict(age=quiet, lost=quiet is None or quiet > self.satellite_lost_s), trouble="．".join([*self.troubles.values(), *(f"{r['name']}: {r['fault']}" for r in people if r["fault"])]) or None,
                         demo=self.demo, now=now, people=people, receivers=spots, plan=self.plan,
                         log=[dict(ago=int(now - e["at"]), text=e["text"]) for e in self.log],
-                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning, two=self.check.two, info=[list(x) for x in self.info]) if self.check else None)
+                        alert=dict(title=self.title, elapsed=int(now - self.check.started_at), returning=self.returning, word=self.word, drill=self.drill, swap=self.swap, two=self.check.two, info=[list(x) for x in self.info]) if self.check else None)
 
 
 class Demo:
@@ -298,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/state":
             if self._allowed():
                 state = self.hub.state()              # 離れた所の画面には，現場から届いた更新の様子が入っている
-                self._send(200, dict(state, layout=bool(self.layout), order=bool(self.order), updates=self.updates.state() if self.updates else state.get("updates"), wifi=self.usb and dict(self.usb.state(), here=self._here())))
+                self._send(200, dict(state, layout=bool(self.layout), order=self.order and orders.choices(), updates=self.updates.state() if self.updates else state.get("updates"), wifi=self.usb and dict(self.usb.state(), here=self._here())))
         elif self.path == "/api/layout" and self.layout:
             if self._allowed():
                 self._send(200, self.layout.state())
@@ -328,7 +333,14 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(20)
             data = self.rfile.read(size)
             if self.path == "/api/return":
-                self.order({"start": True, "end": False}[json.loads(data)["do"]])
+                body = json.loads(data)
+                on = {"start": True, "end": False}[body["do"]]
+                if on and "kind" in body:
+                    if type(body["training"]) is not bool:
+                        raise ValueError("訓練かどうかを選んでください")
+                    self.order(True, body["kind"], body["reason"], body["training"])
+                else:
+                    self.order(on)
                 return self._send(200, dict(ok=True))
             if self.path == "/api/update":
                 body = json.loads(data)
@@ -414,6 +426,7 @@ def demo_frames(step=3):
         if second % 6 == 0:
             back.append(demo.hub.state())
     frames[0]["back"] = back
+    frames[0]["order"] = orders.choices()
     names, rng = list(Demo.PLACES), random.Random(2)      # 中継機の位置を決める画面の見本
     at = [(x * 3.6, y * 2.4) for x, y in Demo.PLACES.values()]
     found = relay_map.shape({(a, b): ((at[a][0] - at[b][0]) ** 2 + (at[a][1] - at[b][1]) ** 2) ** .5 + rng.gauss(0, 3)

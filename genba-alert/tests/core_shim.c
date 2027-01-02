@@ -38,6 +38,7 @@ void say(device *v, int type, const uint8_t *d, int n) { tm_say(&v->t, type, d, 
 int blind(device *v) { return v->t.blind; }
 void fault(device *v, int f, uint32_t now) { tm_fault(&v->t, f, now); }
 void lan_met(device *v, int on) { v->t.lan_met = on; }
+int reason(device *v) { return ga_reason(v->t.flags); }
 int lost(device *v) { return v->t.lost; }
 void lan_only(device *v, int on) { v->t.lan_only = on; }
 void sense(device *v, int battery, int moving, int usb) {

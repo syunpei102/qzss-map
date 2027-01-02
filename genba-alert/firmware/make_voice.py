@@ -6,16 +6,16 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import orders
+import protocol as p
 import sounds
 from outputs import Speaker
 
 RATE = 16000
 SENTENCES = {
     "kind1": "緊急地震速報です。作業をやめ、身の安全を図ってください。揺れがおさまり、無事を確認したら、ボタンを長く押してください。",
-    "kind2": "ただちに高い所へ避難してください。",
-    "kind3": "斜面と川から離れてください。",
-    "kind4": "作業を止めて、責任者に確認してください。",
-    "kind5": "緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください。戻ったら、ボタンを長く押してください。",
+    **{f"kind{k}": orders.ACTIONS[k][1] for k in (p.HIGH_GROUND, p.SLOPE_RIVER, p.ASK, p.RETURN, p.GATHER)},
+    "lead": orders.LEAD, **orders.PRESS, **{f"r{n}": text for n, (_, text) in orders.REASONS.items() if text},      # 監督者の指示
     "kind6": "強い揺れがありました。作業をやめ、身の安全を図ってください。無事を確認したら、ボタンを長く押してください。",
     "next": "確認しました。集合場所に向かってください。集合場所に到着したら、もう一度、ボタンを長く押してください。",
     "done": "安否登録が完了しました。",

@@ -41,7 +41,11 @@ enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN 
        GA_R_MUTE = 64, GA_R_NOLORA = 128 };                                       // 端末の故障: 音が出ない，LoRaの無線機が動かない
 enum { GA_BLIND = 64 };                            // BEATACKとLANACKの印．衛星を受信できないか，基地局への道がなく，警報が来ない
 
-enum { GA_QUAKE = 1, GA_RETURN = 5, GA_SHOOK = 6, GA_KINDS = 6 };   // 緊急地震速報，帰還命令，揺れたあとの震度の情報，種類の数
+enum { GA_QUAKE = 1, GA_ASK = 4, GA_RETURN = 5, GA_SHOOK = 6, GA_GATHER = 7, GA_KINDS = 7 };   // 緊急地震速報，責任者に確認，帰還命令，揺れたあとの震度の情報，集合場所へ，種類の数
+// 警報の印の上の5ビットは，監督者の指示の理由(orders.py)．0は災害の通報，1は理由なし
+static inline uint8_t ga_reason(uint8_t flags) { return flags >> 3; }
+// 避難を急がせない知らせ．サイレンと赤を使わず，チャイムと黄にする
+static inline bool ga_calm(uint8_t kind, uint8_t flags) { return kind == GA_RETURN || (kind == GA_ASK && ga_reason(flags)); }
 // 地震は，ボタンを2回に分けて押す．1回目は「無事」，2回目は「集合場所に着いた」
 static inline bool ga_two(uint8_t kind) { return kind == GA_QUAKE || kind == GA_SHOOK; }
 typedef struct { uint8_t relay, rssi, dist; } ga_near;                          // distは1m単位．255は不明
@@ -59,7 +63,7 @@ typedef struct { uint32_t last, seen; } ga_window;                              
 
 typedef struct {
   uint16_t alert, elapsed;                                                      // elapsedは10ms単位
-  uint8_t kind, flags, round, relays, map_len;   // kind: 1〜4と6は災害，5は帰還命令(protocol.pyと同じ)
+  uint8_t kind, flags, round, relays, map_len;   // kind: 1〜4と6は災害，5は帰還命令，2〜5と7は監督者の指示(protocol.pyと同じ)
   uint8_t map[GA_MAP];
 } ga_alert;
 

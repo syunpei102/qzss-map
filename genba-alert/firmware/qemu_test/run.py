@@ -28,6 +28,7 @@ import make_voice  # noqa: E402
 from functools import partial  # noqa: E402
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
 
+import protocol as p  # noqa: E402
 import publish  # noqa: E402
 import register  # noqa: E402
 import try_wifi  # noqa: E402
@@ -288,8 +289,16 @@ def main(qemu, files, parts="123"):
             time.sleep(2)
             at = board.mark()
             try_wifi.act(system, "5")
-            ok, more, gaps = heard(board, at, ["chime", "kind5"], 30)
+            ok, more, gaps = heard(board, at, ["chime", "lead", "kind5"], 30)
             check("帰還命令の音が，保存した音とぴったり同じ", ok and not gaps, more)
+            for name, order, names in (("避難の指示は，サイレン，理由，行動，ボタンの順", (p.GATHER, 3), ["siren", "lead", "r3", "kind7", "out"]),
+                                       ("理由なしの避難の指示", (p.HIGH_GROUND, 1), ["siren", "lead", "kind2", "out"]),
+                                       ("作業の中止は，チャイムで始まる", (p.ASK, 8), ["chime", "lead", "r8", "kind4", "ask"]),
+                                       ("帰還にも理由を付ける", (p.RETURN, 2), ["chime", "lead", "r2", "kind5"])):
+                at = board.mark()
+                system.order(True, *order)
+                ok, more, gaps = heard(board, at, names, 40)
+                check(name, ok and not gaps, more)
             at = board.mark()
             try_wifi.act(system, "0")
             time.sleep(4)

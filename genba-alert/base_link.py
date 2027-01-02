@@ -12,6 +12,7 @@ import threading
 import time
 from dataclasses import asdict
 
+import orders
 import protocol as p
 from alert_rules import Alert
 from safety_check import Heard
@@ -156,7 +157,7 @@ class BaseLink:
     def _broadcast(self, called, flags=0):
         a, zero = self.active, self.clock()
         a["zero"], a["called"], number, round_ = zero, len(called), a["number"], a["round"]
-        flags |= p.TRAINING if a["training"] else 0
+        flags |= (p.TRAINING if a["training"] else 0) | a["reason"] << p.REASON
         flags |= p.ALL if set(called) >= set(self.hub.check.unconfirmed()) else 0
 
         def body(elapsed):
@@ -182,7 +183,7 @@ class BaseLink:
         if self.path and a and not a.get("ending"):
             check = self.hub.check
             write_state(self.path, dict(
-                number=a["number"], kind=a["kind"], training=a["training"], round=a["round"], title=self.hub.title,
+                number=a["number"], kind=a["kind"], reason=a["reason"], training=a["training"], round=a["round"], title=self.hub.title,
                 at=time.time(), elapsed=self.clock() - a["started"], alert=a["alert"] and asdict(a["alert"]),
                 safe=check.pressed(), there=[n for n in self.hub.names if n not in check.unconfirmed()] if check.two else []))
 
@@ -205,11 +206,12 @@ class BaseLink:
                     self._forget()
                     return False
                 alert = s["alert"] and Alert(**{**s["alert"], "regions": tuple(s["alert"]["regions"]), "info": tuple(map(tuple, s["alert"].get("info", ())))})
-                active = dict(number=int(s["number"]), kind=int(s["kind"]), training=bool(s["training"]),
+                reason = int(s.get("reason", 0))
+                active = dict(number=int(s["number"]), kind=int(s["kind"]), reason=reason, training=bool(s["training"]),
                               round=int(s["round"]), started=self.clock() - elapsed, all_safe=None, ack_due=False,
                               alert=alert, zero=self.clock(), called=0)
                 self.hub.resume_alert(active["number"], str(s["title"]), active["started"], s["safe"], active["kind"] == p.RETURN,
-                                      active["kind"] in p.TWO, s.get("there", []), alert.info if alert else ())
+                                      active["kind"] in p.TWO, s.get("there", []), *self._told(active["kind"], reason, active["training"], alert))
             except (KeyError, TypeError, ValueError):
                 return False
             self.active = active
@@ -217,15 +219,23 @@ class BaseLink:
             print("🔁 警報の途中で再起動したので，続きから始めます")
             return True
 
-    def start(self, kind, title, training=False, alert=None):
+    def _told(self, kind, reason, training, alert):
+        """画面に出す(詳しい内容, 監督者の指示なら確認の言い方)．今から指示を出せるかも画面に伝える．"""
+        self.hub.drill, self.hub.swap = training, None if reason else "all" if training else "escape" if kind == p.ASK else None
+        if reason:
+            orders.check(kind, reason)
+            return orders.info(kind, reason), orders.ACTIONS[kind][4]
+        return alert.info if alert else (), None
+
+    def start(self, kind, title, training=False, alert=None, reason=0):
         with self.lock:
             now = self.clock()
             self.jobs.clear()
             self.survey = None                        # 警報が先．距離はあとで測り直す
             self.said.clear()
-            self.active = dict(number=self.counter.next_alert(), kind=kind, training=training, round=0,
+            self.active = dict(number=self.counter.next_alert(), kind=kind, reason=reason, training=training, round=0,
                                started=now, all_safe=None, ack_due=False, alert=alert)
-            self.hub.start_alert(self.active["number"], title, kind == p.RETURN, kind in p.TWO, alert.info if alert else ())
+            self.hub.start_alert(self.active["number"], title, kind == p.RETURN, kind in p.TWO, *self._told(kind, reason, training, alert))
             self._broadcast(list(self.hub.names))
 
     def end(self):
@@ -242,22 +252,27 @@ class BaseLink:
                 self.said.clear()
                 self.hub.finish_alert()
 
-    # ---- 画面からの帰還命令
-    def order_return(self):
-        """全員へ帰還を命じる．もう命じていれば何もしない．新しく始めたらTrue．"""
+    # ---- 画面からの，監督者の指示
+    def order(self, kind=p.RETURN, reason=1, training=False):
+        """全員へ指示を出す．同じ指示を出していれば何もしない．新しく始めたらTrue．"""
+        orders.check(kind, reason)
         with self.lock:
             a = self.active
-            if a and a["kind"] == p.RETURN:
-                return False
-            if a and not a["training"]:               # 端末は1つの指示しか出せない．災害の指示を必ず残す
-                raise ValueError("災害の警報が出ている間は，帰還を命令できません")
-            self.start(p.RETURN, "帰還を命令しています")
+            if a and a["reason"]:
+                if (a["kind"], a["reason"], a["training"]) == (kind, reason, training):
+                    return False
+                if training and not a["training"]:
+                    raise ValueError("本当の指示が出ている間は，訓練を始められません")
+            elif a and (training or not a["training"] and not (a["kind"] == p.ASK and kind in orders.ESCAPE)):
+                # 端末は1つの指示しか出せない．災害の指示を必ず残す．「責任者に確認」の警報だけは，避難の指示に替えられる
+                raise ValueError("災害の警報が出ている間は，この指示を出せません")
+            self.start(kind, orders.ACTIONS[kind][3] + ("（訓練）" if training else ""), training, reason=reason)
             return True
 
-    def end_return(self):
-        """帰還命令だけを終える．災害の警報は，画面から止められない．"""
+    def end_order(self):
+        """監督者の指示だけを終える．災害の警報は，画面から止められない．"""
         with self.lock:
-            if self.active and self.active["kind"] != p.RETURN:
+            if self.active and not self.active["reason"]:
                 raise ValueError("災害の警報は，画面から終わらせられません")
             self.end()
 
@@ -279,8 +294,8 @@ class BaseLink:
         a = self.active
         if not a or a["training"] and not alert.training:
             return True
-        if a["kind"] == p.RETURN:                         # 災害は帰還命令より先．訓練では，本当の命令を消さない
-            return not alert.training
+        if a["reason"]:                                   # 災害は監督者の指示より先．訓練と「責任者に確認」では，避難の指示を消さない
+            return not alert.training and not (a["kind"] in orders.ESCAPE and terminal_kind(alert) == p.ASK)
         if a["kind"] == p.HIGH_GROUND:                    # 津波の避難中は，Jアラートのほかは上書きしない
             return terminal_kind(alert) == p.HIGH_GROUND or alert.key.removeprefix("training|").startswith("jalert")
         # 緊急地震速報のすぐ後に来る震度の情報で，退避の確認をやり直させない
@@ -401,14 +416,14 @@ class BaseLink:
             print(f"⚠️ 警報の番号が端末より古かったので，{number}に合わせました", file=sys.stderr)
             a = self.active
             if a:
-                self.start(a["kind"], self.hub.title, a["training"], a["alert"])
+                self.start(a["kind"], self.hub.title, a["training"], a["alert"], a["reason"])
 
     def _lanack(self, ctr):
         return self._seal(p.LANACK, struct.pack("<IBB", ctr, p.BLIND if self.blind() else 0, 0))
 
     def _beatack(self, terminal, lan):
         a = self.active
-        flags = p.TRAINING if a and a["training"] else 0
+        flags = (p.TRAINING if a["training"] else 0) | a["reason"] << p.REASON if a else 0
         frame = self._seal(p.BEATACK, struct.pack("<BHBBB", terminal, a["number"] if a else 0, a["kind"] if a else 0, flags,
                                                      p.BLIND if self.blind() else 0))
         if lan:

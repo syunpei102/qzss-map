@@ -9,6 +9,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 
+import orders
 import protocol as p
 import site_model
 from alert_rules import Alert
@@ -165,22 +166,45 @@ class SiteTest(unittest.TestCase):
             with self.subTest(lan=lan):
                 site = self.far(lan=lan)
                 site.run(70)
-                self.assertTrue(site.link.order_return())
-                self.assertFalse(site.link.order_return())       # 二度押しでは出し直さない
+                self.assertTrue(site.link.order())
+                self.assertFalse(site.link.order())       # 二度押しでは出し直さない
                 site.run(20)
                 self.assertEqual({site.nodes[i].shown[-1][1:3] for i in (1, 2, 3, 4)}, {(1, p.RETURN)})
                 self.assertEqual({site.status(i) for i in (1, 2, 3, 4)}, {"waiting"})
                 site.hold(4)
                 site.run(12)
                 self.assertEqual(site.status(4), "safe")
-                site.link.end_return()
+                site.link.end_order()
                 site.run(15)
                 self.assertEqual({site.nodes[i].shown[-1][1] for i in (1, 2, 3, 4)}, {0})
+
+    def test_every_order_reaches_the_terminals_with_its_reason(self):
+        for lan in (True, False):
+            site = self.far(lan=lan)
+            site.run(70)
+            for kind in orders.ACTIONS:
+                for reason in (1, 8):
+                    with self.subTest(lan=lan, kind=kind, reason=reason):
+                        self.assertTrue(site.link.order(kind, reason))
+                        site.run(20)
+                        self.assertEqual({(site.nodes[i].shown[-1][1:3], site.lib.reason(site.nodes[i].device)) for i in (1, 2, 3, 4)}, {((1, kind), reason)})
+            site.link.end_order()
+            site.run(15)
+            self.assertEqual({site.nodes[i].shown[-1][1] for i in (1, 2, 3, 4)}, {0})
+
+    def test_missed_order_is_learned_with_its_reason(self):
+        site = Site([(20, 0)])
+        site.lora_up = False
+        site.link.order(p.GATHER, 7)
+        site.run(20)
+        site.join(1)
+        site.run(10)
+        self.assertEqual((site.nodes[1].shown[-1][2], site.lib.reason(site.nodes[1].device)), (p.GATHER, 7))
 
     def test_disaster_replaces_a_return_order_even_for_those_back(self):
         site = self.far()
         site.run(70)
-        site.link.order_return()
+        site.link.order()
         site.run(15)
         site.hold(1)
         site.run(10)
@@ -188,7 +212,7 @@ class SiteTest(unittest.TestCase):
         site.run(10)
         self.assertEqual({site.nodes[i].shown[-1][1:3] for i in (1, 2, 3, 4)}, {(1, p.QUAKE)})
         self.assertEqual(site.status(1), "waiting")
-        for job in (site.link.order_return, site.link.end_return):
+        for job in (site.link.order, site.link.end_order):
             with self.assertRaises(ValueError):
                 job()
         self.assertEqual(site.link.active["kind"], p.QUAKE)
@@ -454,7 +478,7 @@ class SiteTest(unittest.TestCase):
             self.assertEqual((site.status(1), site.nodes[1].shown[-1][1]), ("safe", 3))
             site.link.end()
             site.run(5)
-            site.link.order_return()
+            site.link.order()
             site.run(10)
             self.assertEqual([len(site.rang(n)) for n in (1, 2)], [2, 2])
 

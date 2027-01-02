@@ -90,7 +90,7 @@ body.vacant #cards{background:transparent!important}body.vacant #c-none{border-r
 #log small{display:block;font-size:14px;color:var(--dim);line-height:1.4}#log b{font-size:18px;line-height:1.4}#log .going p{border-left:6px solid #ffe23d}#log .safe p{border-left:6px solid #5cc486}#log time{color:var(--dim);text-align:end;line-height:1.3}#log p{border:1px solid var(--line);border-radius:5px;padding:9px 14px;background:var(--bg);color:var(--ink)}
 #more{width:100%;margin-top:12px}
 details{margin-top:12px}summary{cursor:pointer;min-height:44px;padding-block:8px;font-weight:700;color:var(--key)}
-#order{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between}#sure{flex:1 1 100%}#sure p{margin-bottom:16px;font-weight:700}#o-msg:empty{display:none}
+#order{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between}#sure{flex:1 1 100%}#sure p{margin-bottom:16px;font-weight:700}#o-msg:empty{display:none}#o-pick{display:grid;gap:16px;margin-bottom:16px}#o-pick fieldset{border:0;margin:0;padding:0;min-width:0}#o-pick legend{font-weight:700;padding:0;margin-bottom:8px}#o-pick fieldset div{display:flex;flex-wrap:wrap;gap:8px}#o-pick label{display:flex;gap:10px;align-items:center;min-height:48px;padding:8px 14px 8px 12px;border:1px solid var(--edge);border-radius:8px;cursor:pointer}#o-pick label:has(:checked){border-color:var(--key);background:var(--keybg);color:var(--key2);font-weight:700}#o-pick input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--key)}#o-pick #o-drill{justify-self:start}#o-yes{scroll-margin-bottom:100px}
 table{border-collapse:collapse;width:100%}th,td{text-align:start;padding:10px 12px;border-bottom:1px solid var(--line);font-weight:400}th{background:var(--soft);font-weight:700}
 #go{list-style:none;margin:0;padding:0}#go button{display:grid;grid-template-columns:26px 1fr auto;gap:0 16px;align-items:center;width:100%;border:0;border-radius:0;text-align:start;color:var(--ink);padding:12px 4px;min-height:76px}#go li+li{border-top:1px solid var(--line)}#go small{display:block;font-size:16px;font-weight:400;color:var(--dim)}#go b{font-size:18px}
 /* 現場の図 */
@@ -158,8 +158,8 @@ body:is([data-tab=home],[data-tab=device],[data-tab=soft],[data-tab=log],[data-t
 <p>現場の事務所に置く基地局(ラズパイかパソコン)を動かすと，作業員の状況がここに出ます．端末の追加とアップデートは，基地局の画面で行います．</p><p style="margin-top:12px"><strong>今は，警報が出ているかどうかも分かりません．</strong></p><h3 style="margin:20px 0 8px">どんな画面か，見本で試す</h3><div class="row"><button id="s-calm">ふだんの画面</button><button id="s-alarm">警報中の画面</button></div></section>
 <section class="card" id="c-sum" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="sh"></h2><button data-on="home" data-to="people">全員の一覧</button></header>
 <div id="box" aria-live="polite"></div><ul id="sum"></ul><ul id="board" data-on="home" aria-label="名札掛け"></ul><button id="bmore" hidden></button><dl id="facts"></dl></section>
-<section class="card" id="c-order" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><h2>帰還命令</h2></header>
-<div id="order"><p id="o-what">全員の端末に声を流し，事務所へ戻ってもらいます．</p><button id="o-open" class="stop"></button><div id="sure" role="group" aria-labelledby="o-ask" hidden><p id="o-ask"></p><div class="row"><button id="o-no">やめる</button><button id="o-yes" class="stop go"></button></div></div><p id="o-msg" class="warn" role="alert"></p></div></section>
+<section class="card" id="c-order" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><h2>現場への指示</h2></header>
+<div id="order"><p id="o-what"></p><div class="row" id="o-row"><button id="o-open" class="stop"></button><button id="o-swap">別の指示に変える</button></div><div id="sure" role="group" aria-labelledby="o-ask" hidden><div id="o-pick"><fieldset><legend>どうしてほしいか（必ず選ぶ）</legend><div id="o-act"></div></fieldset><fieldset><legend>理由</legend><div id="o-why"></div></fieldset><label id="o-drill"><input type="checkbox" id="o-test">訓練として流す</label></div><p id="o-ask" aria-live="polite"></p><div class="row"><button id="o-no">やめる</button><button id="o-yes" class="stop go"></button></div></div><p id="o-msg" class="warn" role="alert"></p></div></section>
 <section class="card" id="c-list" data-on="home people" hidden><header><svg class="i" aria-hidden="true"><use href="#i-people"/></svg><h2 id="lh"></h2><button id="copy" data-on="people">名前をコピー</button></header>
 <div data-on="people"><div class="tools"><input id="p-q" type="search" placeholder="名前で探す" aria-label="名前で探す" autocomplete="off"><select id="p-team" aria-label="班で絞り込む"></select><select id="p-place" aria-label="近くの中継機で絞り込む"></select><select id="p-sort" aria-label="並べ替え"><option value="rank">急ぐ人から</option><option value="name">名前の順</option><option value="seen">連絡が古い順</option><option value="battery">電池が少ない順</option></select></div><div id="p-now" class="now" role="status"></div></div>
 <ul id="list" class="items"></ul><p id="fine" class="good" hidden>確認が必要なものはありません</p><button id="more" hidden></button></section>
@@ -241,29 +241,29 @@ function item(name,tag,code,...lines){const l=el('li'),h=el('div','head');h.appe
 function draw(){
   const focus=document.activeElement?.dataset?.f;redraw();drawwho();if(focus&&document.activeElement===document.body)document.querySelector(`[data-f="${focus}"]`)?.focus({preventScroll:true})}
 function redraw(){
-  const a=S.alert,back=!!a&&a.returning,two=!!a&&a.two,word2=back?'帰還':'避難';
+  const a=S.alert,mine=!!a&&!!a.word,back=mine&&a.word!=='避難',two=!!a&&a.two,word2=mine?a.word:'避難',from=mine?'指示':'警報';
   if(had===false&&a&&tab!=='home'&&tab!=='people'){had=true;wipe('p');show('home');return}if(!had&&a)wipe('p');else if(had&&!a){wipe('p');recall('p')}had=!!a;   // ほかの画面を見ている間に警報が出たら，ホームへ戻す
   if(a&&!FRAMES)placing=false;
   const none=!!S.office&&S.office.age==null;for(const c of['sum','list','site','dev','relay','wifi','soft','light','each','log'])gate['c-'+c]=!none;gate['c-none']=none;document.body.classList.toggle('vacant',none);
   if(a&&tab==='home')gate['c-list']=false;   // 警報の間のホームは，名札で見せる
-  gate['c-order']=(S.order||!!FRAMES)&&(!a||back);gate['c-light']=!none&&!!S.updates;gate['c-each']=!none&&!!S.updates&&!!S.updates.rows.length;gate['c-wifi']=!none&&!a;
+  gate['c-order']=!!ORD()&&(!a||mine||!!a.swap);gate['c-light']=!none&&!!S.updates;gate['c-each']=!none&&!!S.updates&&!!S.updates.rows.length;gate['c-wifi']=!none&&!a;
   panels();$('b-place').hidden=!(S.layout||FRAMES)||!!a&&!FRAMES||S.receivers.length<3;$('demo').hidden=!S.demo;if(sample)$('d-calm').textContent=sample==='calm'?'警報中の見本にする':'ふだんの見本にする';$('d-calm').hidden=!FRAMES&&!sample;$('d-end').hidden=!sample;
   const sat=S.satellite,deaf=sat&&sat.lost,why=[deaf?(sat.age==null?'衛星をまだ受信していません':`衛星を${span(sat.age)}受信していません`)+'．通報が来ても鳴りません．アンテナと受信機を確かめてください':'',S.trouble||''].filter(Boolean).join('　');
   const blind=S.office&&(S.office.age==null||S.office.age>=60);   // 古い状況を，今の「警報なし」に見せない
   $('top').className=back?'back':a?'alarm':why?'fault':blind?'':'calm';$('title').textContent=a?a.title:deaf?'見守りが止まっています':why?'故障があります':blind?'現場の状況はまだ分かりません':'警報は出ていません';
-  $('sub').textContent=[a?`${back?'命令':'警報'}から${span(a.elapsed)}`:why||blind?'':'見守り中です',a&&tab!=='people'&&tab!=='home'?`${word2}を確認できない人 ${S.people.filter(open).length}人`:'',why].filter(Boolean).join('．');
+  $('sub').textContent=[a?`${from}から${span(a.elapsed)}`:why||blind?'':'見守り中です',a&&tab!=='people'&&tab!=='home'?`${word2}を確認できない人 ${S.people.filter(open).length}人`:'',why].filter(Boolean).join('．');
   const facts=a&&a.info||[];$('what').hidden=!facts.length;$('what').replaceChildren(...facts.map(([t,v])=>{const d=el('div');d.append(el('dt','',t),el('dd','',v));return d}));
   $('fresh').textContent=S.office&&!sample?(S.office.age==null?'':`現場から${ago(S.office.age)}に届いた状況`):'';
   const rank={silent:0,waiting:1,going:2},P=S.people,left=P.filter(open).sort((x,y)=>rank[x.code]-rank[y.code]||(x.moving===false?0:1)-(y.moving===false?0:1)),ok=P.filter(p=>p.code&&!open(p));
   const n=c=>P.filter(p=>p.code===c).length,cut=S.receivers.filter(r=>r.link==='切断'),ill=P.filter(p=>p.fault||weak(p));
   const live=S.receivers.length-cut.length,num=(k,t,c)=>{const e=el('p',c),b=el('b','',k);e.append(b,t);return e};
-  $('box').replaceChildren(...(a?[left.length?num(left.length,`人の${word2}を確認できません`,'bad'):num(ok.length,`人全員の${word2}を確認しました`,'fine'),el('span','',`${P.length}人中${ok.length}人を確認．${back?'命令':'警報'}から${span(a.elapsed)}`)]:[ill.length?num(ill.length,'台は確認が必要です','bad'):num(P.length,'台すべて正常です','fine'),el('span','',`登録している端末 ${P.length}台`)]));
+  $('box').replaceChildren(...(a?[left.length?num(left.length,`人の${word2}を確認できません`,'bad'):num(ok.length,`人全員の${word2}を確認しました`,'fine'),el('span','',`${P.length}人中${ok.length}人を確認．${from}から${span(a.elapsed)}`)]:[ill.length?num(ill.length,'台は確認が必要です','bad'):num(P.length,'台すべて正常です','fine'),el('span','',`登録している端末 ${P.length}台`)]));
   const kinds=a?['silent','waiting',...(two?['going']:[]),'safe']:['care','ok'],tally=Object.fromEntries(kinds.map(k=>[k,P.filter(p=>key(p)===k).length])),text=k=>k==='safe'?`${word2}完了`:a?LABEL[k]:k==='care'?'確認が必要な端末':'正常な端末';
   $('sum').replaceChildren(...kinds.map(k=>{const l=el('li'),b=el('button'),n=el('b','',tally[k]);b.dataset.f='s'+k;n.append(el('small','',a?'人':'台'));b.append(el('span','tag '+(tally[k]?{care:'waiting',ok:'safe'}[k]||k:''),text(k)),el('span','hint',HINT[k]||''),n);if(tab==='people')b.setAttribute('aria-pressed',F.p.code===k);b.onclick=()=>{F.p.code=tab==='people'&&F.p.code===k?'':k;if(tab==='people')draw();else{look('list');show('people',true)}};l.append(b);return l}));
   const plates=[...P].sort(a?ORDER.rank:()=>0),most=24;$('board').replaceChildren(...plates.slice(0,most).map(p=>{const l=el('li'),k=key(p),b=el('button','fuda '+({care:'waiting',ok:'safe'}[k]||k)),t=team(p);b.dataset.f='b'+p.id;if(t)b.append(el('small','',t));b.append(t?p.name.slice(t.length+1):p.name,el('small','',a?p.status:k==='care'?'要確認':LABEL[k]));b.setAttribute('aria-label',`${p.name}．${a?p.status:LABEL[k]}`);b.onclick=()=>person(p.id);l.append(b);return l}));
   $('bmore').hidden=tab!=='home'||P.length<=most;$('bmore').textContent=`残り${P.length-most}人も見る`;
   $('facts').replaceChildren(...[...(sat?[['衛星の受信',deaf?'止まっています':'受信中']]:[]),['中継機',`${S.receivers.length}台中${live}台つながる`]].map(([t,v])=>{const d=el('div');d.append(el('dt','',t),el('dd',/止/.test(v)||cut.length&&t==='中継機'?'old':'',v));return d}));
-  $('sh').textContent=a?`${word2}の確認`:'みんなの端末';drawOrder(a,back);document.title=a?`【${back?'帰還命令':'警報'}】未確認${left.length}人 現場の安全確認`:'現場の安全確認';
+  $('sh').textContent=a?`${word2}の確認`:'みんなの端末';drawOrder(a);document.title=a?`【${mine?word2+'の指示':'警報'}】未確認${left.length}人 現場の安全確認`:'現場の安全確認';
   // 図
   const at=Object.fromEntries(S.receivers.map(r=>[r.name,r])),groups={};
   for(const p of left){const k=p.place?p.place.receivers.join('\n'):'';(groups[k]??=[]).push(p)}
@@ -356,21 +356,37 @@ $('wf').onsubmit=async e=>{e.preventDefault();if(wbusy)return;plugAt=Date.now()+
   if(ok){$('w-pass').value='';$('w-show').checked=false;$('w-pass').type='password';$('wf').hidden=true}};
 // 帰還命令．災害の警報が出ている間は出せず，災害の警報は止められない
 let asked=null,sending=false;
-function drawOrder(a,back){
-  const can=gate['c-order'],want=back?'end':'start';$('o-what').hidden=!!asked;$('o-what').textContent=back?'全員が戻ったら，命令を終えてください．':'全員の端末に声を流し，事務所へ戻ってもらいます．';if(!can||asked!==want)asked=null;
-  $('o-open').textContent=back?'帰還の命令を終える':'帰還を命令する';$('o-open').hidden=!!asked;$('sure').hidden=!asked;
-  const left=S.people.filter(open).length,n=S.people.length;
-  $('o-ask').textContent=back?(left?`まだ${left}人の帰還を確認できていません．終えると，呼びかけも，この一覧も消えます．`:'全員の帰還を確認しました．命令を終えます．'):`登録している${n}人の端末すべてに「緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください」と流します．事務所の放送でも流します．`;
-  $('o-yes').textContent=back?'命令を終える':'全員に流す';$('o-yes').disabled=sending}
-$('o-open').onclick=()=>{asked=S.alert?'end':'start';$('o-msg').textContent='';draw();$('o-no').focus()};
+// 監督者の指示．文は基地局(orders.py)から受け取り，流れるとおりに見せてから送る
+const ORD=()=>S.order||FRAMES&&FRAMES[0].order,picked=n=>+(document.querySelector(`input[name=${n}]:checked`)?.value||0);
+function pickers(a){const O=ORD(),only=a&&a.swap==='escape',put=(id,name,l,on)=>$(id).replaceChildren(...l.map(x=>{const b=el('label'),i=el('input');i.type='radio';i.name=name;i.value=x.id;i.checked=x.id===on;i.onchange=()=>{draw();if(name==='act')$('o-yes').scrollIntoView({block:'nearest'})};b.append(i,x.name);return b}));
+  put('o-act','act',O.actions.filter(x=>!only||x.escape),0);put('o-why','why',O.reasons,1);$('o-test').checked=false}
+function drawOrder(a){
+  const can=gate['c-order'],mine=!!a&&!!a.word,w=mine?a.word:'',left=S.people.filter(open).length,n=S.people.length;
+  if(!can||asked==='end'&&!mine||asked==='start'&&had2!==(a?a.title:''))asked=null;
+  $('o-what').hidden=!!asked;$('o-what').textContent=mine?`全員の${w}を確かめたら，指示を終えてください．`:a?'この警報から，避難の指示に変えられます．':'避難や作業の中止を，理由を付けて全員の端末に声で伝えます．';
+  $('o-row').hidden=!!asked;$('o-open').textContent=mine?'指示を終える':'指示を出す';$('o-swap').hidden=!mine;$('sure').hidden=!asked;$('o-pick').hidden=asked!=='start';$('o-drill').hidden=!!a;
+  if(!asked)return;
+  if(asked==='end'){$('o-ask').textContent=left?`まだ${left}人の${w}を確認できていません．終えると，呼びかけも，この一覧も消えます．`:`全員の${w}を確認しました．指示を終えます．`;$('o-yes').textContent='指示を終える';$('o-yes').disabled=sending;return}
+  const O=ORD(),act=O.actions.find(x=>x.id===picked('act')),why=O.reasons.find(x=>x.id===picked('why')),drill=mine?a.drill:!a&&$('o-test').checked;
+  const say=act?`登録している${n}人の端末に，次の声を流します．事務所の放送でも伝えます．「${drill?'これは訓練です。':''}${O.lead}${why.text}${act.text}」`:'「どうしてほしいか」を選ぶと，流れる声をここに出します．';
+  if($('o-ask').textContent!==say)$('o-ask').textContent=say;$('o-yes').textContent=drill?'訓練として全員に流す':'全員に流す';$('o-yes').disabled=sending||!act}
+let had2='';   // 選び始めたときの警報．途中で災害が来たら，選び直してもらう
+const begin=()=>{asked='start';had2=S.alert?S.alert.title:'';pickers(S.alert);$('o-msg').textContent='';draw();document.querySelector('input[name=act]').focus()};
+$('o-open').onclick=()=>{if(!S.alert||!S.alert.word)return begin();asked='end';$('o-msg').textContent='';draw();$('o-no').focus()};
+$('o-swap').onclick=begin;$('o-test').onchange=()=>draw();
 $('o-no').onclick=()=>{asked=null;draw();$('o-open').focus()};
+// 見本では，帰還命令の見本の言葉を，選んだ指示に置き換える
+const dress=(s,o)=>!o||!s.alert?s:{...s,alert:{...s.alert,title:o.title,word:o.word,returning:!o.escape,info:o.info},people:s.people.map(p=>({...p,status:p.status&&p.status.replace('帰還',o.word)}))};
 $('o-yes').onclick=async()=>{
   const go=asked;if(!go||sending)return;$('o-msg').textContent='';
-  if(FRAMES){asked=null;trial=go==='start'?1:0;S=FRAMES[0].back[trial];draw();return}
+  const a=S.alert,act=ORD().actions.find(x=>x.id===picked('act')),why=ORD().reasons.find(x=>x.id===picked('why'));if(go==='start'&&!act)return;
+  if(FRAMES){asked=null;trial=go==='start'?1:0;told=go==='start'?{...act,info:[...(why.id>1?[['理由',why.name]]:[]),['指示',act.name]]}:null;S=dress(FRAMES[0].back[trial],told);draw();return}
+  const body=go==='end'?{do:go}:{do:go,kind:act.id,reason:why.id,training:a&&a.word?a.drill:!a&&$('o-test').checked};
   sending=true;draw();
-  try{await ask('/api/return',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({do:go})});asked=null;await call()}
-  catch(e){$('o-msg').textContent=/[ぁ-ん]/.test(e.message)?e.message:'基地局から返事がありません．命令が届いたか分かりません．上の表示を見て，変わらなければもう一度押してください'}
+  try{await ask('/api/return',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});asked=null;await call()}
+  catch(e){$('o-msg').textContent=/[ぁ-ん]/.test(e.message)?e.message:'基地局から返事がありません．指示が届いたか分かりません．上の表示を見て，変わらなければもう一度押してください'}
   sending=false;if(S)draw()};
+let told=null;
 // 図面を敷く．暗証番号が要るので，画像も自分で取りに行く
 let pic={id:null,url:null};
 function plane(svg,plan,dots){
@@ -449,7 +465,7 @@ $('psave').onclick=async()=>{const body={do:'save',spots:Object.fromEntries(L.na
   m.onkeydown=e=>{const n=e.target.dataset?.n,d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(n&&d){e.preventDefault();put(n,spots[n][0]+d[0],spots[n][1]+d[1])}else if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();sel=n;drawplace()}}}
 let trial=null;                          // デモの帰還命令．nullなら災害のデモ，0なら待機中，1からは命令のあと
 function demo(){                         // 書き出したデモ
-  const B=FRAMES[0].back;if(trial===null){frame=(frame+1)%FRAMES.length;S=FRAMES[frame]}else{if(trial)trial=Math.min(trial+1,B.length-1);S=B[trial]}
+  const B=FRAMES[0].back;if(trial===null){frame=(frame+1)%FRAMES.length;S=FRAMES[frame]}else{if(trial)trial=Math.min(trial+1,B.length-1);S=dress(B[trial],told)}
   $('d-calm').textContent=trial===null?'帰還命令を試す':'災害のデモに戻る';draw();if(trial===null&&frame===0)quake()}
 $('d-calm').onclick=()=>{if(sample)return sampling(sample==='calm'?'alarm':'calm');trial=trial===null?0:null;frame=-1;asked=null;demo()};
 // 地図(Q-STAR)．中身は同じラズパイの地図のソフトが出す．開いたときに初めて読み込む

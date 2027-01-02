@@ -8,8 +8,8 @@
 #include "freertos/task.h"
 
 #define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_adpcm_start"), n##_z[] asm("_binary_" #n "_adpcm_end");
-CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
-static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}};
+CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(kind7) CLIP(lead) CLIP(out) CLIP(ask) CLIP(r2) CLIP(r3) CLIP(r4) CLIP(r5) CLIP(r6) CLIP(r7) CLIP(r8) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
+static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
 enum { SIREN = 0 };     // 帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
 enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300,
        GUIDE_LIMIT_MS = 1800000 };
@@ -19,7 +19,7 @@ enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LI
 static i2s_chan_handle_t out;
 static TaskHandle_t task;
 static int gain = 240;
-static volatile uint8_t want;
+static volatile uint8_t want, reason;                  // reason=監督者の指示の理由．0は災害
 static volatile bool drill, once, playing, broken;    // broken=音を送れない．次に最後まで鳴らせるまで残す
 static bool failed;                                    // 今の1回で，音を送れなかった
 static volatile uint8_t buzz;                          // 震わせる回数
@@ -52,6 +52,14 @@ static bool play(int c, uint32_t mine) {
   }
   return true;
 }
+// 始まりの音 → 訓練 → 前置き → 理由 → 行動 → ボタンの案内
+static bool say(uint8_t kind, uint8_t why, uint32_t mine) {
+  const bool order = why || kind == GA_RETURN;
+  if (!play(ga_calm(kind, why << 3) ? SOUND_CHIME : SIREN, mine) || (drill && !play(SOUND_TEST, mine))) return false;
+  if (order && !play(SOUND_LEAD, mine)) return false;
+  if (why >= 2 && why < 2 + SOUND_REASONS && !play(SOUND_REASON + why - 2, mine)) return false;
+  return play(kind, mine) && (!why || kind == GA_RETURN || kind > GA_KINDS || play(kind == GA_ASK ? SOUND_ASK : SOUND_OUT, mine));
+}
 static void rest(int ms) { for (; ms > 0 && !want; ms -= 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); } }   // 次の警報が来たら，すぐやめる
 static void run(void *arg) {
   for (;;) {
@@ -75,7 +83,7 @@ static void run(void *arg) {
       for (int ms = 0; ms < BUZZ_MS && mine == serial; ms += 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); }
       if (MOTOR_ALONE) gpio_set_level(PIN_MOTOR, 0);
     }
-    bool whole = calm ? play(want, mine) : play(want == GA_RETURN ? SOUND_CHIME : SIREN, mine) && (!drill || play(SOUND_TEST, mine)) && play(want, mine);
+    bool whole = calm ? play(want, mine) : say(want, reason, mine);
     if (whole) { vTaskDelay(pdMS_TO_TICKS(120)); broken = false; }   // たまっている分を鳴らし切る
     bool bad = failed && mine == serial;
     if (bad) for (int ms = 0; ms < SHAKE_MS && mine == serial; ms += 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); }   // 音の代わりに，振動だけで知らせる
@@ -101,13 +109,13 @@ void sound_start(void) {
   broken = !out;
   if (xTaskCreate(run, "sound", 4096, NULL, 10, &task) != pdPASS) abort();   // 起動し直す
 }
-static void begin(uint8_t kind, bool training, bool single) {
-  want = 0; drill = training; once = single; began = next_at = now_ms(); serial++; want = kind; xTaskNotifyGive(task);
+static void begin(uint8_t kind, uint8_t flags, bool single) {
+  want = 0; drill = flags & GA_F_TRAINING; reason = ga_reason(flags); once = single; began = next_at = now_ms(); serial++; want = kind; xTaskNotifyGive(task);
 }
-void sound_alarm(uint8_t kind, bool training) { begin(kind, training, false); }
-void sound_once(uint8_t kind) { begin(kind, false, true); }
-void sound_guide(bool again) { if (again || want != SOUND_NEXT) begin(SOUND_NEXT, false, false); }
-void sound_done(void) { begin(SOUND_DONE, false, true); }
+void sound_alarm(uint8_t kind, uint8_t flags) { begin(kind, flags, false); }
+void sound_once(uint8_t kind, uint8_t flags) { begin(kind, flags, true); }
+void sound_guide(bool again) { if (again || want != SOUND_NEXT) begin(SOUND_NEXT, 0, false); }
+void sound_done(void) { begin(SOUND_DONE, 0, true); }
 void sound_wake(void) { if (want) xTaskNotifyGive(task); }
 void sound_buzz(int times) { buzz = times; xTaskNotifyGive(task); }
 bool sound_broken(void) { return broken; }

@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 
 import main as alarm
 import office
+import orders
 import protocol as p
 import register
 import site_radio
@@ -166,9 +167,15 @@ class SystemTest(unittest.TestCase):
         system.announcer = mock.Mock()
         system.order(True)
         system.order(True)
-        self.assertEqual(system.announcer.order.call_args_list, [mock.call(site_radio.RETURN_TEXT)])
-        for sentence in site_radio.RETURN_TEXT.split("。")[:-1]:
-            self.assertIn(sentence + "。", alarm.FIXED_SENTENCES)
+        self.assertEqual(system.announcer.order.call_args_list, [mock.call("緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください。", False)])
+        system.order(False)
+        system.order(True, p.SLOPE_RIVER, 3, True)
+        self.assertEqual(system.announcer.order.call_args, mock.call("これは訓練です。緊急の連絡です。川の水が増えています。斜面と川から離れてください。", True))
+        system.order(True, p.SLOPE_RIVER, 3)
+        for kind in orders.ACTIONS:
+            for reason in orders.REASONS:
+                for sentence in orders.office_text(kind, reason).split("。")[:-1]:
+                    self.assertIn(sentence + "。", alarm.FIXED_SENTENCES)
         system.on_alert(Alert("eew|1", 2, "緊急地震速報です。"))
         self.assertEqual(system.announcer.order.call_args, mock.call(None))
         with self.assertRaises(ValueError):

@@ -84,6 +84,18 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(got, [True, False])
         self.assertTrue(json.loads(self.ask("/api/state", X_Pin="123456")[1])["order"])
 
+    def test_order_carries_the_choice_and_bad_ones_are_refused(self):
+        got = []
+        self.serve(pin="123456", order=lambda *a: got.append(a))
+        good = {"do": "start", "kind": 7, "reason": 3, "training": False}
+        self.assertEqual(self.ask("/api/return", good, X_Pin="123456")[0], 200)
+        self.assertEqual(got, [(True, 7, 3, False)])
+        for bad in ({"training": 1}, {"training": None}):
+            self.assertEqual(self.ask("/api/return", {**good, **bad}, X_Pin="123456")[0], 400)
+        for missing in ("reason", "training"):
+            self.assertEqual(self.ask("/api/return", {k: v for k, v in good.items() if k != missing}, X_Pin="123456")[0], 400)
+        self.assertEqual(len(got), 1)
+
     def test_return_order_is_absent_where_it_cannot_be_given(self):
         self.serve()
         self.assertEqual(self.ask("/api/return", {"do": "start"}, X_Pin="")[0], 404)
