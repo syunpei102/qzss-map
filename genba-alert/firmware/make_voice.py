@@ -2,11 +2,14 @@
 
   python3 firmware/make_voice.py 声のフォルダー   make_speech.py で作った声(48kHzのWAV)を縮めて入れる
   python3 firmware/make_voice.py                  サイレンとチャイムだけを作り直す
+  python3 firmware/make_voice.py --lang vi 声のフォルダー   ほかの言葉の声(voices/vi.voice)を作り，voices.json に登録する
 """
 import ctypes
 import functools
+import hashlib
 import glob
 import os
+import json
 import shutil
 import struct
 import subprocess
@@ -17,6 +20,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import languages
 import orders
 import protocol as p
 import sounds
@@ -53,9 +57,9 @@ def clip(folder, name):
     return unpack(data[:QUICK_BYTES]) + [0] * QUICK_REST if name == "quick" else unpack(data)
 
 
-def encode(x):
-    """声をOpus(24kbps)にする．端末が読みやすいよう，20ミリ秒ごとの中身だけを，長さ(1バイト)を付けて並べる．"""
-    ogg = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "-", "-c:a", "libopus", "-b:a", "24k",
+def encode(x, rate="24k"):
+    """声をOpusにする．端末が読みやすいよう，20ミリ秒ごとの中身だけを，長さ(1バイト)を付けて並べる．"""
+    ogg = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "-", "-c:a", "libopus", "-b:a", rate,
                           "-application", "voip", "-frame_duration", "20", "-f", "opus", "-"], input=np.array(x, "<i2").tobytes(), capture_output=True, check=True).stdout
     packets, part, at = [], b"", 0
     while at < len(ogg):
@@ -141,16 +145,37 @@ def unpack(data):
     return out
 
 
+def spoken(path):
+    """WAVの声を，前後の無音を切り，小さいスピーカーで聞き取りやすくして，端末の音にそろえる．"""
+    return level(sounds.enhance_speech(sounds.trim(sounds.load(path), 0.05)), sounds.RATE)
+
+
+def main_lang(lang, folder):
+    """端末に書く声を作る．日本語は変えない．"""
+    clips = {n: encode(spoken(os.path.join(folder, n + ".wav"))) for n in languages.CLIPS}
+    data, root = languages.pack(lang, clips), os.path.dirname(HERE)
+    os.makedirs(os.path.join(root, "voices"), exist_ok=True)
+    with open(os.path.join(root, "voices", lang + ".voice"), "wb") as f:
+        f.write(data)
+    have = dict(languages.listed(), **{lang: dict(size=len(data), sha256=hashlib.sha256(data).hexdigest())})
+    with open(os.path.join(root, "voices.json"), "w", encoding="utf-8") as f:
+        json.dump({k: have[k] for k in languages.LANGUAGES if k in have}, f, indent=1)
+        f.write("\n")
+    print(f"{lang}: {len(data) / 1024:.0f}KB")
+
+
 def main():
+    if sys.argv[1:2] == ["--lang"]:
+        return main_lang(sys.argv[2], sys.argv[3])
     folder = os.path.join(HERE, "terminal", "main", "voice")
     made = {"siren": sounds.siren(), "chime": sounds.chime()}
     if len(sys.argv) > 1:
         missing = [n for n in SENTENCES if not os.path.exists(os.path.join(sys.argv[1], n + ".wav"))]
         if missing:
             sys.exit(f"声がありません: {' '.join(missing)}")
-        made |= {n: sounds.enhance_speech(sounds.trim(sounds.load(os.path.join(sys.argv[1], n + ".wav")), 0.05)) for n in SENTENCES}
+        made |= {n: None for n in SENTENCES}
     for name, wave in made.items():
-        x = level(wave, sounds.RATE)
+        x = level(wave, sounds.RATE) if wave is not None else spoken(os.path.join(sys.argv[1], name + ".wav"))
         voice = name in SENTENCES
         data = encode(x) if voice else pack(x)
         with open(os.path.join(folder, name + (".opus" if voice else ".adpcm")), "wb") as f:

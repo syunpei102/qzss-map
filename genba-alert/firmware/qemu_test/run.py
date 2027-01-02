@@ -1,10 +1,11 @@
 """仮想のマイコンで端末のソフトを動かし，登録，警報の音，ボタン，更新，失敗したときの戻りを，通しで確かめる．
 
-  python3 run.py <qemu-system-riscv32> <試験用のファイルのフォルダー> [123]     1=音とボタン 2=正しい更新 3=失敗する更新 4=部品の故障
+  python3 run.py <qemu-system-riscv32> <試験用のファイルのフォルダー> [123]     1=音とボタン 2=正しい更新 3=失敗する更新 4=部品の故障 7=ほかの言葉の声
 フォルダーには，flash1_0.bin(最初に書く全体)と，更新用の v2_0.bin(正常)，v3_1.bin(起動してすぐ止まる)，v4_2.bin(Wi-Fiにつながらない)，v5_0.bin(正常)を置く．
 パソコン側は，本物の try_wifi.py，register.py，update.py をそのまま使う．
 """
 import contextlib
+import hashlib
 import json
 import urllib.error
 import urllib.request
@@ -28,6 +29,7 @@ import make_voice  # noqa: E402
 from functools import partial  # noqa: E402
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
 
+import languages  # noqa: E402
 import protocol as p  # noqa: E402
 import publish  # noqa: E402
 import register  # noqa: E402
@@ -40,9 +42,9 @@ RED, GREEN, BLUE, AMP = 16, 6, 0, 23
 VOICE = os.path.join(HERE, "..", "terminal", "main", "voice")
 
 
-def sound(*names, gain=240):
+def sound(*names, gain=240, folder=VOICE):
     """その並びで鳴るはずの波の，(長さ，確認の値)．"""
-    x = [v for n in names for v in make_voice.clip(VOICE, n)]
+    x = [v for n in names for v in make_voice.clip(VOICE if n in ("siren", "quick", "chime") else folder, n)]
     wave = (np.array(x) * gain >> 8).astype("<i2").tobytes()
     return len(x), f"{zlib.crc32(wave):08x}"
 
@@ -177,10 +179,10 @@ def until(job, seconds):
     return False
 
 
-def heard(board, since, names, seconds):
+def heard(board, since, names, seconds, folder=VOICE):
     """次に鳴り終わった音が，names のとおりかを確かめる．"""
     _, m = board.wait(r"^@audio t=\d+ n=(\d+) crc=(\w+) gaps=(\d+)", seconds, since)
-    want = sound(*names)
+    want = sound(*names, folder=folder)
     return (int(m[1]), m[2]) == want, f"{int(m[1]) / 16000:.1f}秒，値{m[2]}，途切れ{m[3]}回", int(m[3])
 
 
@@ -414,6 +416,55 @@ def main(qemu, files, parts="123"):
                 _, done, r = renew(150)
                 check("もう一度更新すると，入る", done and r["ok"] and version() == 5, r["text"])
                 board.text[:0] = old.text
+        if "7" in parts:                                  # ほかの言葉の声を，画面から書き込む
+            def flasher(_, data, at=0):
+                """esptoolの代わり．線を抜き，フラッシュメモリーに書いて，起動し直す．"""
+                nonlocal board
+                board.stop()
+                with open(flash, "r+b") as f:
+                    f.seek(at)
+                    f.write(data)
+                board = Board(qemu, flash, folder, os.path.join(files, f"log{parts}.txt"))
+                board.wait(r"^@i2s", 30)
+            other = os.path.join(folder, "other")         # 日本語の声の順を入れ替えた，仮の言葉
+            os.makedirs(os.path.join(folder, "updates", "voices"))
+            os.makedirs(other)
+            names = languages.CLIPS
+            clips = {}
+            for n, m in zip(names, names[1:] + names[:1]):
+                shutil.copy(os.path.join(VOICE, m + ".opus"), os.path.join(other, n + ".opus"))
+                with open(os.path.join(other, n + ".opus"), "rb") as f:
+                    clips[n] = f.read()
+            data = languages.pack("vi", clips)
+            with open(os.path.join(folder, "updates", "voices", "vi.voice"), "wb") as f:
+                f.write(data)
+            system.usb.voices.list = {"vi": dict(size=len(data), sha256=hashlib.sha256(data).hexdigest())}
+            system.usb.ports, system.usb.opener, system.usb.flash = lambda: ["usb"], lambda _: contextlib.nullcontext(board), flasher
+            speaks = lambda: register.ask(board, "show").split("voice=")[1]  # noqa: E731
+
+            def rings(title, folder_):
+                until(lambda: system.link.lan_heard.get(1, -1) > began, 40)
+                at = board.mark()
+                try_wifi.act(system, "1")
+                ok, more, gaps = heard(board, at, alarm(1), 40, folder_)
+                check(title, ok and not gaps, more)
+                try_wifi.act(system, "0")
+                time.sleep(3)
+            check("はじめは日本語", speaks() == "ja", speaks())
+            began = system.link.clock()
+            system.usb.voice("vi")
+            check("画面から，ほかの言葉の声を書き込める", speaks() == languages.spoken(data) and system.hub.voices == {1: "vi"}, speaks())
+            rings("警報が，その言葉で鳴る", other)
+            broken = bytearray(data)
+            broken[-1] ^= 1
+            for title, bad in (("声が1ビット壊れていたら，まるごと使わない", bytes(broken)), ("書いている途中で抜けたら，使わない", data[:len(data) // 2] + b"\xff" * (len(data) - len(data) // 2))):
+                flasher("", bad, languages.AT)
+                check(title, speaks() == "ja", speaks())
+            began = system.link.clock()
+            system.usb.voice("vi")
+            system.usb.voice("ja")
+            check("日本語に戻せる", speaks() == "ja" and system.hub.voices == {1: "ja"}, speaks())
+            rings("戻したあと，警報が日本語で鳴る", VOICE)
         if "4" in parts:
             people = lambda: system.hub.state()["people"][0]  # noqa: E731
             # 音を送れない

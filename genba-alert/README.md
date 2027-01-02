@@ -200,6 +200,7 @@ sudo systemctl start genba-alert
 | `readings.py` | 読み間違える言葉の正しい読み |
 | `samples.py` | テストで流す通報の見本 |
 | `make_office_voice.py` `office_voice/` | 端末と同じ声の，放送の言葉 |
+| `languages.py` `voices/` `voices.json` | 端末の声の，日本語のほかの言葉([説明](hardware/README.md#声の言葉を端末ごとに変える)) |
 | `voice_names.py` | 先に音声を作っておく地名などの一覧 |
 | `sounds.py` | サイレンとチャイムの作成，読み上げの強調 |
 | `safety_check.py` | 端末の返事から，退避の状況と場所の目安をまとめる |

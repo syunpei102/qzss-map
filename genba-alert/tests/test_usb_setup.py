@@ -1,5 +1,6 @@
 """管理画面から，USBでつないだ端末にWi-Fiを書き込む．端末の代わりに，同じ答え方をする作り物のUSBを使う．"""
 import contextlib
+import functools
 import hashlib
 import hmac
 import json
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 import urllib.error
 import urllib.request
@@ -16,6 +18,7 @@ import threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..")]
 import protocol as p  # noqa: E402
+import languages  # noqa: E402
 import register  # noqa: E402
 import usb_setup  # noqa: E402
 import try_wifi  # noqa: E402
@@ -28,6 +31,7 @@ class FakeUsb:
 
     def __init__(self):
         self.has = dict(site="0", id="0", channel="0", wifi_channel="1", ssid="", lora="1")
+        self.voice = "ja"                                       # Noneは，声を替えられない前のソフト
         self.got, self.out, self.restarts, self.blank = [], b"", 0, False
 
     def write(self, data):
@@ -39,7 +43,7 @@ class FakeUsb:
             mark = hmac.new(bytes.fromhex(h.get("key", "00" * 16)), b"mark", hashlib.sha256).hexdigest()[:4]
             ready = int("key" in h and h["id"] != "0")
             self.out = (f"site={h['site']} id={h['id']} channel={h['channel']} wifi_channel={h['wifi_channel']} key={mark} ssid={h['ssid']} "
-                        f"lora={h['lora']} battery=80% ready={ready} version=1\r\n").encode()
+                        f"lora={h['lora']} battery=80% ready={ready} version=1{" voice=" + self.voice if self.voice else ""}\r\n").encode()
             return
         if line == "restart":
             self.restarts += 1
@@ -238,6 +242,89 @@ class UsbSetupTest(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "BOOT", usb_setup.flash, "usb", b"whole")
             self.said = b"No module named esptool"
             self.assertRaisesRegex(ValueError, "pip install", usb_setup.flash, "usb", b"whole")
+
+    def speaks(self):
+        """声のサーバーと，声を書ける端末．"""
+        self.shelf = os.path.join(self.folder, "shelf")
+        os.makedirs(self.shelf)
+        self.pack = languages.pack("vi", {n: bytes([i + 1]) * (i + 5) for i, n in enumerate(languages.CLIPS)})
+        self.put(self.pack)
+        handler = functools.partial(type("Quiet", (SimpleHTTPRequestHandler,), dict(log_message=lambda *_: None)), directory=self.shelf)
+        web = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        self.usb.voices.server = f"http://127.0.0.1:{web.server_port}/"
+        self.usb.voices.list = {"vi": dict(size=len(self.pack), sha256=hashlib.sha256(self.pack).hexdigest())}
+        self.wrote = []
+
+        def flash(port, data, at=0):
+            self.wrote.append((data, at, self.usb.state()["step"]))
+            self.device.voice = "ja" if data == languages.BLANK else languages.spoken(data)
+        self.usb.flash = flash
+        patch = mock.patch.object(usb_setup.time, "sleep", lambda _: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def put(self, data):
+        with open(os.path.join(self.shelf, "vi.voice"), "wb") as f:
+            f.write(data)
+
+    def voice_of(self, number=1):
+        return next(x["voice"] for x in self.system.hub.state()["people"] if x["id"] == number)
+
+    def test_voice_comes_from_the_server_and_can_go_back(self):
+        self.speaks()
+        self.assertEqual([v[0] for v in self.usb.state()["voices"]], ["ja", "vi"])
+        self.assertEqual(self.save(voice="vi")[0], 200)
+        self.assertEqual([w[:2] for w in self.wrote], [(self.pack, languages.AT)])
+        self.assertIn("声を入れています", self.wrote[0][2])
+        self.assertEqual((self.voice_of(), self.usb.state()["step"]), ("vi", ""))
+        self.assertEqual(self.save(voice="vi")[0], 200)
+        self.assertEqual(len(self.wrote), 1)                    # もう入っている声は，書き直さない
+        self.device.got.clear()
+        self.assertEqual(self.post(do="voice", voice="ja")[0], 200)
+        self.assertEqual((self.wrote[-1][0], self.voice_of(), self.device.got), (languages.BLANK, "ja", []))     # 名前とWi-Fiには触らない
+        os.remove(os.path.join(self.shelf, "vi.voice"))         # 一度取った声は，ネットがなくても使える
+        self.assertEqual(self.post(do="voice", voice="vi")[0], 200)
+        lan = Lan(port=0, host="127.0.0.1", everyone="127.0.0.1")
+        self.addCleanup(lan.sock.close)
+        again = try_wifi.make_system(screen=0, lan=lan, folder=self.folder, home=self.folder)
+        self.addCleanup(again.server.server_close)
+        self.assertEqual(again.hub.voices, {1: "vi"})
+        self.system.register(1, None)
+        self.assertEqual(self.system.hub.voices, {})            # 外した番号を次に使う人へ，前の言葉を引き継がない
+
+    def test_wrong_voice_is_never_written(self):
+        self.speaks()
+        for bad in (self.pack[:-1], self.pack[:-1] + b"x", b""):
+            self.put(bad)
+            code, answer = self.save(voice="vi")
+            self.assertEqual((code, self.wrote, self.device.got), (400, [], []))
+            self.assertIn("使いません", answer["error"])
+        os.remove(os.path.join(self.shelf, "vi.voice"))
+        self.assertIn("見つかりません", self.save(voice="vi")[1]["error"])
+        self.usb.voices.server = "http://127.0.0.1:9/"
+        self.assertIn("インターネット", self.save(voice="vi")[1]["error"])
+        self.usb.voices.server = "http://example.invalid/"
+        self.assertIn("https", self.save(voice="vi")[1]["error"])
+        self.assertEqual(self.save(voice="../x")[0], 400)
+        self.assertEqual(self.device.got, [])
+
+    def test_voice_troubles_are_told(self):
+        self.speaks()
+        self.assertIn("登録されていない", self.post(do="voice", voice="vi")[1]["error"])
+        self.device.voice = None                                # 前のソフト
+        self.assertIn("ソフトは古く", self.save(voice="vi")[1]["error"])
+        self.device.voice = "ja"
+        good, self.usb.flash = self.usb.flash, lambda *_: None  # 書いたのに，端末が読めない
+        self.assertIn("日本語で鳴ります", self.post(do="voice", voice="vi")[1]["error"])
+        self.assertEqual((self.voice_of(), self.usb.state()["step"]), ("ja", ""))
+        self.usb.flash = good
+        self.system.link.start(p.QUAKE, "試験")
+        self.assertIn("警報", self.post(do="voice", voice="vi")[1]["error"])
+        self.system.link.end()
+        self.assertEqual(self.wrote, [])
 
     def test_unplugged_while_writing(self):
         self.device.write = lambda _: (_ for _ in ()).throw(OSError("gone"))

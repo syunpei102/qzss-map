@@ -201,6 +201,8 @@ class UsbSetup:
         if now != want:
             if now is None:
                 raise ValueError("この端末のソフトは古く，声の言葉を変えられません．先に端末のソフトを新しくしてください")
+            if self.link.active:
+                raise ValueError("警報や指示が出ている間は，声を変えられません．終わってから，もう一度試してください")
             self.step = "端末に声を入れています"
             self.flash(place, data, languages.AT)
             self.step = "端末の起動を待っています"

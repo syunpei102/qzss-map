@@ -47,6 +47,11 @@ if ! systemctl is-active -q genba-office && ss -Hltn 'sport = :8091' | grep -q .
 install -d -m 755 $APP $APP/fonts $APP/app $APP/app/voice; install -d -m 700 $KEYS
 for f in office dashboard map_view orders languages protocol relay_map layout safety_check base_link; do install -m 644 "$HERE/$f.py" $APP/; done
 install -m 644 "$HERE/dashboard.html" $APP/; install -m 644 "$HERE"/fonts/*.woff2 $APP/fonts/; install -m 644 "$HERE"/app/*.* $APP/app/; install -m 644 "$HERE"/app/voice/*.mp3 $APP/app/voice/
+# 端末に書く声．基地局が，言葉を切り替えるときに取りに来る
+if [ -f "$HERE/voices.json" ]; then
+  install -m 644 "$HERE/voices.json" $APP/; install -d -m 755 $APP/voices; install -m 644 "$HERE"/voices/*.voice $APP/voices/
+  for d in "$HERE"/app/voice/*/; do install -d -m 755 "$APP/app/voice/$(basename "$d")"; install -m 644 "$d"*.mp3 "$APP/app/voice/$(basename "$d")/"; done
+fi
 umask 077
 [ -s $KEYS/office.key ] || python3 -c 'import secrets;print(secrets.token_hex(32))' > $KEYS/office.key
 [ -s $KEYS/pin ] || python3 -c 'import secrets;print("".join(secrets.choice("0123456789") for _ in range(12)))' > $KEYS/pin
