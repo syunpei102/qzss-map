@@ -8,9 +8,9 @@
 #include "freertos/task.h"
 
 #define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_adpcm_start"), n##_z[] asm("_binary_" #n "_adpcm_end");
-CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(kind7) CLIP(lead) CLIP(out) CLIP(ask) CLIP(r2) CLIP(r3) CLIP(r4) CLIP(r5) CLIP(r6) CLIP(r7) CLIP(r8) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
-static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
-enum { SIREN = 0 };     // 帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
+CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(kind7) CLIP(lead) CLIP(out) CLIP(ask) CLIP(w2) CLIP(w3) CLIP(quick) CLIP(r2) CLIP(r3) CLIP(r4) CLIP(r5) CLIP(r6) CLIP(r7) CLIP(r8) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
+static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {w2_a, w2_z}, {w3_a, w3_z}, {quick_a, quick_z}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
+enum { SIREN = 0 };     // 緊急地震速報は，早く読み始めるため短い方(SOUND_QUICK)．帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
 enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300,
        GUIDE_LIMIT_MS = 1800000 };
 #ifndef GUIDE_MS
@@ -52,13 +52,15 @@ static bool play(int c, uint32_t mine) {
   }
   return true;
 }
-// 始まりの音 → 訓練 → 前置き → 理由 → 行動 → ボタンの案内
+// 始まりの音 → 訓練 → 前置き → 理由(災害なら，何が起きたか) → 行動 → ボタンの案内
 static bool say(uint8_t kind, uint8_t why, uint32_t mine) {
   const bool order = why || kind == GA_RETURN;
-  if (!play(ga_calm(kind, why << 3) ? SOUND_CHIME : SIREN, mine) || (drill && !play(SOUND_TEST, mine))) return false;
+  if (!play(ga_calm(kind, why << 3) ? SOUND_CHIME : kind == GA_QUAKE ? SOUND_QUICK : SIREN, mine) || (drill && !play(SOUND_TEST, mine))) return false;
   if (order && !play(SOUND_LEAD, mine)) return false;
   if (why >= 2 && why < 2 + SOUND_REASONS && !play(SOUND_REASON + why - 2, mine)) return false;
-  return play(kind, mine) && (!why || kind == GA_RETURN || kind > GA_KINDS || play(kind == GA_ASK ? SOUND_ASK : SOUND_OUT, mine));
+  if (!order && (kind == GA_HIGH || kind == GA_SLOPE) && !play(kind == GA_HIGH ? SOUND_TSUNAMI : SOUND_RAIN, mine)) return false;
+  const bool press = kind == GA_HIGH || kind == GA_SLOPE || kind == GA_ASK || kind == GA_GATHER;   // ほかは，声の中にボタンの案内が入っている
+  return play(kind, mine) && (!press || play(kind == GA_ASK ? SOUND_ASK : SOUND_OUT, mine));
 }
 static void rest(int ms) { for (; ms > 0 && !want; ms -= 10) { pulse = now_ms(); vTaskDelay(pdMS_TO_TICKS(10)); } }   // 次の警報が来たら，すぐやめる
 static void run(void *arg) {

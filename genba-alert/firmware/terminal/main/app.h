@@ -10,7 +10,7 @@ enum { PIN_INT1 = 3, PIN_BLUE = 4, PIN_DIN = 5, PIN_GREEN = 6, PIN_SCL = 7, PIN_
        PIN_AMP = 16, PIN_BCLK = 22, PIN_MOTOR = 23 };
 #endif
 enum { MOTOR_ALONE = PIN_MOTOR != PIN_AMP };     // 試作機は，音が鳴る間ずっと震える
-enum { SOUND_TEST = GA_KINDS + 1, SOUND_CHIME, SOUND_NEXT, SOUND_DONE, SOUND_LEAD, SOUND_OUT, SOUND_ASK, SOUND_REASON, SOUND_REASONS = 7 };   // 音の確認に使う訓練の声，帰還命令のチャイム，集合の案内，登録の完了，指示の前置き，指示の終わりの案内2つ，理由の声(2番から順に7つ)
+enum { SOUND_TEST = GA_KINDS + 1, SOUND_CHIME, SOUND_NEXT, SOUND_DONE, SOUND_LEAD, SOUND_OUT, SOUND_ASK, SOUND_TSUNAMI, SOUND_RAIN, SOUND_QUICK, SOUND_REASON, SOUND_REASONS = 7 };   // 音の確認に使う訓練の声，帰還命令のチャイム，集合の案内，登録の完了，指示の前置き，終わりの案内2つ，津波と大雨の前置き，緊急地震速報の短いサイレン，理由の声(2番から順に7つ)
 void sound_start(void);
 void sound_alarm(uint8_t kind, uint8_t flags);   // 止めるまで，決めた間隔で鳴らす．kind 0で止める
 void sound_once(uint8_t kind, uint8_t flags);

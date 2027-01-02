@@ -1,4 +1,8 @@
-"""端末に入れる音声を作る．文を変えたら動かし直す: python3 firmware/make_voice.py （open_jtalkとnumpyが要る）"""
+"""端末に入れる音を作る(numpyが要る)．
+
+  python3 firmware/make_voice.py 声のフォルダー   make_speech.py で作った声(48kHzのWAV)を縮めて入れる
+  python3 firmware/make_voice.py                  サイレンとチャイムだけを作り直す
+"""
 import os
 import sys
 
@@ -9,15 +13,14 @@ sys.path.insert(0, os.path.dirname(HERE))
 import orders
 import protocol as p
 import sounds
-from outputs import Speaker
 
 RATE = 16000
 SENTENCES = {
-    "kind1": "緊急地震速報です。作業をやめ、身の安全を図ってください。揺れがおさまり、無事を確認したら、ボタンを長く押してください。",
+    "kind1": "緊急地震速報です。頭を守り、落ちてくる物から離れてください。揺れがおさまり、無事を確認したら、ボタンを長く押してください。",
     **{f"kind{k}": orders.ACTIONS[k][1] for k in (p.HIGH_GROUND, p.SLOPE_RIVER, p.ASK, p.RETURN, p.GATHER)},
-    "lead": orders.LEAD, **orders.PRESS, **{f"r{n}": text for n, (_, text) in orders.REASONS.items() if text},      # 監督者の指示
-    "kind6": "強い揺れがありました。作業をやめ、身の安全を図ってください。無事を確認したら、ボタンを長く押してください。",
-    "next": "確認しました。集合場所に向かってください。集合場所に到着したら、もう一度、ボタンを長く押してください。",
+    "lead": orders.LEAD, **orders.PRESS, **{f"w{k}": t for k, t in orders.WARN.items()}, **{f"r{n}": text for n, (_, text) in orders.REASONS.items() if text},      # 監督者の指示
+    "kind6": "強い揺れがありました。作業を止めて、落ちてくる物から離れてください。無事を確認したら、ボタンを長く押してください。",
+    "next": "確認しました。集合場所へ向かってください。着いたら、もう一度、ボタンを長く押してください。",
     "done": "安否登録が完了しました。",
     "training": "これは訓練です。",
 }
@@ -67,10 +70,14 @@ def unpack(data):
 
 def main():
     folder = os.path.join(HERE, "terminal", "main", "voice")
-    speaker = Speaker(dry_run=True)
-    made = {"siren": speaker.first_siren, "chime": speaker.chime, **{k: speaker.synthesize(v) for k, v in SENTENCES.items()}}
-    for name, path in made.items():
-        x = level(sounds.load(path), sounds.RATE)
+    made = {"siren": sounds.siren(), "quick": sounds.siren(short=True), "chime": sounds.chime()}
+    if len(sys.argv) > 1:
+        missing = [n for n in SENTENCES if not os.path.exists(os.path.join(sys.argv[1], n + ".wav"))]
+        if missing:
+            sys.exit(f"声がありません: {' '.join(missing)}")
+        made |= {n: sounds.enhance_speech(sounds.trim(sounds.load(os.path.join(sys.argv[1], n + ".wav")), 0.5)) for n in SENTENCES}
+    for name, wave in made.items():
+        x = level(wave, sounds.RATE)
         data = pack(x)
         noise = np.array(unpack(data)[:len(x)]) - x
         with open(os.path.join(folder, name + ".adpcm"), "wb") as f:

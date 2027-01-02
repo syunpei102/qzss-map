@@ -184,6 +184,12 @@ def heard(board, since, names, seconds):
     return (int(m[1]), m[2]) == want, f"{int(m[1]) / 16000:.1f}秒，値{m[2]}，途切れ{m[3]}回", int(m[3])
 
 
+def alarm(kind):
+    """訓練の災害の警報で，流れるはずの順．"""
+    return {"1": ["quick", "training", "kind1"], "2": ["siren", "training", "w2", "kind2", "out"], "3": ["siren", "training", "w3", "kind3", "out"],
+            "4": ["siren", "training", "kind4", "ask"], "6": ["siren", "training", "kind6"]}[str(kind)]
+
+
 def finished(board, since):
     """完了の声が，途切れずに最後まで1回だけ鳴ったか．"""
     got = [(int(m[1]), m[2], m[3]) for _, m in board.find(r"^@audio t=\d+ n=(\d+) crc=(\w+) gaps=(\d+)", since)]
@@ -243,11 +249,11 @@ def main(qemu, files, parts="123"):
         check("ボタンの長押しで，音の確認が鳴る", ok, more)
 
         if "1" in parts:
-            for key, kind in zip("12364", ("kind1", "kind2", "kind3", "kind6", "kind4")):
+            for key in "12364":
                 at, began = board.mark(), time.monotonic()
                 try_wifi.act(system, key)
                 t, _ = board.wait(r"^@sound", 10, at)
-                ok, more, gaps = heard(board, at, ["siren", "training", kind], 30)
+                ok, more, gaps = heard(board, at, alarm(key), 40)
                 check(f"警報{key}の音が，保存した音とぴったり同じ", ok and not gaps, more + f"，送ってから{t - began:.2f}秒で鳴り始め")
             check("鳴っている間，赤が点滅する", board.blinks(RED, 2) >= 3)
             check("鳴ったことがパソコンに届く", until(lambda: status() == "waiting", 15))
@@ -352,7 +358,7 @@ def main(qemu, files, parts="123"):
             at = board.mark()
             try_wifi.act(system, "1")
             t, _ = board.wait(r"^@sound", 10, at)
-            ok, more, gaps = heard(board, at, ["siren", "training", "kind1"], 30)
+            ok, more, gaps = heard(board, at, alarm(1), 40)
             check("更新の途中でも，警報が先に鳴る", ok and not gaps, f"{went}%のところで警報，{t - began:.2f}秒で鳴り始め，" + more)
             until(lambda: not system.updates.state()["busy"], 60)
             check("更新は中止され，前のソフトのまま", "警報" in row()["text"] and version() == 1, row()["text"])
@@ -365,7 +371,7 @@ def main(qemu, files, parts="123"):
             check("成功のライト(緑の速い点滅)がつく", board.blinks(GREEN, 2) >= 5)
             at = board.mark()
             try_wifi.act(system, "2")
-            ok, more, gaps = heard(board, at, ["siren", "training", "kind3"], 30)      # 版2は，この声だけを替えてある
+            ok, more, gaps = heard(board, at, alarm(3), 40)      # 版2は，この声だけを替えてある
             check("更新で，流れる声が新しいものに替わる", ok and not gaps, more)
             board.press(2.4)
             check("更新したあとも，ボタンが届く", until(lambda: status() == "safe", 15))
@@ -385,7 +391,7 @@ def main(qemu, files, parts="123"):
             check("つながらなくなるソフトは，前のソフトに戻る", done and not r["ok"] and version() == 2, r["text"])
             at = board.mark()
             try_wifi.act(system, "3")
-            ok, more, gaps = heard(board, at, ["siren", "training", "kind3"], 30)
+            ok, more, gaps = heard(board, at, alarm(3), 40)
             check("戻ったあとも，警報が正しく鳴る", ok and not gaps, more)
             try_wifi.act(system, "0")
 
@@ -401,7 +407,7 @@ def main(qemu, files, parts="123"):
                 time.sleep(3)
                 at = board.mark()
                 try_wifi.act(system, "4")
-                ok, more, gaps = heard(board, at, ["siren", "training", "kind4"], 30)
+                ok, more, gaps = heard(board, at, alarm(4), 40)
                 check("そのあとも，警報が正しく鳴る", ok and not gaps, more)
                 try_wifi.act(system, "0")
                 time.sleep(3)
@@ -432,7 +438,7 @@ def main(qemu, files, parts="123"):
             try_wifi.act(system, "2")
             restarted = until(lambda: board.find(r"^@restart", at), 20)
             check("音の処理が固まると，自動で起動し直す", restarted)
-            ok, more, _ = heard(board, board.mark(), ["siren", "training", "kind2"], 90)
+            ok, more, _ = heard(board, board.mark(), alarm(2), 90)
             check("起動し直したあと，同じ警報をもう一度鳴らす", ok, more)
             try_wifi.act(system, "0")
             time.sleep(3)
@@ -461,7 +467,7 @@ def main(qemu, files, parts="123"):
             check("端末も青になる", until(lambda: board.find(rf"^@pin {BLUE} 1", at), 15))
             at = board.mark()
             try_wifi.act(system, "3")
-            ok, more, gaps = heard(board, at, ["siren", "training", "kind3"], 30)
+            ok, more, gaps = heard(board, at, alarm(3), 40)
             check("LoRaが止まっていても，Wi-Fiで届いた警報は正しく鳴る", ok and not gaps, more)
             try_wifi.act(system, "0")
             board.line.sendall(b"!lora 1\n")

@@ -87,9 +87,9 @@ class Speaker:
         self.siren = os.path.join(self._dir.name, "siren.wav")
         self.chime = os.path.join(self._dir.name, "chime.wav")
         sounds.save(self.siren, sounds.siren(echo))
-        # 1回目は短くして，早く読み始める．聞き逃した人には2回目の長いサイレンで気づかせる
+        # 緊急地震速報の1回目は短くして，早く読み始める．聞き逃した人には2回目の長いサイレンで気づかせる
         self.first_siren = os.path.join(self._dir.name, "first_siren.wav")
-        sounds.save(self.first_siren, sounds.siren(echo, count=2))
+        sounds.save(self.first_siren, sounds.siren(echo, short=True))
         sounds.save(self.chime, sounds.chime(echo))
 
     def _voice_options(self):
@@ -198,8 +198,9 @@ class Speaker:
     def _play(self, text, danger, repeat):
         signal = self.siren if danger else self.chime
         voices = self._voices(text)
+        quick = danger and "緊急地震速報です。" in text
         for i in range(repeat):
-            self._finish(self._start(self.first_siren if danger and i == 0 else signal))
+            self._finish(self._start(self.first_siren if quick and i == 0 else signal))
             spoken = False
             for voice, _ in voices:
                 if self._stop.is_set():

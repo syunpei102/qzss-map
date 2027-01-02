@@ -41,7 +41,7 @@ enum { GA_R_SAFE = 1, GA_R_MOVING = 2, GA_R_LOWBATT = 4, GA_R_USB = 8, GA_R_LAN 
        GA_R_MUTE = 64, GA_R_NOLORA = 128 };                                       // 端末の故障: 音が出ない，LoRaの無線機が動かない
 enum { GA_BLIND = 64 };                            // BEATACKとLANACKの印．衛星を受信できないか，基地局への道がなく，警報が来ない
 
-enum { GA_QUAKE = 1, GA_ASK = 4, GA_RETURN = 5, GA_SHOOK = 6, GA_GATHER = 7, GA_KINDS = 7 };   // 緊急地震速報，責任者に確認，帰還命令，揺れたあとの震度の情報，集合場所へ，種類の数
+enum { GA_QUAKE = 1, GA_HIGH = 2, GA_SLOPE = 3, GA_ASK = 4, GA_RETURN = 5, GA_SHOOK = 6, GA_GATHER = 7, GA_KINDS = 7 };   // 緊急地震速報，高い所へ(津波)，斜面と川から離れる(大雨)，責任者に確認，帰還命令，揺れたあとの震度の情報，集合場所へ，種類の数
 // 警報の印の上の5ビットは，監督者の指示の理由(orders.py)．0は災害の通報，1は理由なし
 static inline uint8_t ga_reason(uint8_t flags) { return flags >> 3; }
 // 避難を急がせない知らせ．サイレンと赤を使わず，チャイムと黄にする

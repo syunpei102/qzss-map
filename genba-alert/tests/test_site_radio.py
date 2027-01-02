@@ -167,10 +167,10 @@ class SystemTest(unittest.TestCase):
         system.announcer = mock.Mock()
         system.order(True)
         system.order(True)
-        self.assertEqual(system.announcer.order.call_args_list, [mock.call("緊急の連絡です。ただちに作業を中止し、事務所へ戻ってください。", False)])
+        self.assertEqual(system.announcer.order.call_args_list, [mock.call("緊急の連絡です。作業を止めて、事務所へ戻ってください。", False)])
         system.order(False)
         system.order(True, p.SLOPE_RIVER, 3, True)
-        self.assertEqual(system.announcer.order.call_args, mock.call("これは訓練です。緊急の連絡です。川の水が増えています。斜面と川から離れてください。", True))
+        self.assertEqual(system.announcer.order.call_args, mock.call("これは訓練です。緊急の連絡です。川の水が増えています。すぐに作業を止めて、崖や斜面から離れ、川にも近づかないでください。", True))
         system.order(True, p.SLOPE_RIVER, 3)
         for kind in orders.ACTIONS:
             for reason in orders.REASONS:

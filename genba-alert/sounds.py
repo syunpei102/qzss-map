@@ -28,16 +28,28 @@ def _silence(seconds):
     return np.zeros(int(RATE * seconds))
 
 
-def siren(echo=False, count=4):
-    """緊急: 1200→500Hzに下がる音を約1秒ごとに count 回．
+def _bell(seconds=0.24, freq=880):
+    """鐘を1回たたく音．いろいろな高さを重ね，一部が騒音に埋もれても残りが聞こえるようにする．"""
+    t = np.arange(int(RATE * seconds)) / RATE
+    x = np.tanh(2.2 * sum(a * np.sin(2 * np.pi * freq * m * t) * np.exp(-t * m ** 0.5 / 0.45)
+                          for m, a in ((1, 1), (1.5, 0.6), (2, 0.7), (2.5, 0.4), (3, 0.5), (4.2, 0.35))))
+    edge = int(RATE * 0.02)
+    ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, edge))
+    x[:edge] *= ramp
+    x[-edge:] *= ramp[::-1]
+    return x
 
-    一定の高さで鳴る重機の後退ブザーや，救急車の2音とは違う動きにして区別する．
+
+def siren(echo=False, short=False):
+    """緊急: 鐘を速く続けて鳴らす．約4秒．short: 約2.3秒(緊急地震速報．早く読み始めるため)．
+
+    いきなり大きな音で驚かせないよう，小さく始めて，1秒で最大にする．
     基本の高さは，耳栓・イヤーマフや加齢による難聴でも届きやすい1500Hz以下に置く．
-    echo: 反響する場所向け．音を短く切って間を空け，山びこと次の音を重ねない．
+    echo: 反響する場所向け．間を空け，山びこと次の音を重ねない．
     """
-    sound, gap, end = (0.5, 0.6, 0.6) if echo else (0.95, 0.05, 0.3)
-    return np.concatenate([np.concatenate([_tone(1200, 500, sound), _silence(gap)])
-                           for _ in range(count)] + [_silence(end)])
+    gap, count = (0.5, 3 if short else 6) if echo else (0, 9 if short else 16)
+    x = np.concatenate([np.concatenate([_bell(), _silence(gap)]) for _ in range(count)] + [_silence(0.15)])
+    return x * 10 ** (np.interp(np.arange(len(x)) / RATE, [0, 1], [-16, 0]) / 20)
 
 
 def chime(echo=False):
