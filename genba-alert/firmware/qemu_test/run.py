@@ -42,7 +42,7 @@ VOICE = os.path.join(HERE, "..", "terminal", "main", "voice")
 
 def sound(*names, gain=240):
     """その並びで鳴るはずの波の，(長さ，確認の値)．"""
-    x = [v for n in names for v in make_voice.unpack(open(os.path.join(VOICE, n + ".adpcm"), "rb").read())]
+    x = [v for n in names for v in make_voice.clip(VOICE, n)]
     wave = (np.array(x) * gain >> 8).astype("<i2").tobytes()
     return len(x), f"{zlib.crc32(wave):08x}"
 

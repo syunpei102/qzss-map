@@ -33,6 +33,17 @@ STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41
 MOVE = [-1, -1, -1, -1, 2, 4, 6, 8]
 
 
+QUICK_BYTES, QUICK_REST, VOICE_REST = 17280, 9 * 256, 28 * 256      # sound.c と同じ値．短いサイレンは，サイレンの初めの鐘9回
+
+
+def clip(folder, name):
+    """端末で鳴る波．短いサイレンと，声のあとの無音は，端末が作る．"""
+    with open(os.path.join(folder, ("siren" if name == "quick" else name) + ".adpcm"), "rb") as f:
+        data = f.read()
+    x = unpack(data[:QUICK_BYTES] if name == "quick" else data)
+    return x + [0] * {"siren": 0, "chime": 0, "quick": QUICK_REST}.get(name, VOICE_REST)
+
+
 def step(state, code):
     """IMA ADPCMの1つ分．firmware/terminal/main/sound.c と同じ計算．"""
     value, at = state
@@ -70,12 +81,12 @@ def unpack(data):
 
 def main():
     folder = os.path.join(HERE, "terminal", "main", "voice")
-    made = {"siren": sounds.siren(), "quick": sounds.siren(short=True), "chime": sounds.chime()}
+    made = {"siren": sounds.siren(), "chime": sounds.chime()}
     if len(sys.argv) > 1:
         missing = [n for n in SENTENCES if not os.path.exists(os.path.join(sys.argv[1], n + ".wav"))]
         if missing:
             sys.exit(f"声がありません: {' '.join(missing)}")
-        made |= {n: sounds.enhance_speech(sounds.trim(sounds.load(os.path.join(sys.argv[1], n + ".wav")), 0.5)) for n in SENTENCES}
+        made |= {n: sounds.enhance_speech(sounds.trim(sounds.load(os.path.join(sys.argv[1], n + ".wav")), 0.05)) for n in SENTENCES}
     for name, wave in made.items():
         x = level(wave, sounds.RATE)
         data = pack(x)

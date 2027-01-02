@@ -1,6 +1,7 @@
 // サイレンと定型の音声．はじめの30秒は続けて，その後は30秒ごとに1回，10分まで鳴らす．
 #include "app.h"
 #include <stdlib.h>
+#include <string.h>
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_system.h"
@@ -8,8 +9,9 @@
 #include "freertos/task.h"
 
 #define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_adpcm_start"), n##_z[] asm("_binary_" #n "_adpcm_end");
-CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(kind7) CLIP(lead) CLIP(out) CLIP(ask) CLIP(w2) CLIP(w3) CLIP(quick) CLIP(r2) CLIP(r3) CLIP(r4) CLIP(r5) CLIP(r6) CLIP(r7) CLIP(r8) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
-static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {w2_a, w2_z}, {w3_a, w3_z}, {quick_a, quick_z}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
+CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(kind7) CLIP(lead) CLIP(out) CLIP(ask) CLIP(w2) CLIP(w3) CLIP(r2) CLIP(r3) CLIP(r4) CLIP(r5) CLIP(r6) CLIP(r7) CLIP(r8) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
+enum { QUICK_BYTES = 17280, QUICK_REST = 9, VOICE_REST = 28 };      // 短いサイレンは，サイレンの初めの鐘9回．音のあとの無音(256個ずつ，16ミリ秒)は，入れずにここで作る
+static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {w2_a, w2_z}, {w3_a, w3_z}, {siren_a, siren_a + QUICK_BYTES}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
 enum { SIREN = 0 };     // 緊急地震速報は，早く読み始めるため短い方(SOUND_QUICK)．帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
 enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LIMIT_MS = 600000, STILL_MS = 300, BUZZ_MS = 300,
        GUIDE_LIMIT_MS = 1800000 };
@@ -48,6 +50,12 @@ static bool play(int c, uint32_t mine) {
       buf[n++] = (unpack(&value, &at, *p & 15) * gain) >> 8; buf[n++] = (unpack(&value, &at, *p >> 4) * gain) >> 8;
     }
     if (i2s_channel_write(out, buf, n * 2, &done, 1000) != ESP_OK) { failed = broken = true; return false; }   // 待ち続けて固まらない
+    pulse = now_ms();
+  }
+  memset(buf, 0, sizeof buf);
+  for (int i = c == SIREN || c == SOUND_CHIME ? 0 : c == SOUND_QUICK ? QUICK_REST : VOICE_REST; i > 0; i--) {
+    if (mine != serial) return false;
+    if (i2s_channel_write(out, buf, sizeof buf, &done, 1000) != ESP_OK) { failed = broken = true; return false; }
     pulse = now_ms();
   }
   return true;

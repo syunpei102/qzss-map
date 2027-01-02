@@ -53,11 +53,11 @@ def terminal_day(work_cycle, rest_cycle, work_beat_min, rest_beat_min,
     }
 
 
-def alarm_minutes(limit_min=10, steady_s=30, on_s=14, gap_s=30):
+def alarm_minutes(limit_min=10, steady_s=30, on_s=19, gap_s=30):
     """ボタンが押されないまま鳴り終えたときの，1回分の鳴動時間(分)．
 
     はじめの30秒は鳴らし続け，その後は30秒あけて1回ずつ鳴らし，10分で止める．
-    1回の長さは，いちばん長い地震の声(サイレンと合わせて約14秒)．
+    1回の長さは，いちばん長い大雨・土砂の警報(サイレンと合わせて約19秒)．
     """
     return (steady_s + (limit_min * 60 - steady_s) / (on_s + gap_s) * on_s) / 60
 

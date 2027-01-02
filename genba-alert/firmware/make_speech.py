@@ -13,12 +13,22 @@ import os
 import sys
 
 import crispasr
+import numpy as np
 import soundfile as sf
 
 from make_voice import HERE, SENTENCES
 
-SEEDS = {}
-SAY = {"kind2": "すぐに作業を止めて、たかいところへ避難してください。", "done": "あんぴ登録が、完了しました。"}      # 読み違えを防ぐ書き方
+SEEDS = {"kind1": 2, "kind2": 11, "lead": 3, "out": 2, "r2": 2, "r4": 2, "r7": 11, "r8": 3, "done": 11, "training": 2}      # ほかは1
+# 読み違えを防ぐ書き方．短すぎる文は声が安定しないので，2回言わせて1回目だけを使う
+SAY = {"kind2": "すぐに作業を止めて、高いところへ避難してください。", "r7": "火事です。火事です。", "done": "安否登録が、完了しました。"}
+TWICE = {"r7"}
+
+
+def first_half(x):
+    """真ん中あたりで，いちばん静かな0.1秒のところまで．"""
+    level = np.convolve(np.asarray(x) ** 2, np.ones(4800), "same")
+    a, b = int(len(x) * 0.3), int(len(x) * 0.7)
+    return x[:a + int(np.argmin(level[a:b]))]
 
 
 def main(weights, out, jobs=""):
@@ -29,7 +39,8 @@ def main(weights, out, jobs=""):
     s.set_voice(os.path.join(HERE, "voice_src", "reference.wav"))
     for name, seed in [j.split(":") for j in jobs.split(",")] if jobs else [(n, SEEDS.get(n, 1)) for n in SENTENCES]:
         s.set_tts_seed(int(seed))
-        sf.write(os.path.join(out, name + ".wav"), s.synthesize(SAY.get(name, SENTENCES[name])), 48000)
+        x = s.synthesize(SAY.get(name, SENTENCES[name]))
+        sf.write(os.path.join(out, name + ".wav"), first_half(x) if name in TWICE else x, 48000)
         print(name, flush=True)
 
 
