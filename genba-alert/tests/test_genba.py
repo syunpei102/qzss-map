@@ -539,6 +539,20 @@ class TestVoice(unittest.TestCase):
                 self.assertEqual(training.text, f"これは訓練です。{real.text}これは訓練です。")
 
 
+class TrialRun(unittest.TestCase):
+    def test_voice_is_ready_before_the_first_sound(self):
+        steps = []
+        speaker = mock.Mock(prepare=lambda sentences, names, make_names: steps.append(set(sentences)))
+        announcer = mock.Mock(submit=lambda alert: steps.append(alert.text))
+        config = os.path.join(os.path.dirname(main.__file__), "config.example.toml")
+        with mock.patch("main.Speaker", return_value=speaker), mock.patch("main.Announcer", return_value=announcer), \
+                mock.patch("main.Relay"), mock.patch("main.check_environment", return_value=[]), mock.patch("main.signal"), \
+                mock.patch.object(sys, "argv", ["main.py", "--config", config, "--test", "tsunami-major"]):
+            main.main()
+        self.assertLessEqual({"岩手県、", "13時", "30分ごろです。"}, steps[0])
+        self.assertIsInstance(steps[1], str)
+
+
 class IntensityOrder(unittest.TestCase):
     def test_intensity_is_read_before_action(self):
         self.assertEqual(main.test_alerts("intensity", True)[0].text,

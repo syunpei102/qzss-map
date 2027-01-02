@@ -27,7 +27,7 @@ import serial
 
 import read_legacy_dual as receiver
 from alert_rules import FIXED_SENTENCES, AlertHistory, Site, classify, is_training, parse_rmc
-from outputs import Announcer, Mute, Relay, Speaker, check_environment
+from outputs import Announcer, Mute, Relay, Speaker, check_environment, voice_pieces
 from samples import SAMPLES
 from voice_names import name_sentences
 
@@ -328,9 +328,9 @@ def main():
         print(f"❌ 放送の音を用意できません．回転灯と端末だけ動かします: {e!r}")
         speaker = Mute()
 
-    def prepare(names=False):
+    def prepare(names=False, extra=()):
         try:
-            speaker.prepare(FIXED_SENTENCES, name_sentences(), names)
+            speaker.prepare((*FIXED_SENTENCES, *extra), name_sentences(), names)
             print("✅ 地名などの音声も用意しました" if names else "✅ 決まった文の音声を用意しました")
         except (OSError, subprocess.SubprocessError) as e:  # 用意できなくても，その場で合成する
             print(f"⚠️ 音声を事前に用意できませんでした: {e}")
@@ -358,13 +358,17 @@ def main():
     if terminals:
         terminals.announcer = announcer
 
-    if not args.dry_run and not missing:
+    trials = [] if not args.test else [(n, test_alerts(n, args.real_voice)) for n in (TEST_NAMES if args.test == "all" else [args.test])]
+    if trials and not args.dry_run and not missing:
+        print("🔈 声を用意しています．初めてのときは少しかかります")
+        # 先に済ませないと，前の声で鳴ってしまう．地名や時刻は，試す放送に出るものだけでよい
+        prepare(extra=dict.fromkeys(p for _, alerts in trials for a in alerts for p in voice_pieces(a.text) if p not in FIXED_SENTENCES))
+    elif not args.dry_run and not missing:
         # 受信を待たせないよう裏で行う
         def prepare_quietly():
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)  # 受信を優先する
             prepare()
-            if not args.test:
-                prepare(names=True)
+            prepare(names=True)
         threading.Thread(target=prepare_quietly, daemon=True).start()
 
     def stop(*_):
@@ -373,9 +377,9 @@ def main():
     try:
         if args.test:
             try:
-                for name in TEST_NAMES if args.test == "all" else [args.test]:
+                for name, alerts in trials:
                     print(f"▶️ {TEST_NAMES[name]}({name})")
-                    for alert in test_alerts(name, args.real_voice):
+                    for alert in alerts:
                         announcer.submit(alert)
                         if terminals:
                             terminals.on_alert(alert)       # 端末でも「これは訓練です」と鳴る

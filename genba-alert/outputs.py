@@ -47,6 +47,11 @@ def split_time(clause):
     return re.fullmatch(r"(\d+時)(\d+分ごろです。)", clause).groups() if re.fullmatch(r"\d+時\d+分ごろです。", clause) else [clause]
 
 
+def voice_pieces(text, whole=()):
+    """端末と同じ声で読むときの区切り．wholeにある文は，区切らずに読む．"""
+    return [p for s in split_sentences(text) for p in ([s] if s in whole else [q for c in split_clauses(s, False) for q in split_time(c)])]
+
+
 TIMES = [*(f"{h}時" for h in range(24)), *(f"{m}分ごろです。" for m in range(60))]
 
 
@@ -201,7 +206,7 @@ class Speaker:
 
     def _same_voice(self, text):
         """端末と同じ声だけで全部読めるなら，その音声を順に返す．1つでも足りなければNone．"""
-        pieces = [p for s in split_sentences(text) for p in ([s] if s in self._same else [q for c in split_clauses(s, False) for q in split_time(c)])]
+        pieces = voice_pieces(text, self._same)
         paths = [self._same.get(p) for p in pieces]
         return paths if paths and all(p and os.path.exists(p) for p in paths) else None
 
