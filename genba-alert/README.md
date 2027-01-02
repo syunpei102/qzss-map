@@ -142,6 +142,9 @@ sudo systemctl start genba-alert
 
 - 地名は読点ごとに保存し，つなげて読む．保存がない部分だけをその場で合成し，できた所から読む．
 - 緊急のときは，長くなりうる地域名より先に，とるべき行動を読む(震度と津波は，震度や対象地域を先に読む)．
+- **端末と同じ声:** 先に作った言葉を `office_voice/` に置いてあり，言葉が全部そろう放送は，端末と同じ声で読む．
+  1つでも足りないとき(川の名前など)は，その放送を全部 Open JTalk の声で読む．1回の放送の中で声は混ざらない．
+  `opusdec`(`opus-tools`)がないときも，Open JTalk の声で読む．言葉を足したら `make_office_voice.py` で置く．
 - 毎回同じ文は `alert_rules.py` の `FIXED_SENTENCES`．声や加工の設定を変えると，次の起動時に作り直す．
 - Jアラートの本文，自治体からの情報，河川名は種類が多いため，その場で合成する．
 - 形式はWAV．MP3は再生のたびに変換が必要で，再生ソフトも増えるため使わない．
@@ -196,6 +199,7 @@ sudo systemctl start genba-alert
 | `outputs.py` | 回転灯と音声の操作 |
 | `readings.py` | 読み間違える言葉の正しい読み |
 | `samples.py` | テストで流す通報の見本 |
+| `make_office_voice.py` `office_voice/` | 端末と同じ声の，放送の言葉 |
 | `voice_names.py` | 先に音声を作っておく地名などの一覧 |
 | `sounds.py` | サイレンとチャイムの作成，読み上げの強調 |
 | `safety_check.py` | 端末の返事から，退避の状況と場所の目安をまとめる |

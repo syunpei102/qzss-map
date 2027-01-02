@@ -1,22 +1,25 @@
 import datetime
 import os
 import sys
+import subprocess
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import numpy as np
 
 import main
+import orders
 import read_legacy_dual as receiver
 import sounds
 from alert_rules import (CAUTION, DANGER, FIXED_SENTENCES, HAZARD_JA, PREF_CODE, TSUNAMI_AREAS, AlertHistory, Site,
                          _eew_prefs, _name_prefs, age_minutes, classify, is_training, parse_rmc)
 from azarashi.qzss_dcr_lib import definition
-from outputs import Announcer, Relay, Speaker, split_clauses, split_phrases, split_sentences
+from outputs import Announcer, Relay, Speaker, split_clauses, split_phrases, split_sentences, voice_file
 from readings import to_reading
 from voice_names import name_sentences
 
@@ -409,6 +412,54 @@ class VoiceCache(unittest.TestCase):
         s.play("津波警報です。", True, 1)
         self.assertEqual([p for p, _ in self.played], [s.first_siren, s.siren, s.siren, s.siren])
 
+
+    def same(self, *pieces):
+        """端末と同じ声で作ってある言葉を，置いたことにする．"""
+        s, folder = self.speaker(), os.path.join(self.dir.name, "voice")
+        os.makedirs(folder, exist_ok=True)
+        s.office_voice = folder
+        for piece in pieces:
+            with open(voice_file(piece, folder), "w") as f:
+                f.write(piece)
+
+        def unpack(source, piece):
+            path = os.path.join(s._dir.name, "u.wav")
+            sounds.save(path, np.ones(10))
+            return path
+        s._unpack = unpack
+        return s
+
+    def voice_of(self, s, text):
+        """その放送で使う声．same=端末と同じ，old=これまでの声．"""
+        return {"same" if v.result() in s._same.values() else "old" for v, _ in s._voices(text)}
+
+    def test_same_voice_is_used_only_when_every_word_has_it(self):
+        s = self.same("津波。", "逃げて。", "東京都、", "大阪府、")
+        s.prepare(["津波。", "逃げて。", "地震。"], ["東京都、大阪府、"])
+        self.assertEqual(self.voice_of(s, "津波。逃げて。"), {"same"})
+        self.assertEqual(self.voice_of(s, "津波。大阪府、東京都、逃げて。"), {"same"})
+        self.assertEqual(self.voice_of(s, "津波。地震。"), {"old"})          # 1回の放送で，声を混ぜない
+        self.assertEqual(self.voice_of(s, "津波。震源は東京。"), {"old"})
+
+    def test_old_voice_reads_when_the_same_voice_cannot_be_unpacked(self):
+        for error in (OSError("opusdecがない"), ValueError("形式が違う"), subprocess.CalledProcessError(1, "opusdec")):
+            s = self.same("津波。")
+            s._unpack = mock.Mock(side_effect=error)
+            s.prepare(["津波。"])
+            self.assertEqual(self.voice_of(s, "津波。"), {"old"})
+
+    def test_same_voice_survives_a_restart(self):
+        self.same("津波。").prepare(["津波。"])
+        s = self.same("津波。")
+        s._unpack = mock.Mock(side_effect=AssertionError("作り直さない"))
+        s.prepare(["津波。"])
+        self.assertEqual(self.voice_of(s, "津波。"), {"same"})
+
+    def test_every_order_has_the_same_voice(self):
+        for kind in orders.ACTIONS:
+            for reason in range(1, 9):
+                for piece in split_sentences("これは訓練です。" + orders.office_text(kind, reason)):
+                    self.assertTrue(os.path.exists(voice_file(piece)), piece)
 
     def test_names_are_not_made_while_sounding(self):
         s = self.speaker()

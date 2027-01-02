@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zlib
 from concurrent.futures import Future, ThreadPoolExecutor
 
 import sounds
@@ -21,6 +22,7 @@ from readings import to_reading
 VOICE = "/usr/share/hts-voice/nitech-jp-atr503-m001/nitech_jp_atr503_m001.htsvoice"
 DICTIONARY = "/var/lib/mecab/dic/open-jtalk/naist-jdic"
 HERE = os.path.dirname(os.path.abspath(__file__))
+OFFICE_VOICE = os.path.join(HERE, "office_voice")    # 端末と同じ声で，先に作ってある放送の言葉(make_office_voice.py)
 
 
 # 反響する場所では，防災無線のように短く区切って読む
@@ -38,6 +40,19 @@ def split_sentences(text):
 def split_clauses(sentence, echo):
     """文を読点で区切る．地名ごとに保存でき，長い文も最初の部分から読み始められる．"""
     return re.findall(r"[^、]+、?", split_phrases(sentence) if echo else sentence)
+
+
+def split_time(clause):
+    """「13時30分ごろです。」を「13時」と「30分ごろです。」に分ける．時刻は，2つをつないで読む．"""
+    return re.fullmatch(r"(\d+時)(\d+分ごろです。)", clause).groups() if re.fullmatch(r"\d+時\d+分ごろです。", clause) else [clause]
+
+
+TIMES = [*(f"{h}時" for h in range(24)), *(f"{m}分ごろです。" for m in range(60))]
+
+
+def voice_file(piece, folder=OFFICE_VOICE):
+    """その言葉を，端末と同じ声で読んだ音声の置き場所．"""
+    return os.path.join(folder, f"{zlib.crc32(piece.encode()):08x}.opus")
 
 
 class Relay:
@@ -67,13 +82,15 @@ class Speaker:
     """サイレンと音声合成．ネット接続は使わない．"""
 
     def __init__(self, device="default", dry_run=False, echo=False,
-                 cache_dir=os.path.join(HERE, "voice_cache")):
+                 cache_dir=os.path.join(HERE, "voice_cache"), office_voice=OFFICE_VOICE):
         self.device = device
         self.echo = echo  # 山間部など，音が反響する場所
         self.dry_run = dry_run
         self._dir = tempfile.TemporaryDirectory(prefix="genba-alert-")
         self.cache_dir = cache_dir
         self._ready = {}  # 文 -> 保存済みの音声
+        self.office_voice = office_voice
+        self._same = {}   # 文 -> 端末と同じ声の音声．言葉が全部そろう放送だけに使い，声を混ぜない
         self._serial = itertools.count()
         self._synthesizer = ThreadPoolExecutor(max_workers=2)
         self._idle = threading.Event()  # 鳴らしていない間だけ，地名の音声を作る
@@ -124,34 +141,78 @@ class Speaker:
         os.makedirs(self.cache_dir, exist_ok=True)
         clauses = dict.fromkeys(c for n in names for c in split_clauses(n, self.echo))
         wanted = {s: self._cache_path(s) for s in (*sentences, *clauses)}
-        paths = set(wanted.values())
+        same = {}
+        for s in dict.fromkeys((*sentences, *TIMES, *(c for n in names for c in split_clauses(n, False)))):
+            source = voice_file(s, self.office_voice)
+            if os.path.exists(source):
+                with open(source, "rb") as f:
+                    digest = hashlib.sha256(self._voice_version + f"|{self.echo}|same|".encode() + f.read())
+                same[s] = source, os.path.join(self.cache_dir, digest.hexdigest()[:20] + ".wav")
+        paths = {*wanted.values(), *(p for _, p in same.values())}
         for name in os.listdir(self.cache_dir):  # 使わなくなった古い音声を消す
             path = os.path.join(self.cache_dir, name)
             if name.endswith(".wav") and path not in paths:
                 os.remove(path)
         self._ready.update({s: p for s, p in wanted.items() if os.path.exists(p)})
+        self._same.update({s: p for s, (_, p) in same.items() if os.path.exists(p)})
+        for sentence, (source, path) in same.items():
+            if sentence in self._same:
+                continue
+            if sentence not in sentences:
+                if not make_names:
+                    break
+                self._idle.wait()
+            try:
+                self._keep(self._unpack(source, sentence), path)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:   # 戻せなければ，これまでの声で読む
+                print(f"⚠️ 端末と同じ声を用意できません．これまでの声で放送します: {e}")
+                break
+            self._same[sentence] = path
         for sentence in (wanted if make_names else sentences):
             if sentence in self._ready:
                 continue
             if sentence in clauses:
                 self._idle.wait()
             path = wanted[sentence]
-            # 途中で電源が切れても壊れたファイルを残さないよう，書き終えてから名前を変える
-            part = f"{path}.{os.getpid()}.part"
             try:
-                shutil.move(self.synthesize(sentence), part)
+                self._keep(self.synthesize(sentence), path)
             except subprocess.SubprocessError as e:  # 1つ失敗しても残りは作る
                 print(f"⚠️ 「{sentence}」の音声を用意できませんでした: {e}")
                 continue
-            with open(part, "rb") as f:
-                os.fsync(f.fileno())
-            os.replace(part, path)
             self._ready[sentence] = path
+
+    @staticmethod
+    def _keep(made, path):
+        """途中で電源が切れても壊れたファイルを残さないよう，書き終えてから名前を変える．"""
+        part = f"{path}.{os.getpid()}.part"
+        shutil.move(made, part)
+        with open(part, "rb") as f:
+            os.fsync(f.fileno())
+        os.replace(part, path)
+
+    def _unpack(self, source, piece):
+        path = os.path.join(self._dir.name, f"{next(self._serial)}.wav")
+        subprocess.run(["opusdec", "--quiet", "--rate", str(sounds.RATE), "--force-wav", source, path], check=True, timeout=30,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        sounds.enhance_file(path, self.echo, clause=piece.endswith("、"))
+        return path
+
+    def _same_voice(self, text):
+        """端末と同じ声だけで全部読めるなら，その音声を順に返す．1つでも足りなければNone．"""
+        pieces = [p for s in split_sentences(text) for p in ([s] if s in self._same else [q for c in split_clauses(s, False) for q in split_time(c)])]
+        paths = [self._same.get(p) for p in pieces]
+        return paths if paths and all(p and os.path.exists(p) for p in paths) else None
 
     def _voices(self, text):
         """読む順に (音声のFuture, 使い終わったら消すか) を返す．
 
         保存済みはすぐ使え，残りは順に裏で作る．"""
+        same = self._same_voice(text)
+        if same:
+            voices = [(Future(), False) for _ in same]
+            for (future, _), path in zip(voices, same):
+                future.set_result(path)
+            return voices
         pieces = [p for s in split_sentences(text)
                   for p in ([s] if s in self._ready else split_clauses(s, self.echo))]
         voices = []
