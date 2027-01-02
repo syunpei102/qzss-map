@@ -115,7 +115,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:start;padding:10px 12
 input[type=file]{max-width:100%;padding-inline:8px}
 #mapbox{flex:1;display:flex;min-height:300px;background:#646464;border-radius:8px;overflow:hidden}#mapbox iframe{flex:1;width:100%;border:0;display:block}#mapmsg{margin-top:6px;color:var(--dim)}#mapmsg a{color:var(--key)}
 #wf,#wf label,#pin{display:grid;gap:8px}#wf{gap:20px;margin:20px 0 0}#wf label,#pin label{font-weight:700}#wf input:not([type=checkbox]),#wf select{width:100%}#wf .check{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:400}#wf .check input{width:24px;height:24px;min-height:0;accent-color:var(--key)}#w-msg{font-weight:700;margin-top:12px}
-#pin{width:min(440px,100%);margin:5vh auto;gap:12px;background:var(--bg);border-radius:12px;padding:24px}#pin input{font-size:20px}
+#pin{width:min(440px,100%);margin:5vh auto;gap:12px;background:var(--bg);border-radius:12px;padding:24px}#pin input{font-size:20px}#pin .keep{display:flex;gap:12px;align-items:center;min-height:44px;font-weight:400}#pin .keep input{width:24px;height:24px;min-height:0;flex:none;accent-color:var(--key)}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
 @media(max-width:1180px){:is([data-tab=home],[data-tab=people]).in #body{grid-template-columns:minmax(0,1fr) 370px}[data-tab] .card{grid-column:span 2!important}}
 /* スマホ．上に画面の名前，下に5つのタブ，その間だけが動く */
@@ -144,7 +144,7 @@ body:is([data-tab=home],[data-tab=order],[data-tab=device],[data-tab=soft],[data
 <div id="lost" role="alert" hidden></div>
 <div id="top" class="calm"><div><h1 id="title">読み込み中</h1><p id="sub"></p></div><p id="fresh"></p><dl id="what" hidden></dl></div>
 <div id="page"><button id="b-menu" aria-label="メニューに戻る"><svg class="i" aria-hidden="true"><use href="#i-prev"/></svg></button><h2 id="p-name" tabindex="-1"></h2><p id="p-what"></p></div>
-<form id="pin" hidden><h2>暗証番号を入れてください</h2><label for="code">6桁以上の数字</label><input id="code" type="password" inputmode="numeric" autocomplete="off"><button class="go">開く</button><p id="pinmsg" class="warn" role="alert"></p></form>
+<form id="pin" hidden><h2>暗証番号を入れてください</h2><label for="code">6桁以上の数字</label><input id="code" type="password" inputmode="numeric" autocomplete="current-password"><label class="keep"><input id="keep" type="checkbox" checked>この端末に保存する（次から入れなくてよい）</label><button class="go">開く</button><p id="pinmsg" class="warn" role="alert"></p></form>
 <div id="seg" role="group" aria-label="見せ方"><button id="v-listb" aria-pressed="true">一覧</button><button id="v-site" aria-pressed="false">現場の図</button></div>
 <div id="body"><div id="stage">
 <section class="card" id="c-map" data-on="home map" hidden><header><svg class="i" aria-hidden="true"><use href="#i-map"/></svg><h2>災害の地図(Q-STAR)</h2><button data-on="home" data-to="map">大きく見る</button></header>
@@ -155,6 +155,7 @@ body:is([data-tab=home],[data-tab=order],[data-tab=device],[data-tab=soft],[data
 </div>
 <div id="cards">
 <section class="card" id="c-go" data-on="menu"><ul id="go"><li><button data-to="device"><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><span><b>端末と中継機</b><small>端末の追加，電池，つながり</small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></li><li><button data-to="soft"><svg class="i" aria-hidden="true"><use href="#i-soft"/></svg><span><b>アップデート</b><small id="g-soft">端末のソフトを新しくする</small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></li><li><button data-to="log"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg><span><b>記録</b><small>警報や指示の間に，いつ何があったか</small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></li></ul></section>
+<section class="card" id="c-key" data-on="menu log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>ログイン</h2></header><p>この端末に暗証番号を保存しています．ほかの人も使う端末や，手放す端末では消してください．</p><p class="row" style="margin-top:12px"><button id="k-out">保存を消してログアウト</button></p></section>
 <section class="card" id="c-app" data-on="menu" hidden><header><svg class="i" aria-hidden="true"><use href="#i-device"/></svg><h2>アプリのように使う</h2></header><p id="a-how"></p><p class="row" style="margin-top:12px"><button id="a-add" class="go" hidden>ホーム画面に追加</button></p><p class="note">アプリを閉じている間は，警報のお知らせは届きません．</p></section>
 <section class="card" id="c-none" data-on="home people device soft log" hidden><header><svg class="i" aria-hidden="true"><use href="#i-home"/></svg><h2>まだ現場とつながっていません</h2></header>
 <p>現場の事務所に置く基地局(ラズパイかパソコン)を動かすと，作業員の状況がここに出ます．端末の追加とアップデートは，基地局の画面で行います．</p><p style="margin-top:12px"><strong>今は，警報が出ているかどうかも分かりません．</strong></p><h3 style="margin:20px 0 8px">どんな画面か，見本で試す</h3><div class="row"><button id="s-calm">ふだんの画面</button><button id="s-alarm">警報中の画面</button></div></section>
@@ -202,7 +203,8 @@ const FRAMES=/*DEMO*/null;                // デモ用に書き出したとき�
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const ago=s=>s<60?`${s}秒前`:`${Math.floor(s/60)}分${s%60}秒前`,span=s=>s<60?`${s}秒`:`${Math.floor(s/60)}分${s%60}秒`;
 const solo=!!FRAMES||matchMedia('(display-mode:standalone)').matches||!!navigator.standalone;   // もうアプリとして開いているか
-let S=null,pin='',last=0,busy=false,frame=0,tab='home',had=null,sample=null;
+const saved={get(){try{return FRAMES?'':localStorage.getItem('genba-pin')||''}catch{return''}},set(v){try{if(v)localStorage.setItem('genba-pin',v);else localStorage.removeItem('genba-pin')}catch{}}};   // 暗証番号を，この端末のブラウザーに残す
+let S=null,pin=saved.get(),last=0,busy=false,frame=0,tab='home',had=null,sample=null;
 const TABS={home:['ホーム','今の状況のまとめ'],order:['緊急連絡','全員の端末へ，避難や作業の中止を声で伝えます'],people:['安否','作業員の避難の状況と，近くの中継機'],map:['地図','みちびきの災危通報マップ(Q-STAR)．地震や津波などの対象の地域'],device:['端末と中継機','端末の追加，電池，つながり，アップデート'],soft:['アップデート','ボタンを押すと，端末のソフトが新しくなります'],log:['記録','警報や帰還命令の間に，いつ何があったか'],menu:['メニュー','']},gate={};
 const open=p=>p.code==='waiting'||p.code==='silent'||p.code==='going';
 
@@ -254,7 +256,7 @@ function redraw(){
   if(a&&!FRAMES)placing=false;
   const none=!!S.office&&S.office.age==null;for(const c of['sum','list','site','dev','relay','wifi','soft','light','each','log'])gate['c-'+c]=!none;gate['c-none']=none;document.body.classList.toggle('vacant',none);
   if(a&&tab==='home')gate['c-list']=false;   // 警報の間のホームは，名札で見せる
-  gate['c-order']=!!ORD()&&(!a||mine||!!a.swap);gate['c-light']=!none&&!!S.updates;gate['c-each']=!none&&!!S.updates&&!!S.updates.rows.length;gate['c-wifi']=!none&&!a;gate['c-app']=!solo;gate['c-saved']=!!ORD();gate['c-shut']=!none&&!gate['c-order'];$('k-shut').textContent=ORD()?'今は流せません':'ここからは流せません';$('k-why').textContent=ORD()?'災害の警報を全員の端末に流しています．災害の警報が先です．警報が終わると，ここから連絡を流せます．':'緊急の連絡は，現場にある基地局の画面から流します．離れた所の画面は見るだけです．離れた人の操作で，現場の端末が鳴らないようにしています．';
+  gate['c-order']=!!ORD()&&(!a||mine||!!a.swap);gate['c-light']=!none&&!!S.updates;gate['c-each']=!none&&!!S.updates&&!!S.updates.rows.length;gate['c-wifi']=!none&&!a;gate['c-app']=!solo;gate['c-key']=!!saved.get();gate['c-saved']=!!ORD();gate['c-shut']=!none&&!gate['c-order'];$('k-shut').textContent=ORD()?'今は流せません':'ここからは流せません';$('k-why').textContent=ORD()?'災害の警報を全員の端末に流しています．災害の警報が先です．警報が終わると，ここから連絡を流せます．':'緊急の連絡は，現場にある基地局の画面から流します．離れた所の画面は見るだけです．離れた人の操作で，現場の端末が鳴らないようにしています．';
   panels();$('b-place').hidden=!(S.layout||FRAMES)||!!a&&!FRAMES||S.receivers.length<3;$('demo').hidden=!S.demo;if(sample)$('d-calm').textContent=sample==='calm'?'警報中の見本にする':'ふだんの見本にする';$('d-calm').hidden=!FRAMES&&!sample;$('d-end').hidden=!sample;
   const sat=S.satellite,deaf=sat&&sat.lost,why=[deaf?(sat.age==null?'衛星をまだ受信していません':`衛星を${span(sat.age)}受信していません`)+'．通報が来ても鳴りません．アンテナと受信機を確かめてください':'',S.trouble||''].filter(Boolean).join('　');
   const blind=S.office&&(S.office.age==null||S.office.age>=60);   // 古い状況を，今の「警報なし」に見せない
@@ -533,11 +535,12 @@ for(const e of document.querySelectorAll('[data-to]'))e.onclick=()=>show(e.datas
 // 見本．現場がまだつながっていないときに，作り物のデータで画面を見せる．本物の警報が届いたら，すぐにやめる
 let shown={};async function sampling(k){try{shown=shown.calm?shown:await(await fetch('/api/sample',{signal:AbortSignal.timeout(8000)})).json();sample=k;S=shown[k];had=null;wnote='';$('wf').hidden=true;draw()}catch{$('demo').hidden=true}}
 $('s-calm').onclick=()=>sampling('calm');$('s-alarm').onclick=()=>sampling('alarm');$('d-end').onclick=()=>{sample=null;wnote='';$('wf').hidden=true;$('w-ssid').disabled=$('w-pass').disabled=false;S=null;had=null;last=0;panels();$('demo').hidden=true;poll()};
+let entry='';                            // 保存するのは，正しいと分かってから
 async function call(){
   const r=await fetch('/api/state',{headers:{'X-Pin':pin},signal:AbortSignal.timeout(4000)});
-  if(r.status===401||r.status===429){S=null;sample=null;placing=false;$('who').close();$('demo').hidden=true;$('top').className='';$('title').textContent='暗証番号が必要です';$('sub').textContent=$('fresh').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;pin='';last=Date.now();panels();return}
+  if(r.status===401||r.status===429){S=null;sample=null;placing=false;$('who').close();$('demo').hidden=true;$('top').className='';$('title').textContent='暗証番号が必要です';$('sub').textContent=$('fresh').textContent='';if(pin)$('pinmsg').textContent=(await r.json()).error;if(r.status===401)saved.set('');pin='';last=Date.now();panels();return}
   if(!r.ok)throw Error(r.status);
-  const j=await r.json();last=Date.now();if(sample&&!j.alert)return;if(sample){sample=null;had=false;wnote='';$('wf').hidden=true;$('w-ssid').disabled=$('w-pass').disabled=false}const sudden=!!j.alert!==!!(S&&S.alert);S=j;if(!hold||sudden)draw();if(!box&&wants())openmap()}
+  const j=await r.json();last=Date.now();if(entry&&entry===pin)saved.set(pin);entry='';if(sample&&!j.alert)return;if(sample){sample=null;had=false;wnote='';$('wf').hidden=true;$('w-ssid').disabled=$('w-pass').disabled=false}const sudden=!!j.alert!==!!(S&&S.alert);S=j;if(!hold||sudden)draw();if(!box&&wants())openmap()}
 async function poll(){
   if(busy||(last&&!S&&!pin))return;busy=true;
   try{await call()}catch{}busy=false;behind()}
@@ -548,7 +551,8 @@ function behind(){if(last&&!S&&!pin)return;
   else if(bad)$('lost').textContent=last?`基地局と通信できません．下の表示は${span(s)}前のものです．無線と点呼で確かめてください`:'基地局と通信できません'}
 // しばらく閉じていた画面を開き直したとき，古い状況を今のものと見間違えないように，返事を待たずに知らせる
 addEventListener('visibilitychange',()=>{if(!document.hidden&&!FRAMES){behind();poll()}});
-$('pin').addEventListener('submit',e=>{e.preventDefault();pin=$('code').value;$('code').value='';$('pinmsg').textContent='';poll()});
+$('k-out').onclick=()=>{saved.set('');location.reload()};
+$('pin').addEventListener('submit',e=>{e.preventDefault();pin=$('code').value;entry=$('keep').checked?pin:'';$('code').value='';$('pinmsg').textContent='';poll()});
 // ホーム画面に足して，アプリのように開く．ボタン1つで足せるのは，暗号のある接続で開いたAndroidとパソコンだけ
 let adder=null;const ios=/iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform);
 const addhow=()=>{$('a-add').hidden=!adder;$('a-how').textContent=adder?'ホーム画面のアイコンから，すぐに開けるようになります．':ios?'Safariの共有ボタンから「ホーム画面に追加」を選ぶと，アイコンからすぐに開けます．':'ブラウザーのメニューから「ホーム画面に追加」か「インストール」を選ぶと，アイコンからすぐに開けます．'};
