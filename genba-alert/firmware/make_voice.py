@@ -1,10 +1,17 @@
-"""端末に入れる音を作る(numpyが要る)．
+"""端末に入れる音を作る(numpyと，Opusの入ったffmpegが要る)．
 
   python3 firmware/make_voice.py 声のフォルダー   make_speech.py で作った声(48kHzのWAV)を縮めて入れる
   python3 firmware/make_voice.py                  サイレンとチャイムだけを作り直す
 """
+import ctypes
+import functools
+import glob
 import os
+import shutil
+import struct
+import subprocess
 import sys
+import tempfile
 
 import numpy as np
 
@@ -38,10 +45,65 @@ QUICK_BYTES, QUICK_REST, VOICE_REST = 17280, 9 * 256, 28 * 256      # sound.c �
 
 def clip(folder, name):
     """端末で鳴る波．短いサイレンと，声のあとの無音は，端末が作る．"""
+    if name not in ("siren", "quick", "chime"):
+        with open(os.path.join(folder, name + ".opus"), "rb") as f:
+            return speech(f.read()) + [0] * VOICE_REST
     with open(os.path.join(folder, ("siren" if name == "quick" else name) + ".adpcm"), "rb") as f:
         data = f.read()
-    x = unpack(data[:QUICK_BYTES] if name == "quick" else data)
-    return x + [0] * {"siren": 0, "chime": 0, "quick": QUICK_REST}.get(name, VOICE_REST)
+    return unpack(data[:QUICK_BYTES]) + [0] * QUICK_REST if name == "quick" else unpack(data)
+
+
+def encode(x):
+    """声をOpus(24kbps)にする．端末が読みやすいよう，20ミリ秒ごとの中身だけを，長さ(1バイト)を付けて並べる．"""
+    ogg = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1", "-i", "-", "-c:a", "libopus", "-b:a", "24k",
+                          "-application", "voip", "-frame_duration", "20", "-f", "opus", "-"], input=np.array(x, "<i2").tobytes(), capture_output=True, check=True).stdout
+    packets, part, at = [], b"", 0
+    while at < len(ogg):
+        count = ogg[at + 26]
+        sizes, at = ogg[at + 27:at + 27 + count], at + 27 + count
+        for size in sizes:
+            part, at = part + ogg[at:at + size], at + size
+            if size < 255:
+                packets, part = packets + [part], b""
+    sound = packets[2:]                                    # 初めの2つは見出し
+    if max(map(len, sound)) > 255:
+        raise ValueError("1つが255バイトを超えました")
+    return b"".join(struct.pack("B", len(q)) + q for q in sound)
+
+
+@functools.cache
+def decoder():
+    """端末と同じOpusのプログラムを，このパソコンで組み立てる．小数を使わないので，端末と同じ値になる．"""
+    with tempfile.TemporaryDirectory() as folder:
+        src = shutil.copytree(os.path.join(HERE, "opus"), os.path.join(folder, "opus"))
+        path = os.path.join(src, "celt", "arch.h")             # 64ビットの機械では端数の丸めが変わるので，端末と同じ32ビットの計算にそろえる
+        with open(path, encoding="utf-8") as h:
+            text = h.read()
+        if text.count("#define OPUS_FAST_INT64 1") != 1:
+            raise ValueError("arch.h の中身が思っていたものと違います")
+        with open(path, "w", encoding="utf-8") as h:
+            h.write(text.replace("#define OPUS_FAST_INT64 1", "#define OPUS_FAST_INT64 0"))
+        out = os.path.join(folder, "opus.so")
+        subprocess.run(["cc", "-O1", "-w", "-shared", "-fPIC", "-o", out, *(f"-D{d}" for d in ("OPUS_BUILD", "FIXED_POINT=1", "DISABLE_FLOAT_API", "VAR_ARRAYS", "HAVE_LRINT", "HAVE_LRINTF", 'PACKAGE_VERSION="1.4"')),
+                        *(f"-I{os.path.join(src, d)}" for d in ("", "include", "celt", "silk",)), *glob.glob(os.path.join(src, "*", "*.c")), "-lm"], check=True)
+        lib = ctypes.CDLL(out)
+    lib.opus_decoder_create.restype = ctypes.c_void_p
+    lib.opus_decode.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int32, ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    lib.opus_decoder_destroy.argtypes = [ctypes.c_void_p]
+    return lib
+
+
+def speech(data):
+    lib, out, at, pcm = decoder(), [], 0, (ctypes.c_int16 * 320)()
+    d = lib.opus_decoder_create(RATE, 1, None)
+    while at < len(data):
+        size = data[at]
+        if lib.opus_decode(d, data[at + 1:at + 1 + size], size, pcm, 320, 0) != 320:
+            raise ValueError("声のデータが壊れています")
+        out += pcm
+        at += 1 + size
+    lib.opus_decoder_destroy(d)
+    return out
 
 
 def step(state, code):
@@ -89,11 +151,11 @@ def main():
         made |= {n: sounds.enhance_speech(sounds.trim(sounds.load(os.path.join(sys.argv[1], n + ".wav")), 0.05)) for n in SENTENCES}
     for name, wave in made.items():
         x = level(wave, sounds.RATE)
-        data = pack(x)
-        noise = np.array(unpack(data)[:len(x)]) - x
-        with open(os.path.join(folder, name + ".adpcm"), "wb") as f:
+        voice = name in SENTENCES
+        data = encode(x) if voice else pack(x)
+        with open(os.path.join(folder, name + (".opus" if voice else ".adpcm")), "wb") as f:
             f.write(data)
-        print(f"{name}: {len(x) / RATE:.1f}秒，縮めた雑音 {20 * np.log10(np.std(noise) / np.std(x)):.0f}dB")
+        print(f"{name}: {len(x) / RATE:.1f}秒，{len(data) / 1024:.0f}KB")
 
 
 if __name__ == "__main__":

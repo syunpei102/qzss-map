@@ -5,11 +5,13 @@
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
 #include "esp_system.h"
+#include "opus.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#define CLIP(n) extern const uint8_t n##_a[] asm("_binary_" #n "_adpcm_start"), n##_z[] asm("_binary_" #n "_adpcm_end");
-CLIP(siren) CLIP(kind1) CLIP(kind2) CLIP(kind3) CLIP(kind4) CLIP(kind5) CLIP(kind6) CLIP(kind7) CLIP(lead) CLIP(out) CLIP(ask) CLIP(w2) CLIP(w3) CLIP(r2) CLIP(r3) CLIP(r4) CLIP(r5) CLIP(r6) CLIP(r7) CLIP(r8) CLIP(next) CLIP(done) CLIP(training) CLIP(chime)
+#define CLIP(n, kind) extern const uint8_t n##_a[] asm("_binary_" #n "_" #kind "_start"), n##_z[] asm("_binary_" #n "_" #kind "_end");
+CLIP(siren, adpcm) CLIP(chime, adpcm)
+CLIP(kind1, opus) CLIP(kind2, opus) CLIP(kind3, opus) CLIP(kind4, opus) CLIP(kind5, opus) CLIP(kind6, opus) CLIP(kind7, opus) CLIP(lead, opus) CLIP(out, opus) CLIP(ask, opus) CLIP(w2, opus) CLIP(w3, opus) CLIP(r2, opus) CLIP(r3, opus) CLIP(r4, opus) CLIP(r5, opus) CLIP(r6, opus) CLIP(r7, opus) CLIP(r8, opus) CLIP(next, opus) CLIP(done, opus) CLIP(training, opus)
 enum { QUICK_BYTES = 17280, QUICK_REST = 9, VOICE_REST = 28 };      // 短いサイレンは，サイレンの初めの鐘9回．音のあとの無音(256個ずつ，16ミリ秒)は，入れずにここで作る
 static const uint8_t *const clips[][2] = {{siren_a, siren_z}, {kind1_a, kind1_z}, {kind2_a, kind2_z}, {kind3_a, kind3_z}, {kind4_a, kind4_z}, {kind5_a, kind5_z}, {kind6_a, kind6_z}, {kind7_a, kind7_z}, {training_a, training_z}, {chime_a, chime_z}, {next_a, next_z}, {done_a, done_z}, {lead_a, lead_z}, {out_a, out_z}, {ask_a, ask_z}, {w2_a, w2_z}, {w3_a, w3_z}, {siren_a, siren_a + QUICK_BYTES}, {r2_a, r2_z}, {r3_a, r3_z}, {r4_a, r4_z}, {r5_a, r5_z}, {r6_a, r6_z}, {r7_a, r7_z}, {r8_a, r8_z}};
 enum { SIREN = 0 };     // 緊急地震速報は，早く読み始めるため短い方(SOUND_QUICK)．帰還命令は，災害のサイレンと聞き分けられるようチャイムで始める
@@ -19,6 +21,7 @@ enum { STEADY_MS = 30000, EVERY_MS = 30000, STUCK_MS = 5000, SHAKE_MS = 1500, LI
 #define GUIDE_MS 180000
 #endif
 static i2s_chan_handle_t out;
+static OpusDecoder *voice;                             // 声を戻す部品．用意できなければ，サイレンと振動と光だけで知らせる
 static TaskHandle_t task;
 static int gain = 240;
 static volatile uint8_t want, reason;                  // reason=監督者の指示の理由．0は災害
@@ -28,7 +31,7 @@ static volatile uint8_t buzz;                          // 震わせる回数
 static volatile uint32_t pulse;                        // 音の処理が最後に進んだ時刻
 static volatile uint32_t began, next_at, serial;
 
-// 音は4ビットに縮めてある(IMA ADPCM)．make_voice.py の unpack と同じ計算
+// サイレンとチャイムは4ビット(IMA ADPCM)．声を戻す部品が働かなくても鳴るよう，計算を分ける．make_voice.py の unpack と同じ計算
 static const int16_t steps[89] = {
   7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
   130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
@@ -40,23 +43,44 @@ static int unpack(int *value, int *at, int code) {
   *at = n < 0 ? 0 : n > 88 ? 88 : n;
   return *value = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
 }
+static bool send(const int16_t *x, int n) {
+  size_t done;
+  if (i2s_channel_write(out, x, n * 2, &done, 1000) != ESP_OK) return !(failed = broken = true);   // 待ち続けて固まらない
+  pulse = now_ms();
+  return true;
+}
+// 声はOpus．20ミリ秒ごとに，長さ(1バイト)と中身が並ぶ
+static bool speak(const uint8_t *p, const uint8_t *end, uint32_t mine) {
+  enum { N = 320 };
+  static int16_t pcm[N];
+  if (!voice || opus_decoder_ctl(voice, OPUS_RESET_STATE) != OPUS_OK) return !(failed = broken = true);
+  while (p < end) {
+    if (mine != serial) return false;             // 止められたか，新しい警報が来た
+    int size = *p++;
+    if (size > end - p || opus_decode(voice, p, size, pcm, N, 0) != N) return !(failed = broken = true);
+    p += size;
+    for (int i = 0; i < N; i++) pcm[i] = (pcm[i] * gain) >> 8;
+    if (!send(pcm, N)) return false;
+  }
+  return true;
+}
 static bool play(int c, uint32_t mine) {
-  int16_t buf[256]; size_t done; int value = 0, at = 0;
+  int16_t buf[256]; int value = 0, at = 0;
   if (!out) { failed = broken = true; return false; }
-  for (const uint8_t *p = clips[c][0]; p < clips[c][1];) {
+  const bool signal = c == SIREN || c == SOUND_QUICK || c == SOUND_CHIME;
+  if (!signal && !speak(clips[c][0], clips[c][1], mine)) return false;
+  for (const uint8_t *p = clips[c][0]; signal && p < clips[c][1];) {
     if (mine != serial) return false;             // 止められたか，新しい警報が来た
     int n = 0;
     for (; n < 256 && p < clips[c][1]; p++) {
       buf[n++] = (unpack(&value, &at, *p & 15) * gain) >> 8; buf[n++] = (unpack(&value, &at, *p >> 4) * gain) >> 8;
     }
-    if (i2s_channel_write(out, buf, n * 2, &done, 1000) != ESP_OK) { failed = broken = true; return false; }   // 待ち続けて固まらない
-    pulse = now_ms();
+    if (!send(buf, n)) return false;
   }
   memset(buf, 0, sizeof buf);
   for (int i = c == SIREN || c == SOUND_CHIME ? 0 : c == SOUND_QUICK ? QUICK_REST : VOICE_REST; i > 0; i--) {
     if (mine != serial) return false;
-    if (i2s_channel_write(out, buf, sizeof buf, &done, 1000) != ESP_OK) { failed = broken = true; return false; }
-    pulse = now_ms();
+    if (!send(buf, 256)) return false;
   }
   return true;
 }
@@ -116,8 +140,9 @@ void sound_start(void) {
     .gpio_cfg = {.mclk = I2S_GPIO_UNUSED, .bclk = PIN_BCLK, .ws = PIN_LRCLK, .dout = PIN_DIN, .din = I2S_GPIO_UNUSED}};
   s.slot_cfg.slot_mask = I2S_STD_SLOT_BOTH;
   if (out && i2s_channel_init_std_mode(out, &s) != ESP_OK) { i2s_del_channel(out); out = NULL; }
-  broken = !out;
-  if (xTaskCreate(run, "sound", 4096, NULL, 10, &task) != pdPASS) abort();   // 起動し直す
+  voice = opus_decoder_create(16000, 1, NULL);
+  broken = !out || !voice;
+  if (xTaskCreate(run, "sound", 20480, NULL, 10, &task) != pdPASS) abort();   // 起動し直す
 }
 static void begin(uint8_t kind, uint8_t flags, bool single) {
   want = 0; drill = flags & GA_F_TRAINING; reason = ga_reason(flags); once = single; began = next_at = now_ms(); serial++; want = kind; xTaskNotifyGive(task);

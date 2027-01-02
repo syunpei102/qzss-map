@@ -37,7 +37,7 @@ AS(esp_err_t, i2s_channel_init_std_mode, i2s_chan_handle_t h, const i2s_std_conf
 AS(esp_err_t, i2s_channel_enable, i2s_chan_handle_t h) { if (on) printf("@bad enable twice\n"); on = true; crc = samples = gaps = 0; empty_at = 0; return ESP_OK; }
 AS(esp_err_t, i2s_channel_disable, i2s_chan_handle_t h) {
   if (!on) printf("@bad disable twice\n");
-  on = false; printf("@audio t=%u n=%u crc=%08x gaps=%u\n", ms(), (unsigned)samples, (unsigned)crc, (unsigned)gaps); return ESP_OK;
+  on = false; printf("@audio t=%u n=%u crc=%08x gaps=%u stack=%u\n", ms(), (unsigned)samples, (unsigned)crc, (unsigned)gaps, (unsigned)uxTaskGetStackHighWaterMark(NULL)); return ESP_OK;
 }
 AS(esp_err_t, i2s_channel_write, i2s_chan_handle_t h, const void *d, size_t n, size_t *done, uint32_t wait) {
   if (!on) printf("@bad write while off\n");

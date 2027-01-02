@@ -473,6 +473,9 @@ def main(qemu, files, parts="123"):
             board.line.sendall(b"!lora 1\n")
             check("直ると，画面の表示が消える", until(lambda: not people()["fault"], 50))
         bad = board.find(r"^@bad|Guru|panic|assert|WDT|Backtrace|Brownout")
+        room = [int(m[1]) for _, m in board.find(r"^@audio .* stack=(\d+)", 0)]
+        if room:
+            check("音の処理のメモリーが足りている", min(room) >= 2048, f"余りは最も少ないときで{min(room)}バイト")
         check("異常な止まり方がない(わざと壊したソフトを除く)", not bad and len(board.find(r"abort\(\) was called")) == ("3" in parts), f"記録{len(board.text)}行" + "".join("，" + m.string[:80] for _, m in bad[:3]))
     except Exception:
         if board.stalled():

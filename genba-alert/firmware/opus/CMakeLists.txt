@@ -1,0 +1,5 @@
+# 声を元に戻す部品．Opus 1.4 のうち，戻すのに要る所だけ(中身は変えていない)
+file(GLOB srcs ${CMAKE_CURRENT_LIST_DIR}/celt/*.c ${CMAKE_CURRENT_LIST_DIR}/silk/*.c ${CMAKE_CURRENT_LIST_DIR}/src/*.c)
+idf_component_register(SRCS ${srcs} INCLUDE_DIRS include PRIV_INCLUDE_DIRS . celt silk)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE OPUS_BUILD FIXED_POINT=1 DISABLE_FLOAT_API VAR_ARRAYS HAVE_LRINT HAVE_LRINTF PACKAGE_VERSION="1.4")
+target_compile_options(${COMPONENT_LIB} PRIVATE -w)

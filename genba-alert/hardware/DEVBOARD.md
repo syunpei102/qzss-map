@@ -291,7 +291,7 @@ python3 publish.py 新しいソフト.bin --note "変えた所" --upload
 - 中継機のソフトは，まだUSBでしか更新できない．
 - 版の番号は `firmware/common/device/version.h`．配るたびに1つ増やす．
 
-**流れる声も，この更新で替わる．** 声は端末のソフトの中に入っている．`firmware/make_voice.py` の文を直し，`make_speech.py` で声を作り，`make_voice.py` で縮めて，下のとおりソフトを作って配信する．入る長さは，今の声のほかに約14秒分．
+**流れる声も，この更新で替わる．** 声は端末のソフトの中に入っている．`firmware/make_voice.py` の文を直し，`make_speech.py` で声を作り，`make_voice.py` で縮めて，下のとおりソフトを作って配信する．声はOpusという軽い形にしてあり，今の声(約86秒)は約260KB．まだ2分分ほど入るが，ソフトが大きくなる分を残しておく．
 
 ソフトを自分で作るとき(ESP-IDF v5.4):
 
