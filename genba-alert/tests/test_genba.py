@@ -465,6 +465,7 @@ class VoiceCache(unittest.TestCase):
 
     def test_names_are_not_made_while_sounding(self):
         s = self.speaker()
+        s.office_voice = os.path.join(self.dir.name, "none")         # 一緒に配る声の数で，かかる時間が変わらないように
         s._idle.clear()
         t = threading.Thread(target=s.prepare, args=(["緊急。"], ["東京都、大阪府、"]), daemon=True)
         t.start()

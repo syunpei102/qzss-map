@@ -22,7 +22,8 @@ def main():
         target = voice_file(piece)
         source = os.path.join(sys.argv[1], os.path.basename(target)[:-5] + ".wav")
         if os.path.exists(source):
-            subprocess.run(["opusenc", "--quiet", "--bitrate", "32", source, target], check=True)
+            # 番号を決めておくと，同じ音はいつも同じファイルになり，ラズパイが用意し直さずに済む
+            subprocess.run(["opusenc", "--quiet", "--serial", "1", "--bitrate", "32", source, target], check=True)
             made += 1
         elif os.path.exists(target):
             os.remove(target)                                  # 確かめていない声は置かない
